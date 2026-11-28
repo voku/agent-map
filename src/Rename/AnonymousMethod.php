@@ -8,6 +8,7 @@ use PhpParser\Node;
 use PhpParser\Node\Stmt\Class_;
 use PhpParser\Node\Stmt\ClassMethod;
 use PhpParser\NodeFinder;
+use voku\AgentMap\IO\FilesystemPath;
 use voku\SimplePhpParser\Parsers\PhpCodeParser;
 
 /**
@@ -35,7 +36,7 @@ final readonly class AnonymousMethod
      */
     public static function owners(string $root, string $path, string $methodName, int $lineStart, int $lineEnd): array
     {
-        $source = @file_get_contents(rtrim($root, '/') . '/' . $path);
+        $source = @file_get_contents(rtrim(FilesystemPath::normalize($root), '/') . '/' . ltrim(FilesystemPath::normalize($path), '/'));
         if (!is_string($source)) {
             return [];
         }

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace voku\AgentMap\Context;
 
 use RuntimeException;
+use voku\AgentMap\IO\FilesystemPath;
 use voku\AgentMap\Index\FileEntry;
 
 final class SourceMaterializer
@@ -22,11 +23,11 @@ final class SourceMaterializer
     {
         $absolute = realpath($root . '/' . $file->path);
         $realRoot = realpath($root);
-        if (!is_string($absolute) || !is_string($realRoot) || !str_starts_with(str_replace('\\', '/', $absolute), rtrim(str_replace('\\', '/', $realRoot), '/') . '/')) {
+        if (!is_string($absolute) || !is_string($realRoot) || !FilesystemPath::isWithin($realRoot, $absolute)) {
             throw new RuntimeException('Source path escapes repository root: ' . $file->path);
         }
 
-        $cacheKey = str_replace('\\', '/', $absolute) . "\0" . $file->sha256;
+        $cacheKey = FilesystemPath::normalize($absolute) . "\0" . $file->sha256;
         $cached = $this->fileCache[$cacheKey] ?? null;
         if ($cached === null) {
             $hash = hash_file('sha256', $absolute);

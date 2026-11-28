@@ -11,6 +11,7 @@ use PhpParser\Node\Name;
 use PhpParser\Node\Stmt\ClassConst;
 use PhpParser\Node\Stmt\ClassLike;
 use RuntimeException;
+use voku\AgentMap\IO\FilesystemPath;
 use voku\AgentMap\Plan\PlanBlindSpot;
 use voku\SimplePhpParser\Parsers\PhpCodeParser;
 
@@ -202,7 +203,7 @@ final class ClassConstantNameLocator
     private function source(string $path): string
     {
         if (!isset($this->sources[$path])) {
-            $source = file_get_contents(rtrim($this->root, '/\\') . '/' . ltrim(str_replace('\\', '/', $path), '/'));
+            $source = file_get_contents(rtrim(FilesystemPath::normalize($this->root), '/') . '/' . ltrim(FilesystemPath::normalize($path), '/'));
             if (!is_string($source)) {
                 throw new RuntimeException('Cannot read class-constant rename source file: ' . $path);
             }

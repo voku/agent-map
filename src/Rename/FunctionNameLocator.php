@@ -10,6 +10,7 @@ use PhpParser\Node\Identifier;
 use PhpParser\Node\Name;
 use PhpParser\Node\Stmt\Function_;
 use RuntimeException;
+use voku\AgentMap\IO\FilesystemPath;
 use voku\SimplePhpParser\Parsers\PhpCodeParser;
 
 /** Maps proven function identities to exact declaration or call tokens in current source. */
@@ -174,7 +175,7 @@ final class FunctionNameLocator
     private function source(string $path): string
     {
         if (!isset($this->sourceByPath[$path])) {
-            $absolute = rtrim($this->root, '/\\') . '/' . ltrim(str_replace('\\', '/', $path), '/');
+            $absolute = rtrim(FilesystemPath::normalize($this->root), '/') . '/' . ltrim(FilesystemPath::normalize($path), '/');
             $source = file_get_contents($absolute);
             if (!is_string($source)) {
                 throw new RuntimeException('Cannot read function rename source file: ' . $path);

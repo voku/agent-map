@@ -13,6 +13,7 @@ use voku\AgentMap\Index\MethodEntry;
 use voku\AgentMap\Index\ParameterEntry;
 use voku\AgentMap\Index\RelationEntry;
 use voku\AgentMap\Index\SymbolEntry;
+use voku\AgentMap\IO\FilesystemPath;
 use voku\AgentMap\IO\SourceLanguage;
 
 final readonly class MapReconciler
@@ -333,8 +334,8 @@ final readonly class MapReconciler
 
     private function relativePath(string $root, string $path): string
     {
-        $root = rtrim(str_replace('\\', '/', $root), '/');
-        $path = str_replace('\\', '/', $path);
+        $root = rtrim(FilesystemPath::normalize($root), '/');
+        $path = FilesystemPath::normalize($path);
         if ($path === $root) {
             return '.';
         }

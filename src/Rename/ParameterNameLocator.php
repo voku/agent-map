@@ -18,6 +18,7 @@ use PhpParser\Node\Stmt\ClassLike;
 use PhpParser\Node\Stmt\ClassMethod;
 use PhpParser\Node\Stmt\Function_;
 use RuntimeException;
+use voku\AgentMap\IO\FilesystemPath;
 use voku\SimplePhpParser\Parsers\PhpCodeParser;
 
 /** Maps one resolved method parameter, its lexical uses, and named call arguments to exact source tokens. */
@@ -356,7 +357,7 @@ final class ParameterNameLocator
     private function source(string $path): string
     {
         if (!isset($this->sourceByPath[$path])) {
-            $absolute = rtrim($this->root, '/\\') . '/' . ltrim(str_replace('\\', '/', $path), '/');
+            $absolute = rtrim(FilesystemPath::normalize($this->root), '/') . '/' . ltrim(FilesystemPath::normalize($path), '/');
             $source = file_get_contents($absolute);
             if (!is_string($source)) {
                 throw new RuntimeException('Cannot read parameter rename source file: ' . $path);

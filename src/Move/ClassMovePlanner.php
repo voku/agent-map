@@ -6,6 +6,7 @@ namespace voku\AgentMap\Move;
 
 use InvalidArgumentException;
 use RuntimeException;
+use voku\AgentMap\IO\FilesystemPath;
 use voku\AgentMap\Index\AgentMapIndex;
 use voku\AgentMap\Index\FileEntry;
 use voku\AgentMap\Index\SymbolEntry;
@@ -71,7 +72,7 @@ final readonly class ClassMovePlanner
         try {
             [$autoload, $autoloadBlindSpots] = $this->autoloadEvidence($map, $file, $sourceFqn, $destinationFqn);
             $blindSpots = [...$blindSpots, ...$autoloadBlindSpots];
-            $absoluteDestination = rtrim($map->root, '/\\') . '/' . $autoload->destinationPath;
+            $absoluteDestination = rtrim(FilesystemPath::normalize($map->root), '/') . '/' . $autoload->destinationPath;
             if (file_exists($absoluteDestination) || is_link($absoluteDestination)) {
                 $blockers[] = 'Destination class path already exists: ' . $autoload->destinationPath;
             }

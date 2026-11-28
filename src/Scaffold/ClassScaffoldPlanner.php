@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace voku\AgentMap\Scaffold;
 
 use RuntimeException;
+use voku\AgentMap\IO\FilesystemPath;
 use voku\AgentMap\Index\AgentMapIndex;
 use voku\AgentMap\Move\Psr4AutoloadMap;
 use voku\AgentMap\Plan\PlanBlindSpot;
@@ -105,7 +106,7 @@ final readonly class ClassScaffoldPlanner
             $destinationPath = $candidates[0]->pathFor($cleanFqn);
         }
 
-        $fullPath = rtrim(str_replace('\\', '/', $root), '/') . '/' . ltrim($destinationPath, '/');
+        $fullPath = rtrim(FilesystemPath::normalize($root), '/') . '/' . ltrim($destinationPath, '/');
         if (is_file($fullPath)) {
             return $this->blockedPlan(
                 $cleanFqn,

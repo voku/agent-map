@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace voku\AgentMap\Scaffold;
 
 use RuntimeException;
+use voku\AgentMap\IO\FilesystemPath;
 use voku\AgentMap\Index\AgentMapIndex;
 use voku\AgentMap\Index\FileEntry;
 use voku\AgentMap\Index\SymbolEntry;
@@ -63,7 +64,7 @@ final readonly class MethodScaffoldPlanner
             }
         }
 
-        $filePath = rtrim(str_replace('\\', '/', $root), '/') . '/' . ltrim($file->path, '/');
+        $filePath = rtrim(FilesystemPath::normalize($root), '/') . '/' . ltrim($file->path, '/');
         if (!is_file($filePath)) {
             return $this->blockedPlan($symbol->fqn, $methodName, 'Source file not found: ' . $file->path, $map);
         }

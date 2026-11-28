@@ -6,6 +6,7 @@ namespace voku\AgentMap\Cli;
 
 use InvalidArgumentException;
 use voku\AgentMap\Build\PhpStanSemanticAnalyzer;
+use voku\AgentMap\IO\FilesystemPath;
 use voku\AgentMap\IO\SourceLanguage;
 use voku\AgentMap\MapArtifactPaths;
 
@@ -252,7 +253,7 @@ final readonly class CliOptions
      */
     private static function artifactRootFrom(string $indexPath): ?string
     {
-        $indexPath = trim(str_replace('\\', '/', $indexPath));
+        $indexPath = trim(FilesystemPath::normalize($indexPath));
         if ($indexPath === '') {
             return null;
         }
@@ -286,22 +287,24 @@ final readonly class CliOptions
 
     private static function artifactPath(string $root, string $path): string
     {
+        $root = FilesystemPath::normalize($root);
+        $path = FilesystemPath::normalize($path);
         if (self::isAbsolutePath($path)) {
             return $path;
         }
 
         if (!self::isAbsolutePath($root)) {
-            $cwd = rtrim(getcwd() ?: '.', '/\\');
+            $cwd = rtrim(FilesystemPath::normalize(getcwd() ?: '.'), '/');
             $root = $root === '.' ? $cwd : $cwd . '/' . $root;
         }
 
-        return rtrim($root, '/\\') . '/' . ltrim($path, '/\\');
+        return rtrim($root, '/') . '/' . ltrim($path, '/');
     }
 
     private static function isAbsolutePath(string $path): bool
     {
         return str_starts_with($path, '/')
-            || str_starts_with($path, '\\')
+            || (PHP_OS_FAMILY === 'Windows' && str_starts_with($path, '\\'))
             || preg_match('/\A[A-Za-z]:[\\\\\/]/', $path) === 1;
     }
 

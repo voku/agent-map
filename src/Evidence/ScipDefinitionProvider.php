@@ -7,12 +7,13 @@ namespace voku\AgentMap\Evidence;
 use JsonException;
 use RuntimeException;
 use Throwable;
+use voku\AgentMap\IO\FilesystemPath;
 
 final readonly class ScipDefinitionProvider
 {
     public function lookup(string $root, string $indexFile, string $symbol): DefinitionEvidence
     {
-        $root = rtrim(str_replace('\\', '/', $root), '/');
+        $root = rtrim(FilesystemPath::normalize($root), '/');
         $project = $this->projectKind($root);
         if ($project === null) {
             return DefinitionEvidence::unavailable(

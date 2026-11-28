@@ -17,10 +17,13 @@ final readonly class MapArtifactPaths
 
     public static function forProject(string $projectRoot, ?string $artifactRoot = null): self
     {
+        $windowsProjectRoot = preg_match('/\A[A-Za-z]:[\\\\\/]/', $projectRoot) === 1;
         $projectRoot = self::absolute($projectRoot);
         $root = $artifactRoot === null || trim($artifactRoot) === ''
             ? '.agent-map'
-            : trim(FilesystemPath::normalize($artifactRoot));
+            : trim($windowsProjectRoot && PHP_OS_FAMILY !== 'Windows'
+                ? str_replace('\\', '/', $artifactRoot)
+                : FilesystemPath::normalize($artifactRoot));
 
         return new self(
             rtrim(self::isAbsolute($root) ? $root : $projectRoot . '/' . trim($root, '/'), '/'),
@@ -181,6 +184,8 @@ final readonly class MapArtifactPaths
 
     private static function isAbsolute(string $path): bool
     {
-        return str_starts_with($path, '/') || preg_match('/\A[A-Za-z]:[\\\\\/]/', $path) === 1;
+        return str_starts_with($path, '/')
+            || (PHP_OS_FAMILY === 'Windows' && str_starts_with($path, '\\'))
+            || preg_match('/\A[A-Za-z]:[\\\\\/]/', $path) === 1;
     }
 }

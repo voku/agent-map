@@ -7,6 +7,7 @@ namespace voku\AgentMap\Rename;
 use InvalidArgumentException;
 use ParseError;
 use RuntimeException;
+use voku\AgentMap\IO\FilesystemPath;
 use voku\AgentMap\Index\AgentMapIndex;
 use voku\AgentMap\Index\FileEntry;
 use voku\AgentMap\Index\SymbolEntry;
@@ -212,7 +213,7 @@ final readonly class ClassRenamePlanner
 
         $directory = dirname($file->path);
         $toPath = ($directory === '.' ? '' : $directory . '/') . $replacementShort . '.php';
-        $absoluteTarget = rtrim($map->root, '/\\') . '/' . $toPath;
+        $absoluteTarget = rtrim(FilesystemPath::normalize($map->root), '/') . '/' . $toPath;
         if (file_exists($absoluteTarget) || is_link($absoluteTarget)) {
             return [null, null, 'Replacement class path already exists: ' . $toPath];
         }

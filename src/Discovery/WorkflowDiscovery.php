@@ -7,6 +7,7 @@ namespace voku\AgentMap\Discovery;
 use voku\AgentMap\Index\AgentMapIndex;
 use voku\AgentMap\Index\FileEntry;
 use voku\AgentMap\Index\SymbolEntry;
+use voku\AgentMap\IO\FilesystemPath;
 use voku\AgentMap\Inspect\ScopeInspector;
 use voku\AgentMap\Inspect\ScopeTarget;
 
@@ -247,7 +248,7 @@ final class WorkflowDiscovery
         }
 
         foreach ($map->files as $file) {
-            $source = @file_get_contents(rtrim($map->root, '/') . '/' . $file->path);
+            $source = @file_get_contents(rtrim(FilesystemPath::normalize($map->root), '/') . '/' . $file->path);
             if (!is_string($source)) {
                 continue;
             }

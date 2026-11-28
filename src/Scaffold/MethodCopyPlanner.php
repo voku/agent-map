@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace voku\AgentMap\Scaffold;
 
 use RuntimeException;
+use voku\AgentMap\IO\FilesystemPath;
 use voku\AgentMap\Index\AgentMapIndex;
 use voku\AgentMap\Index\FileEntry;
 use voku\AgentMap\Index\ResolvedMethod;
@@ -78,7 +79,7 @@ final readonly class MethodCopyPlanner
             }
         }
 
-        $destFilePath = rtrim(str_replace('\\', '/', $root), '/') . '/' . ltrim($destFile->path, '/');
+        $destFilePath = rtrim(FilesystemPath::normalize($root), '/') . '/' . ltrim($destFile->path, '/');
         if (!is_file($destFilePath)) {
             return $this->blockedPlan($method->id, $destSymbol->fqn, $targetName, 'Destination file not found: ' . $destFile->path, $map);
         }

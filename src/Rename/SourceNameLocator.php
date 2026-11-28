@@ -11,6 +11,7 @@ use PhpParser\Node\Expr\StaticCall;
 use PhpParser\Node\Identifier;
 use PhpParser\Node\Stmt\ClassMethod;
 use RuntimeException;
+use voku\AgentMap\IO\FilesystemPath;
 use voku\SimplePhpParser\Parsers\PhpCodeParser;
 
 /** Resolves semantic map evidence to one exact identifier token in current source. */
@@ -158,7 +159,7 @@ final class SourceNameLocator
     private function source(string $path): string
     {
         if (!isset($this->sourceByPath[$path])) {
-            $absolute = rtrim($this->root, '/\\') . '/' . ltrim(str_replace('\\', '/', $path), '/');
+            $absolute = rtrim(FilesystemPath::normalize($this->root), '/') . '/' . ltrim(FilesystemPath::normalize($path), '/');
             $source = file_get_contents($absolute);
             if (!is_string($source)) {
                 throw new RuntimeException('Cannot read rename source file: ' . $path);

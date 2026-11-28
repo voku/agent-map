@@ -33,6 +33,7 @@ use PhpParser\Node\Stmt\If_;
 use PhpParser\Node\Stmt\Return_;
 use PhpParser\Node\Stmt\TryCatch;
 use RuntimeException;
+use voku\AgentMap\IO\FilesystemPath;
 use voku\AgentMap\Index\AgentMapIndex;
 use voku\AgentMap\Index\LocalBindingEntry;
 use voku\AgentMap\Index\LocalExitEntry;
@@ -49,9 +50,7 @@ final readonly class LocalSemanticFrameBuilder
         if (!is_string($realRoot) || !is_string($absolute) || !is_file($absolute)) {
             return new LocalSemanticFrame($targetId, $target->file, $target->lineStart, $target->lineEnd, []);
         }
-        $normalizedRoot = rtrim(str_replace('\\', '/', $realRoot), '/');
-        $rootPrefix = $normalizedRoot === '' ? '/' : $normalizedRoot . '/';
-        if (!str_starts_with(str_replace('\\', '/', $absolute), $rootPrefix)) {
+        if (!FilesystemPath::isWithin($realRoot, $absolute)) {
             throw new RuntimeException('Source path escapes repository root: ' . $target->file);
         }
 

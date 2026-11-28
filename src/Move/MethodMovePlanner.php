@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace voku\AgentMap\Move;
 
 use RuntimeException;
+use voku\AgentMap\IO\FilesystemPath;
 use voku\AgentMap\Index\AgentMapIndex;
 use voku\AgentMap\Index\FileEntry;
 use voku\AgentMap\Index\ResolvedMethod;
@@ -343,7 +344,7 @@ final readonly class MethodMovePlanner
     /** The destination file's line ending, so the moved text does not leave a CRLF file with bare LF breaks. */
     private function eolOf(string $root, string $path): string
     {
-        $source = @file_get_contents(rtrim(str_replace('\\', '/', $root), '/') . '/' . ltrim($path, '/'));
+        $source = @file_get_contents(rtrim(FilesystemPath::normalize($root), '/') . '/' . ltrim($path, '/'));
 
         return is_string($source) ? FileLayout::eol($source) : "\n";
     }

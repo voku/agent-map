@@ -7,6 +7,7 @@ namespace voku\AgentMap\Removal;
 use PhpParser\Node;
 use PhpParser\Node\Stmt\ClassConst;
 use RuntimeException;
+use voku\AgentMap\IO\FilesystemPath;
 use voku\SimplePhpParser\Parsers\Helper\AstDeclarationFinder;
 use voku\SimplePhpParser\Parsers\Helper\AstNodeInspector;
 use voku\SimplePhpParser\Parsers\PhpCodeParser;
@@ -87,7 +88,7 @@ final readonly class ClassConstantNodeRemover
 
     private function source(string $path): string
     {
-        $source = file_get_contents(rtrim($this->root, '/\\') . '/' . ltrim(str_replace('\\', '/', $path), '/'));
+        $source = file_get_contents(rtrim(FilesystemPath::normalize($this->root), '/') . '/' . ltrim(FilesystemPath::normalize($path), '/'));
         if (!is_string($source)) {
             throw new RuntimeException('Cannot read class-constant removal source file: ' . $path);
         }

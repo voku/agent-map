@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace voku\AgentMap\Index;
 
 use RuntimeException;
+use voku\AgentMap\IO\FilesystemPath;
 
 final readonly class AgentMapIndex
 {
@@ -256,9 +257,6 @@ final readonly class AgentMapIndex
 
             return $stale;
         }
-        $normalizedRoot = rtrim(str_replace('\\', '/', $realRoot), '/');
-        $rootPrefix = $normalizedRoot === '' ? '/' : $normalizedRoot . '/';
-
         foreach ($this->files as $file) {
             $absolute = $realRoot . '/' . $file->path;
             clearstatcache(true, $absolute);
@@ -267,8 +265,7 @@ final readonly class AgentMapIndex
                 $stale[] = ['path' => $file->path, 'reason' => 'missing'];
                 continue;
             }
-            $normalizedFile = str_replace('\\', '/', $realFile);
-            if (!str_starts_with($normalizedFile, $rootPrefix)) {
+            if (!FilesystemPath::isWithin($realRoot, $realFile)) {
                 $stale[] = ['path' => $file->path, 'reason' => 'outside-root'];
                 continue;
             }

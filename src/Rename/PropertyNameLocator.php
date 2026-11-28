@@ -15,6 +15,7 @@ use PhpParser\Node\Name;
 use PhpParser\Node\Stmt\ClassLike;
 use PhpParser\Node\VarLikeIdentifier;
 use RuntimeException;
+use voku\AgentMap\IO\FilesystemPath;
 use voku\SimplePhpParser\Parsers\PhpCodeParser;
 
 /** Maps one property declaration/access identity to exact source tokens. */
@@ -262,7 +263,7 @@ final class PropertyNameLocator
     private function source(string $path): string
     {
         if (!isset($this->sourceByPath[$path])) {
-            $absolute = rtrim($this->root, '/\\') . '/' . ltrim(str_replace('\\', '/', $path), '/');
+            $absolute = rtrim(FilesystemPath::normalize($this->root), '/') . '/' . ltrim(FilesystemPath::normalize($path), '/');
             $source = file_get_contents($absolute);
             if (!is_string($source)) {
                 throw new RuntimeException('Cannot read property rename source file: ' . $path);

@@ -7,6 +7,7 @@ namespace voku\AgentMap\Discovery;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 use SplFileInfo;
+use voku\AgentMap\IO\FilesystemPath;
 
 final class TemplateScanner
 {
@@ -56,8 +57,10 @@ final class TemplateScanner
                 continue;
             }
 
-            $filePath = str_replace('\\', '/', $fileInfo->getPathname());
-            $relPath = ltrim(substr($filePath, strlen($realRoot)), '/');
+            $filePath = $fileInfo->getPathname();
+            $normalizedPath = FilesystemPath::normalize($filePath);
+            $normalizedRoot = FilesystemPath::normalize($realRoot);
+            $relPath = ltrim(substr($normalizedPath, strlen($normalizedRoot)), '/');
 
             if ($this->isExcluded($relPath)) {
                 continue;

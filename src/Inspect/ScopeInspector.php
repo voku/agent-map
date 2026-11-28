@@ -6,6 +6,7 @@ namespace voku\AgentMap\Inspect;
 
 use PhpParser\NodeTraverser;
 use RuntimeException;
+use voku\AgentMap\IO\FilesystemPath;
 use voku\AgentMap\Index\AgentMapIndex;
 use voku\AgentMap\Index\RelationEntry;
 use voku\SimplePhpParser\Parsers\PhpCodeParser;
@@ -50,10 +51,7 @@ final readonly class ScopeInspector
             throw new RuntimeException('Unable to read source file: ' . $index->root . '/' . $target->file);
         }
 
-        $normalizedRoot = rtrim(str_replace('\\', '/', $realRoot), '/');
-        $rootPrefix = $normalizedRoot === '' ? '/' : $normalizedRoot . '/';
-        $normalizedFile = str_replace('\\', '/', $absolute);
-        if (!str_starts_with($normalizedFile, $rootPrefix)) {
+        if (!FilesystemPath::isWithin($realRoot, $absolute)) {
             throw new RuntimeException('Source path escapes repository root: ' . $target->file);
         }
         $code = file_get_contents($absolute);

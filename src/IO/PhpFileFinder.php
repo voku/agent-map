@@ -201,7 +201,7 @@ final readonly class PhpFileFinder
     {
         $candidate = $path === '.'
             ? $root
-            : $root . '/' . trim(str_replace('\\', '/', $path), '/');
+            : $root . '/' . trim(FilesystemPath::normalize($path), '/');
         $real = realpath($candidate);
         if (!is_string($real)) {
             return null;
@@ -214,7 +214,7 @@ final readonly class PhpFileFinder
 
     private function isWithinRoot(string $root, string $absolute): bool
     {
-        return $absolute === $root || str_starts_with($absolute, $root . '/');
+        return FilesystemPath::isWithin($root, $absolute);
     }
 
     /**
