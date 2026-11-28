@@ -60,6 +60,16 @@ final readonly class PhpStanSemanticAnalyzer implements SemanticAnalyzer
         }
 
         $autoload = $this->findComposerAutoload();
+        self::assertPhpStanCanAddress(
+            $root,
+            [
+                ...$relativeFiles,
+                ...$analyseDirectories,
+                ...$scanDirectories,
+                ...($configurationFile !== null ? [$configurationFile] : []),
+                $autoload,
+            ],
+        );
         $temporaryDirectory = sys_get_temp_dir() . '/agent-map-phpstan-' . bin2hex(random_bytes(8));
         if (!mkdir($temporaryDirectory, 0o775, true) && !is_dir($temporaryDirectory)) {
             throw new RuntimeException('Unable to create PHPStan temporary directory.');
@@ -450,6 +460,34 @@ final readonly class PhpStanSemanticAnalyzer implements SemanticAnalyzer
         }
 
         return $directory;
+    }
+
+    /**
+     * PHPStan's FileHelper::normalizePath() turns every backslash into a slash,
+     * also in an absolute POSIX path where a backslash is a valid file name
+     * character. PHPStan would then analyse a different (usually missing) path
+     * and never write the semantic export, so refuse up front with the
+     * limitation and the structural-only option instead (#216).
+     *
+     * @param list<string> $paths project-relative or absolute paths handed to PHPStan
+     */
+    private static function assertPhpStanCanAddress(string $root, array $paths): void
+    {
+        if (DIRECTORY_SEPARATOR === '\\') {
+            return;
+        }
+        foreach ([$root, ...$paths] as $path) {
+            if (!str_contains($path, '\\')) {
+                continue;
+            }
+
+            throw new RuntimeException(sprintf(
+                'PHPStan semantic analysis cannot address a path that contains a literal backslash on this platform: %s. '
+                . 'PHPStan normalizes "\\" to "/", so it would analyse a different path. '
+                . 'Use --backend=structural for a structural-only map, or move the project to a path without a backslash.',
+                $path,
+            ));
+        }
     }
 
     private function findComposerAutoload(): string
