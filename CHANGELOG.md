@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+### Fixed
+
+- The PHPStan semantic backend finds `phpstan/phpstan` in a process where PHPStan's own PHAR autoloader is registered, for example next to a `PHPStan\Testing\RuleTestCase` or inside a PHPStan extension (#214). Composer's `InstalledVersions::getInstallPath()` returned the PHAR's root package entry, which lists `phpstan/phpstan` without an install path, so `analyse()` threw "Unable to locate phpstan/phpstan installation", `isAvailable()` fell back to structural, and the analysis fingerprint recorded `phpstan_reference: unknown`. The new internal `PhpStanInstallation` resolver walks every Composer data set and uses the first one that installs the package.
+
 ## 0.25.2 - 2026-11-27
 
 ### Fixed

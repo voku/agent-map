@@ -27,13 +27,9 @@ final readonly class PhpStanSemanticAnalyzer implements SemanticAnalyzer
 
     public static function isAvailable(): bool
     {
-        if (!InstalledVersions::isInstalled('phpstan/phpstan')) {
-            return false;
-        }
+        $installation = PhpStanInstallation::locate();
 
-        $installPath = InstalledVersions::getInstallPath('phpstan/phpstan');
-
-        return is_string($installPath) && is_file($installPath . '/phpstan.phar');
+        return $installation !== null && is_file($installation['install_path'] . '/phpstan.phar');
     }
 
     public function analyse(
@@ -49,10 +45,11 @@ final readonly class PhpStanSemanticAnalyzer implements SemanticAnalyzer
             throw new RuntimeException('PHPStan semantic capability is unavailable: phpstan/phpstan is not installed.');
         }
 
-        $phpStanInstallPath = InstalledVersions::getInstallPath('phpstan/phpstan');
-        if (!is_string($phpStanInstallPath)) {
+        $installation = PhpStanInstallation::locate();
+        if ($installation === null) {
             throw new RuntimeException('Unable to locate phpstan/phpstan installation.');
         }
+        $phpStanInstallPath = $installation['install_path'];
         $phar = $phpStanInstallPath . '/phpstan.phar';
         if (!is_file($phar)) {
             throw new RuntimeException('PHPStan PHAR not found: ' . $phar);
@@ -500,7 +497,7 @@ final readonly class PhpStanSemanticAnalyzer implements SemanticAnalyzer
 
     private function phpStanVersion(): string
     {
-        return InstalledVersions::getPrettyVersion('phpstan/phpstan') ?? InstalledVersions::getVersion('phpstan/phpstan') ?? 'unknown';
+        return PhpStanInstallation::locate()['version'] ?? 'unknown';
     }
 
     private function configurationHash(?string $configurationFile): string
