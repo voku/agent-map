@@ -17,6 +17,9 @@ use voku\AgentMap\Extract\SymbolExtractor;
 use voku\AgentMap\Index\AgentMapBuilder;
 use voku\AgentMap\Index\AgentMapIndex;
 use voku\AgentMap\Index\FileEntry;
+use voku\AgentMap\Index\IndexReader;
+use voku\AgentMap\Index\IndexWriter;
+use voku\AgentMap\MapArtifactPaths;
 
 final class AgentMapBuilderTest extends TestCase
 {
@@ -59,6 +62,28 @@ final class AgentMapBuilderTest extends TestCase
         self::assertNotNull($index->fingerprint->semanticScope);
         self::assertSame(['src'], $index->fingerprint->semanticScope->paths);
         self::assertSame([], $index->fingerprint->semanticScope->excludes);
+    }
+
+    public function testStructuralBuildAndReadUseTheExactPosixRootWhenItContainsALiteralBackslash(): void
+    {
+        if (PHP_OS_FAMILY === 'Windows') {
+            self::markTestSkipped('A backslash is a path separator on Windows.');
+        }
+
+        $root = $this->root . '/literal\\backslash';
+        mkdir($root . '/src', 0o775, true);
+        file_put_contents($root . '/src/LiteralRoot.php', $this->source('LiteralRoot'));
+
+        $index = (new AgentMapBuilder(semanticAnalyzer: new StructuralOnlySemanticAnalyzer()))->build($root, ['src'], []);
+        self::assertSame(realpath($root), $index->root);
+        self::assertSame(['src/LiteralRoot.php'], array_map(static fn (FileEntry $file): string => $file->path, $index->files));
+
+        $artifacts = MapArtifactPaths::forProject($root);
+        (new IndexWriter())->write($index, $artifacts->indexJson(), 'json');
+        $read = (new IndexReader())->readForRoot($artifacts->indexJson(), $root);
+
+        self::assertSame(realpath($root), $read->root);
+        self::assertSame(['src/LiteralRoot.php'], array_map(static fn (FileEntry $file): string => $file->path, $read->files));
     }
 
     public function testMergeKeepsUntouchedFilesAndDropsDeletedOnes(): void

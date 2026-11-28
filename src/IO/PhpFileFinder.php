@@ -173,7 +173,7 @@ final readonly class PhpFileFinder
         }
 
         return $name === 'cache'
-            && basename(str_replace('\\', '/', $directory->getPath())) === 'var';
+            && basename(dirname($directory->getPath())) === 'var';
     }
 
     private function normalizeRelativeScope(string $path): string
@@ -258,6 +258,6 @@ final readonly class PhpFileFinder
 
     private function normalizePath(string $path): string
     {
-        return str_replace('\\', '/', $path);
+        return FilesystemPath::normalize($path);
     }
 }

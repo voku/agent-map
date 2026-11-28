@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace voku\AgentMap;
 
+use voku\AgentMap\IO\FilesystemPath;
+
 /** The embedder chooses the root; agent-map owns every filename below it. */
 final readonly class MapArtifactPaths
 {
@@ -18,7 +20,7 @@ final readonly class MapArtifactPaths
         $projectRoot = self::absolute($projectRoot);
         $root = $artifactRoot === null || trim($artifactRoot) === ''
             ? '.agent-map'
-            : trim(str_replace('\\', '/', $artifactRoot));
+            : trim(FilesystemPath::normalize($artifactRoot));
 
         return new self(
             rtrim(self::isAbsolute($root) ? $root : $projectRoot . '/' . trim($root, '/'), '/'),
@@ -152,7 +154,7 @@ final readonly class MapArtifactPaths
     /** Resolve one user-supplied artifact path using the public --root contract. */
     public function projectPath(string $path): string
     {
-        $path = str_replace('\\', '/', $path);
+        $path = FilesystemPath::normalize($path);
         if (self::isAbsolute($path)) {
             return $path;
         }
@@ -167,12 +169,12 @@ final readonly class MapArtifactPaths
 
     private static function absolute(string $path): string
     {
-        $path = str_replace('\\', '/', $path);
+        $path = FilesystemPath::normalize($path);
         if (self::isAbsolute($path)) {
             return rtrim($path, '/');
         }
 
-        $cwd = rtrim(str_replace('\\', '/', getcwd() ?: '.'), '/');
+        $cwd = rtrim(FilesystemPath::normalize(getcwd() ?: '.'), '/');
 
         return $path === '.' ? $cwd : $cwd . '/' . trim($path, '/');
     }

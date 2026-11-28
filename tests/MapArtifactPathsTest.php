@@ -53,4 +53,16 @@ final class MapArtifactPathsTest extends TestCase
         self::assertSame('/elsewhere/map.json', $paths->projectPath('/elsewhere/map.json'));
         self::assertSame('D:/maps/map.json', $paths->projectPath('D:\\maps\\map.json'));
     }
+
+    public function testPosixAbsoluteRootsPreserveLiteralBackslashes(): void
+    {
+        $projectRoot = '/tmp/project/literal\\backslash';
+        $artifactRoot = '/tmp/state/literal\\backslash/map';
+        $paths = MapArtifactPaths::forProject($projectRoot, $artifactRoot);
+
+        self::assertSame($projectRoot, $paths->projectRoot());
+        self::assertSame($artifactRoot . '/php-symbols.json', $paths->indexJson());
+        self::assertSame($projectRoot . '/.agent-map/search.sqlite', MapArtifactPaths::forProject($projectRoot)->searchDatabase());
+        self::assertSame($projectRoot . '/literal\\file.php', $paths->projectPath($projectRoot . '/literal\\file.php'));
+    }
 }

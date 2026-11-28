@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace voku\AgentMap\Prepare;
 
+use voku\AgentMap\IO\FilesystemPath;
 use Throwable;
 use voku\AgentMap\Index\AgentMapBuilder;
 use voku\AgentMap\IO\PhpFileFinder;
@@ -143,7 +144,7 @@ final readonly class MapWatcher
             return null;
         }
 
-        $root = rtrim(str_replace('\\', '/', $real), '/');
+        $root = rtrim(FilesystemPath::normalize($real), '/');
         $signature = [];
         foreach ($files as $relative) {
             $signature[$relative] = $this->stamp($root . '/' . $relative);
