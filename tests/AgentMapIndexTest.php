@@ -15,6 +15,7 @@ use voku\AgentMap\Inspect\ScopeInspector;
 use voku\AgentMap\Inspect\ScopeTarget;
 use voku\AgentMap\Index\AgentMapBuilder;
 use voku\AgentMap\Index\AgentMapIndex;
+use voku\AgentMap\Index\AmbiguousTargetException;
 use voku\AgentMap\Index\AnalysisFingerprint;
 use voku\AgentMap\Index\FileEntry;
 use voku\AgentMap\Index\IndexReader;
@@ -130,10 +131,26 @@ final class AgentMapIndexTest extends TestCase
         );
         $index = new AgentMapIndex('2.0', $this->root, 'test', [...$this->index()->files, $other]);
 
-        $this->expectException(RuntimeException::class);
-        $this->expectException(\voku\AgentMap\Index\AmbiguousTargetException::class);
+        self::assertSame('Demo\EvidenceValidator', $index->resolveMethod('Demo\EvidenceValidator::validate')->owner->fqn);
+        self::assertSame('Other\EvidenceValidator', $index->resolveMethod('Other\EvidenceValidator::validate')->owner->fqn);
+
+        $this->expectException(AmbiguousTargetException::class);
         $this->expectExceptionMessage('ambiguous');
         $index->resolveMethod('EvidenceValidator::validate');
+    }
+
+    public function testMissingMethodIsNotAnAmbiguousTarget(): void
+    {
+        try {
+            $this->index()->resolveMethod('EvidenceValidator::ambiguousNope');
+        } catch (RuntimeException $exception) {
+            self::assertNotInstanceOf(AmbiguousTargetException::class, $exception);
+            self::assertStringContainsString('Method target not found:', $exception->getMessage());
+
+            return;
+        }
+
+        self::fail('An absent method must fail resolution.');
     }
 
     public function testIncomingAndOutgoingRelationsWork(): void
