@@ -1036,6 +1036,9 @@ final readonly class AgentMapApplication
             'target' => $method->id,
             'relations' => array_map(static fn ($relation): array => $relation->toArray(), $relations),
             'relations_omitted' => $total - count($relations),
+            // A structural-only map records no call edges, so an empty answer there means
+            // "not analysed", not "no callers": say so instead of an indistinguishable "No matches".
+            'call_edges' => !str_ends_with($index->backend, '+structural-only'),
         ], $options->format);
 
         return $relations === [] ? 1 : 0;

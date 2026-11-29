@@ -63,6 +63,45 @@ final class CliBackendSelectionTest extends TestCase
         self::assertSame('simple-php-code-parser+structural-only', $map['backend'] ?? null);
     }
 
+    public function testCallersOnAStructuralOnlyMapSayCallEdgesAreUnknown(): void
+    {
+        file_put_contents(
+            $this->root . '/src/Bar.php',
+            "<?php\n\ndeclare(strict_types=1);\n\nfinal class Bar\n{\n    public function run(): void\n    {\n    }\n\n    public function go(): void\n    {\n        \$this->run();\n    }\n}\n",
+        );
+        $out = $this->root . '/map.json';
+        $app = new AgentMapApplication();
+
+        ob_start();
+        try {
+            $app->run(['agent-map', 'build', '--root=' . $this->root, '--paths=src', '--out=' . $out, '--backend=structural']);
+        } finally {
+            ob_end_clean();
+        }
+
+        ob_start();
+        try {
+            $exit = $app->run(['agent-map', 'callers', 'Bar::run', '--root=' . $this->root, '--index=' . $out]);
+        } finally {
+            $text = (string) ob_get_clean();
+        }
+
+        ob_start();
+        try {
+            $app->run(['agent-map', 'callees', 'Bar::go', '--root=' . $this->root, '--index=' . $out, '--format=json']);
+        } finally {
+            $json = (string) ob_get_clean();
+        }
+
+        self::assertSame(1, $exit);
+        self::assertStringContainsString('No call edges: this map was built structural-only', $text);
+        self::assertStringNotContainsString('No matches', $text);
+        $payload = json_decode($json, true, 512, JSON_THROW_ON_ERROR);
+        self::assertIsArray($payload);
+        self::assertFalse($payload['call_edges']);
+        self::assertSame([], $payload['relations']);
+    }
+
     public function testExplicitPhpStanBackendIsRepresentedInParsedOptions(): void
     {
         $options = CliOptions::parse([
