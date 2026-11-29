@@ -17,7 +17,7 @@ vendor/bin/agent-map callers 'App\Service\UserService::save'
 vendor/bin/agent-map callees 'App\Service\UserService::save'
 ```
 
-Both need a PHPStan-backed map. On a structural-only map they print "No call edges: this map was built structural-only" (JSON: `"call_edges": false`) instead of `No matches`; see [scoped silence](when-to-use.md#when-not-to-use-it).
+Both need a PHPStan-backed map, and PHPStan records call edges for PHP only. On a structural-only map they print "No call edges: this map was built structural-only", and for a TypeScript/JavaScript target "No call edges: the map records call edges for PHP code only", instead of `No matches` (JSON: `"call_edges": false` with `"call_edges_unknown_reason"` `structural_only` or `non_php_target`); see [scoped silence](when-to-use.md#when-not-to-use-it).
 
 Method edit targets are exact:
 

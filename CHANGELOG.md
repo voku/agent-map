@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
-- `callers` and `callees` on a structural-only map (built without PHPStan) no longer print a bare `No matches`, which read as "nothing calls this". Such a map records no call edges, so the text output now says "No call edges: this map was built structural-only" and how to get them, and the JSON payload carries `"call_edges": false` (`true` on a PHPStan-backed map). The exit code stays 1.
+- `callers` and `callees` on a structural-only map (built without PHPStan) no longer print a bare `No matches`, which read as "nothing calls this". Such a map records no call edges, so the text output now says "No call edges: this map was built structural-only" and how to get them, and the JSON payload carries `"call_edges": false` (`true` on a PHPStan-backed map) with `"call_edges_unknown_reason": "structural_only"`. A TypeScript/JavaScript target has no call edges on any backend, because PHPStan analyses PHP only; it reports `"non_php_target"` and says so in text. The exit code stays 1.
 
 - The Composer package description says that TypeScript/JavaScript declarations are an opt-in next to the PHP default, instead of describing the package as PHP-only (voku/agent-loop#1155).
 

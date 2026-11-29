@@ -1030,15 +1030,21 @@ final readonly class AgentMapApplication
         }
         $total = count($relations);
         $relations = array_slice($relations, 0, $options->limit);
+        // Call edges come from PHPStan, which analyses PHP only: a structural-only map, or a target in a
+        // non-PHP file, has none recorded, so an empty answer there means "not analysed", not "no callers".
+        $callEdgesUnknownReason = match (true) {
+            $method->file->language !== SourceLanguage::PHP => 'non_php_target',
+            str_ends_with($index->backend, '+structural-only') => 'structural_only',
+            default => null,
+        };
         echo $this->formatter->render([
             'type' => 'relations',
             'title' => ($incoming ? 'Callers of ' : 'Callees of ') . $method->owner->fqn . '::' . $method->method->name,
             'target' => $method->id,
             'relations' => array_map(static fn ($relation): array => $relation->toArray(), $relations),
             'relations_omitted' => $total - count($relations),
-            // A structural-only map records no call edges, so an empty answer there means
-            // "not analysed", not "no callers": say so instead of an indistinguishable "No matches".
-            'call_edges' => !str_ends_with($index->backend, '+structural-only'),
+            'call_edges' => $callEdgesUnknownReason === null,
+            'call_edges_unknown_reason' => $callEdgesUnknownReason,
         ], $options->format);
 
         return $relations === [] ? 1 : 0;

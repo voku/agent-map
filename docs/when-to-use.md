@@ -18,5 +18,6 @@
 Silence from a scoped query is scoped silence. "The map has no callers for this" is not "this has no
 callers" - a structural-only map has no call edges at all. On such a map `callers` and `callees`
 print "No call edges: this map was built structural-only" (JSON: `"call_edges": false`) instead of
-`No matches`; other surfaces do not, so check the map backend (`simple-php-code-parser+structural-only`
-versus `+phpstan`) before reading an empty answer as absence.
+`No matches`, and print "No call edges" for a TypeScript/JavaScript target on any map; other
+surfaces do not, so check the map backend (`simple-php-code-parser+structural-only` versus
+`+phpstan`) before reading an empty answer as absence.

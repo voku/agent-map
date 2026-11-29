@@ -7,6 +7,11 @@ namespace voku\AgentMap\Tests;
 use PHPUnit\Framework\TestCase;
 use voku\AgentMap\Cli\AgentMapApplication;
 use voku\AgentMap\Cli\CliOptions;
+use voku\AgentMap\Index\AgentMapIndex;
+use voku\AgentMap\Index\FileEntry;
+use voku\AgentMap\Index\IndexWriter;
+use voku\AgentMap\Index\MethodEntry;
+use voku\AgentMap\Index\SymbolEntry;
 
 final class CliBackendSelectionTest extends TestCase
 {
@@ -99,6 +104,54 @@ final class CliBackendSelectionTest extends TestCase
         $payload = json_decode($json, true, 512, JSON_THROW_ON_ERROR);
         self::assertIsArray($payload);
         self::assertFalse($payload['call_edges']);
+        self::assertSame('structural_only', $payload['call_edges_unknown_reason']);
+        self::assertSame([], $payload['relations']);
+    }
+
+    public function testCallersOfANonPhpTargetSayCallEdgesAreUnknown(): void
+    {
+        // PHPStan records call edges for PHP only, so a TypeScript method has none whatever the
+        // backend; the empty state must name that cause, not the structural-only remedy.
+        $source = "export class Widget {\n    render(): void {}\n}\n";
+        file_put_contents($this->root . '/src/widget.ts', $source);
+        $out = $this->root . '/map.json';
+        $index = new AgentMapIndex(
+            schemaVersion: '2.1',
+            root: $this->root,
+            backend: 'simple-php-code-parser+typescript-compiler+structural-only',
+            files: [new FileEntry(
+                'src/widget.ts',
+                'sha256:' . hash('sha256', $source),
+                'src',
+                [new SymbolEntry('class', 'Widget', 'src/widget.ts#Widget', 1, 3, [new MethodEntry('render', 'public', 2, 2)])],
+                'structural_only',
+                'typescript',
+            )],
+        );
+        (new IndexWriter())->write($index, $out, 'json');
+        $app = new AgentMapApplication();
+
+        ob_start();
+        try {
+            $exit = $app->run(['agent-map', 'callers', 'Widget::render', '--root=' . $this->root, '--index=' . $out]);
+        } finally {
+            $text = (string) ob_get_clean();
+        }
+
+        ob_start();
+        try {
+            $app->run(['agent-map', 'callees', 'Widget::render', '--root=' . $this->root, '--index=' . $out, '--format=json']);
+        } finally {
+            $json = (string) ob_get_clean();
+        }
+
+        self::assertSame(1, $exit);
+        self::assertStringContainsString('No call edges: the map records call edges for PHP code only', $text);
+        self::assertStringNotContainsString('structural-only', $text);
+        $payload = json_decode($json, true, 512, JSON_THROW_ON_ERROR);
+        self::assertIsArray($payload);
+        self::assertFalse($payload['call_edges']);
+        self::assertSame('non_php_target', $payload['call_edges_unknown_reason']);
         self::assertSame([], $payload['relations']);
     }
 

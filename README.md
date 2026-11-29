@@ -15,7 +15,7 @@ You get:
 
 - **Exact, hash-bound answers.** Every symbol has its exact declaration range; `context` returns source slices with SHA-256 evidence and a deterministic map digest, and refuses to materialize source from a stale map.
 - **Plans that fail closed.** 15 governed plan contracts report `safe`, `review_required` or `blocked`; a blocked plan publishes no edits and exits `1`. Class rename/move, class-constant rename and class scaffold work without PHPStan. Plans are evidence, not mutation authority: [`agent-edit`](https://github.com/voku/agent-edit) revalidates and applies them.
-- **Uncertainty stays visible.** Dynamic and multiple-target calls are labelled, conflicted symbols cannot be edit targets, and a structural-only map answers `callers`/`callees` with "No call edges: this map was built structural-only" (JSON: `"call_edges": false`) instead of an empty list.
+- **Uncertainty stays visible.** Dynamic and multiple-target calls are labelled, conflicted symbols cannot be edit targets, and a structural-only map (or a non-PHP target) answers `callers`/`callees` with "No call edges: ..." (JSON: `"call_edges": false`) instead of an empty list.
 
 > Part of [Agent Loop](https://github.com/voku/agent-loop) — a deterministic, local-first workflow for coding agents: approved Contracts, explicit next actions, evidence before "done". This package owns read-only repository facts and typed edit plans.
 
