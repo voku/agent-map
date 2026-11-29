@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+### Changed
+
+- The Composer `description` says that TypeScript/JavaScript declarations are opt-in next to the PHP default (since #204), instead of describing agent-map as PHP-only (voku/agent-loop#1155).
+
 ## 0.25.4 - 2026-11-29
 
 ### Fixed
