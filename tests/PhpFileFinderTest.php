@@ -4,10 +4,13 @@ declare(strict_types=1);
 
 namespace voku\AgentMap\Tests;
 
+use FilesystemIterator;
 use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
+use ReflectionMethod;
+use SplFileInfo;
 use voku\AgentMap\IO\PhpFileFinder;
 
 final class PhpFileFinderTest extends TestCase
@@ -104,6 +107,33 @@ final class PhpFileFinderTest extends TestCase
             'src/packages/vendor-like/Keep.php',
             'tests/KeepTest.php',
         ], $files);
+    }
+
+    public function testDefaultExcludedDirectoriesAreRecognisedForPruningBeforeDescending(): void
+    {
+        // The file list alone cannot prove pruning: the DEFAULT_EXCLUDES regex also
+        // filters every file inside an excluded tree. Check the directory predicate
+        // that decides whether the iterator descends at all.
+        mkdir($this->root . '/src/var/cache/deep', 0o775, true);
+        mkdir($this->root . '/src/var/cache-like', 0o775, true);
+        mkdir($this->root . '/src/cache', 0o775, true);
+        $isExcluded = new ReflectionMethod(PhpFileFinder::class, 'isDefaultExcludedDirectory');
+
+        $entries = [];
+        foreach (new RecursiveIteratorIterator(
+            new RecursiveDirectoryIterator($this->root . '/src', FilesystemIterator::SKIP_DOTS),
+            RecursiveIteratorIterator::SELF_FIRST,
+        ) as $entry) {
+            if ($entry instanceof SplFileInfo && $entry->isDir()) {
+                $entries[substr($entry->getPathname(), strlen($this->root) + 1)] = $isExcluded->invoke(null, $entry);
+            }
+        }
+        ksort($entries);
+
+        self::assertTrue($entries['src/var/cache']);
+        self::assertFalse($entries['src/var/cache-like']);
+        self::assertFalse($entries['src/cache']);
+        self::assertFalse($entries['src/var']);
     }
 
     public function testCustomRegexMatchingOnlyADirectoryDoesNotPruneItsChildren(): void

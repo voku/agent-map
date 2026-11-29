@@ -173,7 +173,7 @@ final readonly class PhpFileFinder
         }
 
         return $name === 'cache'
-            && basename(dirname($directory->getPath())) === 'var';
+            && basename($directory->getPath()) === 'var';
     }
 
     private function normalizeRelativeScope(string $path): string
