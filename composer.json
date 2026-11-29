@@ -18,7 +18,9 @@
     "static-analysis",
     "phpstan",
     "ai",
-    "llm"
+    "llm",
+    "deterministic",
+    "agent-loop"
   ],
   "authors": [
     {

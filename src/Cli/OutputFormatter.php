@@ -532,6 +532,15 @@ final readonly class OutputFormatter
         $out = (string) ($payload['title'] ?? 'Relations') . "\n\n";
         $relations = is_array($payload['relations'] ?? null) ? $payload['relations'] : [];
         if ($relations === []) {
+            if (($payload['call_edges'] ?? true) === false) {
+                if (($payload['call_edges_unknown_reason'] ?? null) === 'non_php_target') {
+                    return $out . "No call edges: the map records call edges for PHP code only, so callers and callees of this non-PHP target are unknown.\n";
+                }
+
+                return $out . "No call edges: this map was built structural-only (without PHPStan), so callers and callees are unknown.\n"
+                    . "Install phpstan/phpstan and rebuild the map to record call edges.\n";
+            }
+
             return $out . "No matches\n";
         }
         foreach ($relations as $relation) {

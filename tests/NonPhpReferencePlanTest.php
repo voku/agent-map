@@ -16,7 +16,7 @@ use voku\AgentMap\Rename\MethodRenamePlanner;
 /** Docs and templates that mention a symbol are residue evidence: they must never change plan status. */
 final class NonPhpReferencePlanTest extends TestCase
 {
-    private string $root;
+    private string $root = '';
 
     protected function setUp(): void
     {
@@ -50,6 +50,9 @@ PHP);
 
     protected function tearDown(): void
     {
+        if ($this->root === '') {
+            return;
+        }
         exec('rm -rf ' . escapeshellarg($this->root));
     }
 

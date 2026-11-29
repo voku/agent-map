@@ -1,0 +1,154 @@
+# Commands
+
+All read commands accept either a JSON or TOON index. The input format is detected from the file extension, while `--format` controls command output.
+
+## Locate symbols
+
+```bash
+vendor/bin/agent-map query UserService
+vendor/bin/agent-map file src/Service/UserService.php
+vendor/bin/agent-map related UserService
+```
+
+## Inspect dependencies
+
+```bash
+vendor/bin/agent-map callers 'App\Service\UserService::save'
+vendor/bin/agent-map callees 'App\Service\UserService::save'
+```
+
+Both need a PHPStan-backed map, and PHPStan records call edges for PHP only. On a structural-only map they print "No call edges: this map was built structural-only", and for a TypeScript/JavaScript target "No call edges: the map records call edges for PHP code only", instead of `No matches` (JSON: `"call_edges": false` with `"call_edges_unknown_reason"` `structural_only` or `non_php_target`); see [scoped silence](when-to-use.md#when-not-to-use-it).
+
+Method edit targets are exact:
+
+```text
+Foo::bar
+App\Foo::bar
+\App\Foo::bar
+```
+
+A short class name that matches multiple methods fails and lists the fully qualified candidates. Editing the wrong `Foo` faster was not a requested feature.
+
+## Search when the target is not yet known
+
+When the task names no PHP identity, ranked hybrid search turns prose into seeds. It is a **seed
+generator**, not a location oracle - the exact commands above remain the way to confirm an identity.
+
+```bash
+vendor/bin/agent-map search-index build --index=.agent-map/php-symbols.json
+vendor/bin/agent-map search 'why are trailing commas dropped' --limit=8
+vendor/bin/agent-map search-index doctor
+```
+
+The index is derived state, not a second source of truth: `search-index build` refuses to run against
+a stale map, `refresh` re-chunks only what moved, and `doctor` reports drift between the map snapshot
+and the stored index. `--semantic` adds embedding-backed ranking when a corpus provider is available;
+without it the ranking stays lexical.
+
+Search is **conditional**: it needs a SQLite build with FTS5 and a configured search database, and it
+reports that plainly instead of returning an empty result that looks like an answer. Literal strings,
+configuration, templates and file-name questions stay native text-search shapes - see
+[ADR 0001](adr/0001-hybrid-search-is-a-derived-index.md).
+
+## Discover architecture
+
+```bash
+vendor/bin/agent-map discover
+vendor/bin/agent-map impact 'App\Service\UserService::save' --depth=3
+```
+
+`discover` derives evidence-backed repository orientation without requiring a search query. It reports entrypoint candidates, call hubs, orchestrators, type hubs, relation quality, and coupling across namespaces, directories, and files.
+
+Namespaces are deliberately not the only architecture signal. PHP allows projects without namespaces, so path and file coupling remain available for flat and legacy codebases.
+
+`impact` performs a bounded, cycle-safe reverse traversal and preserves relation evidence, path nodes, truncation, and `dynamic` / `multiple_targets` uncertainty instead of collapsing them into an opaque score.
+
+Both are [experimental](stability.md): they produce real output, but no consumer and no replay has yet measured that the output is worth its prompt cost.
+
+See [Architecture discovery](architecture-discovery.md) for the complete command, semantics, legacy-PHP, freshness, and library-API documentation.
+
+## Generate edit context
+
+```bash
+vendor/bin/agent-map context 'App\Service\UserService::save' \
+  --index=.agent-map/php-symbols.json \
+  --context-budget=60000 \
+  --max-files=20 \
+  --max-callers=10 \
+  --max-callees=10 \
+  --max-tests=10 \
+  --format=toon
+```
+
+The resulting `EditContextPlan` contains:
+
+- the primary method;
+- implemented or overridden contracts;
+- direct callers that may need adaptation;
+- tests calling the target or its direct callers;
+- direct callees;
+- referenced type definitions;
+- exact source slices and SHA-256 evidence;
+- dynamic or conflicting blind spots;
+- candidates omitted by the configured budget;
+- a deterministic map digest.
+
+The default traversal is intentionally one hop. Context selection is deterministic and methods are never truncated halfway through.
+
+Planning commands (rename, move, removal) are described in [Governed plans](plans.md).
+
+## Keep a map current
+
+A full semantic build of a large repository costs minutes. A structural-only `refresh` re-analyses
+only files whose hash moved, drops deleted ones, and patches the result into the existing map. A
+PHPStan-backed `refresh` instead rebuilds its complete stored semantic scope through the structural
+cache and lets PHPStan's dependency-aware result cache select changed files and semantic dependents:
+
+```bash
+vendor/bin/agent-map refresh --root=. --index=.agent-map/php-symbols.json
+```
+
+To keep the map current while you edit, run `watch` instead. It stays in memory (no PHP start-up or
+autoload per change), polls file mtimes and sizes, and refreshes once a save burst settles. Run it
+with `XDEBUG_MODE=off`: Xdebug alone makes parsing about four times slower.
+
+```bash
+XDEBUG_MODE=off vendor/bin/agent-map watch --root=. --paths=src,tests --interval=500
+```
+
+`refresh` reports `Index is up to date` and skips the analysis entirely when nothing changed. Without an
+explicit `--paths`, new files are looked for in the directories the map already covers.
+
+An incremental build refuses to mix semantic backends. If PHPStan availability changed since the existing map was built, run a full `build` so every carried file and relation has one backend identity.
+
+The map records its PHPStan paths, exclude rules, and scan directories in the analysis fingerprint.
+A normal PHPStan refresh reuses that recorded scope even when the caller omits flags; an explicit
+scope, PHPStan configuration, or `composer.lock` change triggers a full semantic refresh. This
+keeps call edges into a changed declaration exact without trusting source hashes alone.
+
+### Repository status
+
+```bash
+vendor/bin/agent-map stale
+vendor/bin/agent-map changed --base=main
+vendor/bin/agent-map summary
+vendor/bin/agent-map stats
+```
+
+`stale` compares current SHA-256 hashes with the map. `context` refuses to materialize source from a stale map.
+
+## Output formats
+
+Read commands support:
+
+```text
+text
+json
+markdown
+toon
+```
+
+`text` and `markdown` are human projections. `json` and `toon` are the machine boundary and are two
+serializers of one model, never two semantic implementations. Governed plans therefore emit `text`,
+`json` and `toon` and deliberately not `markdown`: a plan is consumed by a mutation host, not pasted
+into a report.

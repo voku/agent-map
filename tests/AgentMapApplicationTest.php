@@ -8,6 +8,7 @@ use PHPUnit\Framework\TestCase;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 use RuntimeException;
+use voku\AgentMap\Build\PhpStanSemanticAnalyzer;
 use voku\AgentMap\Cli\AgentMapApplication;
 
 final class AgentMapApplicationTest extends TestCase
@@ -148,7 +149,12 @@ PHP);
         $callers = $this->runApp(['agent-map', 'callers', 'Demo\EvidenceValidator::run', '--index=' . $this->root . '/map.json']);
 
         self::assertSame(1, $callers['exit']);
-        self::assertStringContainsString('No matches', $callers['output']);
+        // Without PHPStan the auto backend builds a structural-only map, which records no call
+        // edges; the empty state must then say so rather than claim there are no callers.
+        self::assertStringContainsString(
+            PhpStanSemanticAnalyzer::isAvailable() ? 'No matches' : 'No call edges: this map was built structural-only',
+            $callers['output'],
+        );
     }
 
     public function testChangedUsesGitDiffAgainstBase(): void
