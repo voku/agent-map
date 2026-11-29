@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+### Fixed
+
+- `agent-map changed` works in a linked Git worktree and in a submodule checkout. It used to refuse with "Changed requires a Git repository at index root" because it checked that `.git` is a directory, and in those checkouts `.git` is a file. It now asks Git for the work tree's top level (`git rev-parse --show-toplevel`) and requires it to be the index root, so a directory that is not a work tree root is still refused (#223).
+
 ## 0.25.3 - 2026-11-29
 
 ### Added

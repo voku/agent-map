@@ -1118,7 +1118,7 @@ final readonly class AgentMapApplication
      */
     private function changedPhpFiles(string $root, string $base): array
     {
-        if (!is_dir($root . '/.git')) {
+        if (!$this->isGitWorkTreeRoot($root)) {
             throw new RuntimeException('Changed requires a Git repository at index root: ' . $root);
         }
 
@@ -1133,6 +1133,35 @@ final readonly class AgentMapApplication
         sort($files);
 
         return $files;
+    }
+
+    /**
+     * Whether Git itself reports $root as the top of a work tree. A linked worktree or a submodule
+     * has a `.git` file instead of a directory, so the shape of `.git` cannot answer this (GH-223).
+     */
+    private function isGitWorkTreeRoot(string $root): bool
+    {
+        $process = proc_open(
+            ['git', 'rev-parse', '--show-toplevel'],
+            [1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+            $pipes,
+            $root,
+        );
+        if (!is_resource($process)) {
+            return false;
+        }
+
+        $stdout = (string) stream_get_contents($pipes[1]);
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+        if (proc_close($process) !== 0) {
+            return false;
+        }
+
+        $topLevel = realpath(trim($stdout));
+        $resolvedRoot = realpath($root);
+
+        return $topLevel !== false && $resolvedRoot !== false && $topLevel === $resolvedRoot;
     }
 
     /**

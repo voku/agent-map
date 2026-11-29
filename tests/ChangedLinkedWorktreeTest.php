@@ -1,0 +1,83 @@
+<?php
+
+declare(strict_types=1);
+
+namespace voku\AgentMap\Tests;
+
+use PHPUnit\Framework\TestCase;
+use voku\AgentMap\Cli\AgentMapApplication;
+
+/**
+ * GH-223: `changed` must work in a linked worktree, where `.git` is a file, not a directory.
+ */
+final class ChangedLinkedWorktreeTest extends TestCase
+{
+    private string $base;
+
+    protected function setUp(): void
+    {
+        $this->base = sys_get_temp_dir() . '/agent-map-linked-worktree-' . bin2hex(random_bytes(8));
+        mkdir($this->base . '/main/src', 0o775, true);
+        file_put_contents($this->base . '/main/src/Foo.php', "<?php\n\nnamespace Demo;\n\nclass Foo\n{\n}\n");
+        $this->git($this->base . '/main', 'init', '-q', '-b', 'main');
+        $this->git($this->base . '/main', 'config', 'user.email', 'x@y.test');
+        $this->git($this->base . '/main', 'config', 'user.name', 'X');
+        $this->git($this->base . '/main', 'add', '.');
+        $this->git($this->base . '/main', 'commit', '-qm', 'base');
+        $this->git($this->base . '/main', 'worktree', 'add', '-q', '--detach', $this->base . '/linked');
+    }
+
+    protected function tearDown(): void
+    {
+        exec('rm -rf ' . escapeshellarg($this->base));
+    }
+
+    public function testChangedListsAModifiedFileInALinkedWorktree(): void
+    {
+        $linked = $this->base . '/linked';
+        self::assertTrue(is_file($linked . '/.git'), 'precondition: a linked worktree has a .git file');
+        $this->cli(['build', '--root=' . $linked, '--paths=src', '--out=' . $linked . '/map.json', '--backend=structural']);
+        file_put_contents($linked . '/src/Foo.php', "<?php\n\nnamespace Demo;\n\nclass Foo\n{\n    public function bar(): void\n    {\n    }\n}\n");
+
+        [$exit, $stdout, $stderr] = $this->cli(['changed', '--root=' . $linked, '--index=' . $linked . '/map.json', '--base=main', '--format=json']);
+
+        self::assertSame(0, $exit, $stderr);
+        self::assertStringContainsString('src/Foo.php', $stdout);
+    }
+
+    public function testADirectoryThatIsNotAWorkTreeRootIsStillRefused(): void
+    {
+        $plain = $this->base . '/plain';
+        mkdir($plain . '/src', 0o775, true);
+        file_put_contents($plain . '/src/Foo.php', "<?php\n\nnamespace Demo;\n\nclass Foo\n{\n}\n");
+        $this->cli(['build', '--root=' . $plain, '--paths=src', '--out=' . $plain . '/map.json', '--backend=structural']);
+
+        [$exit, , $stderr] = $this->cli(['changed', '--root=' . $plain, '--index=' . $plain . '/map.json', '--base=main']);
+
+        self::assertSame(1, $exit);
+        self::assertStringContainsString('Changed requires a Git repository at index root', $stderr);
+    }
+
+    /**
+     * @param list<string> $arguments
+     * @return array{0: int, 1: string, 2: string}
+     */
+    private function cli(array $arguments): array
+    {
+        $command = array_merge([PHP_BINARY, dirname(__DIR__) . '/bin/agent-map'], $arguments);
+        $process = proc_open($command, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+        self::assertIsResource($process);
+        $stdout = (string) stream_get_contents($pipes[1]);
+        $stderr = (string) stream_get_contents($pipes[2]);
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+
+        return [proc_close($process), $stdout, $stderr];
+    }
+
+    private function git(string $directory, string ...$arguments): void
+    {
+        exec('git -C ' . escapeshellarg($directory) . ' ' . implode(' ', array_map('escapeshellarg', $arguments)) . ' 2>&1', $output, $exit);
+        self::assertSame(0, $exit, implode("\n", $output));
+    }
+}
