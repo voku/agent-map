@@ -9,64 +9,93 @@
 [![GitHub Stars](https://img.shields.io/github/stars/voku/agent-map?style=flat-square)](https://github.com/voku/agent-map/stargazers)
 [![GitHub Forks](https://img.shields.io/github/forks/voku/agent-map?style=flat-square)](https://github.com/voku/agent-map/network/members)
 
-Deterministic PHP repository maps for coding-agent context selection.
+**Deterministic PHP repository maps for coding agents: exact symbol locations, relations, bounded edit context and fail-closed refactoring plans, built from parser and optional PHPStan facts.**
 
 `agent-map` always records structural repository facts and enriches them when the PHPStan capability is installed:
 
 - `voku/simple-php-code-parser` records physical declarations and source ranges;
 - optional PHPStan 2.2 resolves PHPDoc types, generics, call targets, inheritance, and semantic relationships.
 
-The results are reconciled into one map that can answer focused questions such as:
+The results are reconciled into one map. The important output is not a grand graph for admiring in meetings. It is a bounded, source-backed edit context that `agent-loop` and `agent-recall-compiler` can use without asking an LLM to rediscover the repository first.
+
+Part of the [Agent Loop](https://github.com/voku/agent-loop) toolchain: owns read-only repository facts and typed edit plans; plans are applied by [`agent-edit`](https://github.com/voku/agent-edit), relations are stored with [`agent-graph`](https://github.com/voku/agent-graph), and `agent-loop` and `agent-recall-compiler` consume the map.
+
+## Contents
+
+- [Install](#install)
+- [Quickstart](#quickstart)
+- [When to use it](#when-to-use-it)
+- [Build a map](#build-a-map) (options, TypeScript and JavaScript)
+- [What the map contains](#what-the-map-contains)
+- [Commands](#commands) (locate, dependencies, search, discover, edit context, rename, move, removal plans)
+- [Keep a map current](#keep-a-map-current)
+- [Output formats](#output-formats)
+- [Plan status semantics](#plan-status-semantics)
+- [Library API](#library-api)
+- [Makefile integration & PackageResources](#makefile-integration--packageresources)
+- [Generated files](#generated-files)
+- [Boundaries](#boundaries)
+- [Documentation](#documentation)
+- [Part of the Agent Loop toolchain](#part-of-the-agent-loop-toolchain)
+- [Development](#development)
+
+## Install
 
 ```bash
-vendor/bin/agent-map discover
-vendor/bin/agent-map callers 'App\Service\UserService::save'
-vendor/bin/agent-map callees 'App\Service\UserService::save'
-vendor/bin/agent-map context 'App\Service\UserService::save' --format=toon
+composer require --dev voku/agent-map
 ```
 
-The important output is not a grand graph for admiring in meetings. It is a bounded, source-backed edit context that `agent-loop` and `agent-recall-compiler` can use without asking an LLM to rediscover the repository first.
+Requires PHP 8.3 or newer and Composer. Install PHPStan 2.2 too when semantic enrichment (call edges, resolved types, most refactoring plans) is wanted:
 
-## Where to work in this repository
+```bash
+composer require --dev phpstan/phpstan:^2.2
+```
 
-Map is the read-only navigation and planning owner. Open the files for the specific question rather than treating one generated index as all repository truth:
+Without PHPStan, map builds remain available with backend identity `simple-php-code-parser+structural-only`. When PHPStan is installed, the default backend remains `simple-php-code-parser+phpstan`. A selected PHPStan backend never falls back after an execution or configuration failure.
 
-| Concern | Source of truth |
-| --- | --- |
-| Structural and semantic extraction | [`src/Extract/`](src/Extract/) and [`src/PhpStan/`](src/PhpStan/) |
-| Indexing, provenance and reconciliation | [`src/Index/`](src/Index/), [`src/Evidence/`](src/Evidence/) and [`src/Reconcile/`](src/Reconcile/) |
-| Known-symbol context and discovery | [`src/Context/`](src/Context/), [`src/Discovery/`](src/Discovery/) and [`src/Search/`](src/Search/) |
-| Explicit refactoring plans | [`src/Plan/`](src/Plan/), [`src/Rename/`](src/Rename/), [`src/Move/`](src/Move/) and [`src/Removal/`](src/Removal/) |
-| Supported behavior and limits | [Stability policy](docs/stability.md), [navigation dogfood](docs/dogfood/map-navigation-evidence.md) and [`tests/`](tests/) |
+## Quickstart
 
-A Map plan records bounded source evidence. It never approves a mutation; stale or ambiguous facts must remain explicit.
+Build a map, then ask focused questions about it:
 
-## Boundaries
-
-`agent-map` owns:
+```bash
+vendor/bin/agent-map build --root=. --paths=src --out=.agent-map/php-symbols.json
+vendor/bin/agent-map query UserService
+vendor/bin/agent-map context 'App\Service\UserService::save'
+```
 
 ```text
-repository analysis
-→ reconciled symbols, types, and relations
-→ deterministic queries
-→ EditContextPlan
+Wrote 2 file(s), 6 relation(s), and 2 diagnostic(s) to .agent-map/php-symbols.json
+
+src/Service/UserService.php
+  class App\Service\UserService  #L5-16
+    + save(string $name): string  #L7-10
+    - normalize(string $name): string  #L12-15
+
+Edit context for App\Service\UserService::save
+Map: sha256:906487f4310b766072a013b02ea96e41ad335946044ee344b3b86f70281aaef9
+Source bytes: 99
+
+src/Service/UserService.php:7-10 [primary]
+  reason: requested edit target
+
+    public function save(string $name): string
+    {
+        return $this->normalize($name);
+    }
 ```
 
-It does not:
+That output is from a structural-only map of a two-file project (no PHPStan installed; the build path is shortened). With PHPStan, the same map also answers relation questions and `context` adds callers, callees, contracts and tests:
 
-- call an LLM;
-- write the final implementation prompt;
-- modify source code;
-- execute tests;
-- store durable project learning.
+```bash
+vendor/bin/agent-map callers 'App\Service\UserService::save'
+vendor/bin/agent-map callees 'App\Service\UserService::save'
+vendor/bin/agent-map discover
+vendor/bin/agent-map plan-capabilities        # which refactoring plans this version proves, and which backend each needs
+```
 
-Those responsibilities belong to the surrounding `agent-*` packages.
+Add `.agent-map/` to `.gitignore`.
 
-[Stability policy](docs/stability.md) classifies every public surface - stable, supported-conditional,
-experimental, diagnostic or subtraction candidate - and states what 1.0 freezes. Read it before
-depending on a command.
-
-### When to use it
+## When to use it
 
 - The PHP identity to change is already known and you want its exact location, contracts, callers and
   dependencies without reading whole files.
@@ -84,28 +113,9 @@ depending on a command.
   says, not what it should have said.
 
 Silence from a scoped query is scoped silence. "The map has no callers for this" is not "this has no
-callers" - a structural-only map has no call edges at all, and every surface says so rather than
-implying absence.
-
-## Requirements
-
-- PHP 8.3 or newer
-- Composer
-- PHPStan 2.2 only when PHPStan-backed semantic enrichment is required
-
-## Installation
-
-```bash
-composer require --dev voku/agent-map
-```
-
-Install PHPStan explicitly when semantic enrichment is wanted:
-
-```bash
-composer require --dev phpstan/phpstan:^2.2
-```
-
-Without PHPStan, map builds remain available with backend identity `simple-php-code-parser+structural-only`. When PHPStan is installed, the default backend remains `simple-php-code-parser+phpstan`. A selected PHPStan backend never falls back after an execution or configuration failure.
+callers" - a structural-only map has no call edges at all, so `callers` and `callees` on it print
+`No matches`. Check the map backend (`simple-php-code-parser+structural-only` versus `+phpstan`)
+before reading an empty relation answer as absence.
 
 ## Build a map
 
@@ -588,7 +598,43 @@ Recommended `.gitignore` entry:
 
 Commit a map only when a repository explicitly wants a versioned snapshot.
 
-## Evidence
+## Boundaries
+
+`agent-map` owns:
+
+```text
+repository analysis
+→ reconciled symbols, types, and relations
+→ deterministic queries
+→ EditContextPlan
+```
+
+It does not:
+
+- call an LLM;
+- write the final implementation prompt;
+- modify source code;
+- execute tests;
+- store durable project learning.
+
+Those responsibilities belong to the surrounding `agent-*` packages.
+
+[Stability policy](docs/stability.md) classifies every public surface - stable, supported-conditional,
+experimental, diagnostic or subtraction candidate - and states what 1.0 freezes. Read it before
+depending on a command.
+
+## Documentation
+
+- [Stability policy](docs/stability.md): tier of every public surface and what 1.0 freezes
+- [Architecture discovery](docs/architecture-discovery.md): `discover` and `impact`
+- Plan contracts: [class rename](docs/class-rename.md), [method rename](docs/method-rename.md), [class move](docs/class-move.md), [property removal](docs/property-removal.md)
+- [Temporal evolution](docs/temporal-evolution.md): the `history` commands (`agent-map help history`)
+- ADRs: [hybrid search is a derived index](docs/adr/0001-hybrid-search-is-a-derived-index.md), [temporal history is derived evidence](docs/adr/0002-temporal-history-is-derived-evidence.md)
+- Dogfood: [map navigation evidence](docs/dogfood/map-navigation-evidence.md), [rename plan provenance size](docs/dogfood/rename-plan-provenance-size.md)
+- Experiments: [polyglot evidence providers](docs/experiments/polyglot-evidence-providers.md), [template engine evidence](docs/experiments/template-engine-evidence.md)
+- [Third-party notices](docs/reference/third-party-notices.md), [Changelog](CHANGELOG.md), [Upgrading](UPGRADING.md), [Contributing](CONTRIBUTING.md), [Security](SECURITY.md)
+
+### Evidence
 
 [Does bounded Map navigation reduce LLM reading?](docs/dogfood/map-navigation-evidence.md) replays
 three already-solved PHP issues against a grep/read baseline, the projection from pinned `agent-loop`
@@ -598,11 +644,48 @@ costs more than it returns, and which capabilities nothing consumes. The harness
 Those per-capability verdicts feed the [stability policy](docs/stability.md), which is where a
 capability's tier and its 1.0 direction are recorded.
 
+## Part of the Agent Loop toolchain
+
+Each package owns one concern and can be used on its own. [`voku/agent-loop`](https://github.com/voku/agent-loop) composes them into one governed workflow.
+
+| Package | Owns |
+| --- | --- |
+| [agent-loop](https://github.com/voku/agent-loop) | Task Contracts, lifecycle, next actions, validation and review gates |
+| [agent-kanban](https://github.com/voku/agent-kanban) | Git-native Markdown board and card semantics |
+| [agent-session](https://github.com/voku/agent-session) | Per-task working memory, decisions and checkpoints |
+| **[agent-map](https://github.com/voku/agent-map)** | Read-only repository symbol maps and typed edit plans |
+| [agent-edit](https://github.com/voku/agent-edit) | Transactional, verified application of edit plans |
+| [agent-graph](https://github.com/voku/agent-graph) | Deterministic SQLite graph index and runtime |
+| [agent-recall-compiler](https://github.com/voku/agent-recall-compiler) | Bounded task context (Recall) and prompt recipes |
+| [agent-learning](https://github.com/voku/agent-learning) | Reviewable findings, proposals and durable guidance |
+| [agent-skills](https://github.com/voku/agent-skills) | Portable engineering skills for coding agents |
+| [agent-ui](https://github.com/voku/agent-ui) | Local server-rendered control plane for humans |
+| [agent-decision](https://github.com/voku/agent-decision) | Experimental bounded, advisory-only decision helper |
+| [agent-dotfiles](https://github.com/voku/agent-dotfiles) | Shell dotfiles for non-interactive agent shells |
+
 ## Development
 
 ```bash
 composer install
-composer ci
+composer ci   # composer validate --strict, PHPUnit, PHPStan
 ```
 
-CI validates Composer metadata, PHPUnit, and PHPStan on supported PHP versions.
+CI validates Composer metadata, PHPUnit, and PHPStan on supported PHP versions. See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+### Where to work in this repository
+
+Map is the read-only navigation and planning owner. Open the files for the specific question rather than treating one generated index as all repository truth:
+
+| Concern | Source of truth |
+| --- | --- |
+| Structural and semantic extraction | [`src/Extract/`](src/Extract/) and [`src/PhpStan/`](src/PhpStan/) |
+| Indexing, provenance and reconciliation | [`src/Index/`](src/Index/), [`src/Evidence/`](src/Evidence/) and [`src/Reconcile/`](src/Reconcile/) |
+| Known-symbol context and discovery | [`src/Context/`](src/Context/), [`src/Discovery/`](src/Discovery/) and [`src/Search/`](src/Search/) |
+| Explicit refactoring plans | [`src/Plan/`](src/Plan/), [`src/Rename/`](src/Rename/), [`src/Move/`](src/Move/) and [`src/Removal/`](src/Removal/) |
+| Supported behavior and limits | [Stability policy](docs/stability.md), [navigation dogfood](docs/dogfood/map-navigation-evidence.md) and [`tests/`](tests/) |
+
+A Map plan records bounded source evidence. It never approves a mutation; stale or ambiguous facts must remain explicit.
+
+## License
+
+MIT, see [LICENSE](LICENSE).
