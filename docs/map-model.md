@@ -1,0 +1,70 @@
+# What the map contains
+
+`agent-map` always records structural repository facts and enriches them when the PHPStan capability is installed:
+
+- `voku/simple-php-code-parser` records physical declarations and source ranges;
+- optional PHPStan 2.2 resolves PHPDoc types, generics, call targets, inheritance, and semantic relationships.
+
+The results are reconciled into one map. The important output is not a grand graph for admiring in meetings. It is a bounded, source-backed edit context that `agent-loop` and `agent-recall-compiler` can use without asking an LLM to rediscover the repository first.
+
+Plans are applied by [`agent-edit`](https://github.com/voku/agent-edit), relations are stored with [`agent-graph`](https://github.com/voku/agent-graph), and `agent-loop` and `agent-recall-compiler` consume the map.
+
+## Files
+
+- repository-relative path;
+- SHA-256 source hash;
+- namespace;
+- structural and semantic status;
+- language, for files that are not PHP.
+
+## Symbols
+
+- classes, interfaces, traits, enums, functions, and methods;
+- exact declaration ranges;
+- inheritance, interfaces, traits, and attributes;
+- native, PHPDoc, and PHPStan-resolved parameter and return types;
+- PHPStan template types and resolved generic ancestors;
+- reconciliation state.
+
+For example:
+
+```text
+native return:   Entity|null
+PHPDoc return:   T|null
+resolved return: User|null
+```
+
+Generics are regular PHPStan types. There is no separate ceremonial generic subsystem.
+
+## Relations
+
+- `defines`
+- `declares_method`
+- `extends`
+- `implements`
+- `uses_trait`
+- `overrides`
+- `calls`
+- `instantiates`
+- `references_type`
+
+Relations record source locations and one of these resolution states:
+
+- `structural_only`
+- `phpstan_resolved`
+- `multiple_targets`
+- `dynamic`
+
+Dynamic facts stay visible, but they are never promoted into imaginary certainty.
+
+## Reconciliation
+
+Comparable parser and PHPStan facts are classified as:
+
+- `confirmed`
+- `semantic_enrichment`
+- `structural_only`
+- `phpstan_only`
+- `conflict`
+
+Conflicted symbols cannot be used as edit targets.
