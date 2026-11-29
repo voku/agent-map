@@ -7,6 +7,7 @@ namespace voku\AgentMap\Tests;
 use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
 use voku\AgentMap\Cli\CliOptions;
+use voku\AgentMap\IO\FilesystemPath;
 use voku\AgentMap\MapArtifactPaths;
 
 final class CliOptionsTest extends TestCase
@@ -77,6 +78,16 @@ final class CliOptionsTest extends TestCase
         self::assertSame($cwd . '/target/.agent-loop/map/php-symbols.json', $options->out);
         self::assertSame($cwd . '/target/.agent-loop/map/php-symbols.json', $options->index);
         self::assertSame($cwd . '/target/.agent-loop/map/search.sqlite', $options->database);
+    }
+
+    public function testRelativePosixRootWithLiteralBackslashKeepsArtifactsUnderThatRoot(): void
+    {
+        $cwd = rtrim(FilesystemPath::normalize(getcwd() ?: '.'), '/');
+        $relativeRoot = PHP_OS_FAMILY === 'Windows' ? 'literal/project' : 'literal\\project';
+        $options = CliOptions::parse(['build', '--root=' . $relativeRoot, '--paths=src']);
+
+        self::assertSame($cwd . '/' . $relativeRoot . '/.agent-map/php-symbols.json', $options->out);
+        self::assertSame($cwd . '/' . $relativeRoot . '/.agent-map/search.sqlite', $options->database);
     }
 
     public function testAbsoluteArtifactPathsRemainAbsolute(): void

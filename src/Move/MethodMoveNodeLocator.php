@@ -10,6 +10,7 @@ use PhpParser\Node\Stmt\Class_;
 use PhpParser\Node\Stmt\ClassMethod;
 use PhpParser\NodeFinder;
 use RuntimeException;
+use voku\AgentMap\IO\FilesystemPath;
 use voku\SimplePhpParser\Parsers\Helper\AstDeclarationFinder;
 use voku\SimplePhpParser\Parsers\Helper\ImportContext;
 use voku\SimplePhpParser\Parsers\PhpCodeParser;
@@ -299,7 +300,7 @@ final readonly class MethodMoveNodeLocator
 
     private function source(string $path): string
     {
-        $absolute = rtrim($this->root, '/\\') . '/' . ltrim(str_replace('\\', '/', $path), '/');
+        $absolute = rtrim(FilesystemPath::normalize($this->root), '/') . '/' . ltrim(FilesystemPath::normalize($path), '/');
         $source = file_get_contents($absolute);
         if (!is_string($source)) {
             throw new RuntimeException('Cannot read method-move source file: ' . $path);

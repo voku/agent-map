@@ -8,6 +8,7 @@ use HelgeSverre\Toon\Exceptions\DecodeException;
 use HelgeSverre\Toon\Toon;
 use JsonException;
 use RuntimeException;
+use voku\AgentMap\IO\FilesystemPath;
 use voku\AgentMap\MapArtifactPaths;
 
 final class IndexReader
@@ -339,14 +340,12 @@ final class IndexReader
             );
         }
 
-        $normalizedRoot = rtrim(str_replace('\\', '/', $indexRoot), '/');
-        $rootPrefix = $normalizedRoot === '' ? '/' : $normalizedRoot . '/';
         foreach ($index->files as $sourceFile) {
             $absolute = realpath($indexRoot . '/' . $sourceFile->path);
             if (!is_string($absolute)) {
                 continue;
             }
-            if (!str_starts_with(str_replace('\\', '/', $absolute), $rootPrefix)) {
+            if (!FilesystemPath::isWithin($indexRoot, $absolute)) {
                 throw new RuntimeException(
                     'Agent-map index contains a source file outside the selected project root: ' . $sourceFile->path,
                 );

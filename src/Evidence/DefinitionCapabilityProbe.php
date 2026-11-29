@@ -8,12 +8,13 @@ use RecursiveCallbackFilterIterator;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 use SplFileInfo;
+use voku\AgentMap\IO\FilesystemPath;
 
 final readonly class DefinitionCapabilityProbe
 {
     public function probe(string $root, string $phpIndex): DefinitionCapabilityReport
     {
-        $root = rtrim(str_replace('\\', '/', $root), '/');
+        $root = rtrim(FilesystemPath::normalize($root), '/');
         $php = is_file($phpIndex)
             ? new DefinitionCapability('php', 'php-map', 'operational')
             : new DefinitionCapability('php', 'php-map', 'unavailable', 'Canonical PHP map artifact is absent.');

@@ -7,6 +7,7 @@ namespace voku\AgentMap\Extract;
 use voku\AgentMap\Index\MethodEntry;
 use voku\AgentMap\Index\ParameterEntry;
 use voku\AgentMap\Index\SymbolEntry;
+use voku\AgentMap\IO\FilesystemPath;
 
 /**
  * Extracts TypeScript/JavaScript declarations with the TypeScript compiler in syntax-only mode.
@@ -56,7 +57,7 @@ final readonly class TypeScriptSymbolExtractor implements SymbolExtractor, Proje
         if (!is_string($root)) {
             return $this->failAll($files, 'TypeScript extraction needs the analysed project root to name symbols; none was configured.');
         }
-        $root = rtrim(str_replace('\\', '/', $root), '/');
+        $root = rtrim(FilesystemPath::normalize($root), '/');
 
         // An explicitly chosen compiler is the only candidate: loading the analysed project's own
         // copy executes code from that project, so it must not happen behind a configured path
@@ -67,7 +68,7 @@ final readonly class TypeScriptSymbolExtractor implements SymbolExtractor, Proje
 
         $request = json_encode([
             'root' => $root,
-            'files' => array_map(static fn (string $file): string => str_replace('\\', '/', $file), $files),
+            'files' => array_map(FilesystemPath::normalize(...), $files),
             'typescriptPaths' => $candidates,
         ], JSON_UNESCAPED_SLASHES);
         if (!is_string($request)) {
@@ -97,7 +98,7 @@ final readonly class TypeScriptSymbolExtractor implements SymbolExtractor, Proje
 
         $results = [];
         foreach ($files as $file) {
-            $entry = $perFile[str_replace('\\', '/', $file)] ?? null;
+            $entry = $perFile[FilesystemPath::normalize($file)] ?? null;
             if (!is_array($entry)) {
                 $results[$file] = new ExtractResult($file, false, [], 'TypeScript symbol extraction returned no result for this file.');
                 continue;

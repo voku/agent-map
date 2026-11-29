@@ -7,6 +7,7 @@ namespace voku\AgentMap\Tests;
 use PHPUnit\Framework\TestCase;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
+use RuntimeException;
 use voku\AgentMap\Context\SourceMaterializer;
 use voku\AgentMap\Index\FileEntry;
 
@@ -57,5 +58,27 @@ PHP);
         self::assertSame(8, $source['start']);
         self::assertStringContainsString('/** @return non-empty-string */', $source['content']);
         self::assertStringNotContainsString('unrelated', $source['content']);
+    }
+
+    public function testMaterializerRejectsSymlinkToNormalizedSiblingWhenRootContainsLiteralBackslash(): void
+    {
+        if (PHP_OS_FAMILY === 'Windows') {
+            self::markTestSkipped('A backslash is a path separator on Windows.');
+        }
+
+        $literalRoot = $this->root . '/literal\\project';
+        $outsideRoot = $this->root . '/literal/project';
+        mkdir($literalRoot . '/src', 0o775, true);
+        mkdir($outsideRoot, 0o775, true);
+        $outside = $outsideRoot . '/Secret.php';
+        file_put_contents($outside, "<?php\nfinal class Secret {}\n");
+        self::assertTrue(symlink($outside, $literalRoot . '/src/Secret.php'));
+        $hash = hash_file('sha256', $outside);
+        self::assertIsString($hash);
+        $file = new FileEntry('src/Secret.php', 'sha256:' . $hash, '', []);
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('escapes repository root');
+        (new SourceMaterializer())->materialize($literalRoot, $file, 1, 2);
     }
 }

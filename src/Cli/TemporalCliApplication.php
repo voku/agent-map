@@ -8,6 +8,7 @@ use HelgeSverre\Toon\Toon;
 use InvalidArgumentException;
 use RuntimeException;
 use Throwable;
+use voku\AgentMap\IO\FilesystemPath;
 use voku\AgentMap\Index\AgentMapIndex;
 use voku\AgentMap\Index\IndexReader;
 use voku\AgentMap\MapArtifactPaths;
@@ -279,7 +280,7 @@ TEXT;
             return $path;
         }
 
-        return rtrim(str_replace('\\', '/', $root), '/') . '/' . ltrim($path, '/');
+        return rtrim(FilesystemPath::normalize($root), '/') . '/' . ltrim($path, '/');
     }
 
     /** @param list<string> $arguments */

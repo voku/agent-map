@@ -14,6 +14,7 @@ use voku\AgentMap\Extract\SimplePhpParserSymbolExtractor;
 use voku\AgentMap\Extract\SymbolExtractor;
 use voku\AgentMap\Extract\TypeScriptSymbolExtractor;
 use voku\AgentMap\IO\PhpFileFinder;
+use voku\AgentMap\IO\FilesystemPath;
 use voku\AgentMap\IO\SourceLanguage;
 use voku\AgentMap\MapArtifactPaths;
 use voku\AgentMap\Reconcile\MapReconciler;
@@ -157,7 +158,7 @@ final readonly class AgentMapBuilder
             throw new RuntimeException('Root directory not found: ' . $root);
         }
 
-        $realRoot = str_replace('\\', '/', $realRoot);
+        $realRoot = FilesystemPath::normalize($realRoot);
         $semanticBackend = $this->semanticAnalyzer->backend();
         if (
             $semanticBackend === 'structural-only'

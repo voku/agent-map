@@ -6,6 +6,7 @@ namespace voku\AgentMap\Move;
 
 use JsonException;
 use RuntimeException;
+use voku\AgentMap\IO\FilesystemPath;
 
 /**
  * Read-only Composer autoload evidence for one analysed project.
@@ -32,7 +33,7 @@ final readonly class Psr4AutoloadMap
 
     public static function forProject(string $root): self
     {
-        $manifestPath = rtrim(str_replace('\\', '/', $root), '/') . '/composer.json';
+        $manifestPath = rtrim(FilesystemPath::normalize($root), '/') . '/composer.json';
         if (!is_file($manifestPath)) {
             throw new RuntimeException('Cannot prove a PSR-4 destination without a Composer manifest at composer.json.');
         }

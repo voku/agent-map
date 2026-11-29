@@ -173,7 +173,7 @@ final readonly class PhpFileFinder
         }
 
         return $name === 'cache'
-            && basename(str_replace('\\', '/', $directory->getPath())) === 'var';
+            && basename($directory->getPath()) === 'var';
     }
 
     private function normalizeRelativeScope(string $path): string
@@ -201,7 +201,7 @@ final readonly class PhpFileFinder
     {
         $candidate = $path === '.'
             ? $root
-            : $root . '/' . trim(str_replace('\\', '/', $path), '/');
+            : $root . '/' . trim(FilesystemPath::normalize($path), '/');
         $real = realpath($candidate);
         if (!is_string($real)) {
             return null;
@@ -214,7 +214,7 @@ final readonly class PhpFileFinder
 
     private function isWithinRoot(string $root, string $absolute): bool
     {
-        return $absolute === $root || str_starts_with($absolute, $root . '/');
+        return FilesystemPath::isWithin($root, $absolute);
     }
 
     /**
@@ -258,6 +258,6 @@ final readonly class PhpFileFinder
 
     private function normalizePath(string $path): string
     {
-        return str_replace('\\', '/', $path);
+        return FilesystemPath::normalize($path);
     }
 }

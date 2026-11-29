@@ -10,6 +10,7 @@ use RecursiveCallbackFilterIterator;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 use RuntimeException;
+use voku\AgentMap\IO\FilesystemPath;
 use voku\AgentMap\IO\PhpFileFinder;
 use Throwable;
 use voku\AgentMap\MapArtifactPaths;
@@ -243,7 +244,7 @@ final readonly class PhpStanSemanticAnalyzer implements SemanticAnalyzer
 
         $content = "includes:\n";
         foreach ($includes as $include) {
-            $content .= '    - ' . json_encode(str_replace('\\', '/', $include), JSON_THROW_ON_ERROR) . "\n";
+            $content .= '    - ' . json_encode(FilesystemPath::normalize($include), JSON_THROW_ON_ERROR) . "\n";
         }
 
         $content .= "parameters:\n";
@@ -252,7 +253,7 @@ final readonly class PhpStanSemanticAnalyzer implements SemanticAnalyzer
         }
         // An own result cache directory keeps repeated map builds incremental without invalidating
         // the cache of the surrounding project configuration, which analyses different rules.
-        $content .= '    tmpDir: ' . json_encode(str_replace('\\', '/', $cacheDirectory), JSON_THROW_ON_ERROR) . "\n";
+        $content .= '    tmpDir: ' . json_encode(FilesystemPath::normalize($cacheDirectory), JSON_THROW_ON_ERROR) . "\n";
         // Analyse every suffix the map indexes; NEON merges this list with PHPStan's default and the project's own.
         $content .= "    fileExtensions:\n";
         foreach (PhpFileFinder::EXTENSIONS as $extension) {
@@ -260,19 +261,19 @@ final readonly class PhpStanSemanticAnalyzer implements SemanticAnalyzer
         }
         $content .= "    paths:\n";
         foreach ($absolutePaths as $absolutePath) {
-            $content .= '        - ' . json_encode(str_replace('\\', '/', $absolutePath), JSON_THROW_ON_ERROR) . "\n";
+            $content .= '        - ' . json_encode(FilesystemPath::normalize($absolutePath), JSON_THROW_ON_ERROR) . "\n";
         }
         if ($absoluteExcludePaths !== []) {
             $content .= "    excludePaths:\n";
             $content .= "        analyse:\n";
             foreach ($absoluteExcludePaths as $absoluteExcludePath) {
-                $content .= '            - ' . json_encode(str_replace('\\', '/', $absoluteExcludePath), JSON_THROW_ON_ERROR) . "\n";
+                $content .= '            - ' . json_encode(FilesystemPath::normalize($absoluteExcludePath), JSON_THROW_ON_ERROR) . "\n";
             }
         }
         if ($absoluteScanPaths !== []) {
             $content .= "    scanDirectories:\n";
             foreach ($absoluteScanPaths as $absoluteScanPath) {
-                $content .= '        - ' . json_encode(str_replace('\\', '/', $absoluteScanPath), JSON_THROW_ON_ERROR) . "\n";
+                $content .= '        - ' . json_encode(FilesystemPath::normalize($absoluteScanPath), JSON_THROW_ON_ERROR) . "\n";
             }
         }
 
@@ -319,8 +320,8 @@ final readonly class PhpStanSemanticAnalyzer implements SemanticAnalyzer
                             return true;
                         }
 
-                        $relative = str_replace('\\', '/', $entry->getPathname());
-                        $rootPrefix = rtrim(str_replace('\\', '/', $root), '/') . '/';
+                        $relative = FilesystemPath::normalize($entry->getPathname());
+                        $rootPrefix = rtrim(FilesystemPath::normalize($root), '/') . '/';
                         if (!str_starts_with($relative, $rootPrefix)) {
                             return true;
                         }
@@ -355,7 +356,7 @@ final readonly class PhpStanSemanticAnalyzer implements SemanticAnalyzer
                 if (!is_string($absolute)) {
                     continue;
                 }
-                $absolute = str_replace('\\', '/', $absolute);
+                $absolute = FilesystemPath::normalize($absolute);
                 if (!str_starts_with($absolute, rtrim($root, '/') . '/')) {
                     continue;
                 }

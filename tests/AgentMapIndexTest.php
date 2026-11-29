@@ -188,6 +188,24 @@ final class AgentMapIndexTest extends TestCase
         self::assertSame([['path' => 'src/Outside.php', 'reason' => 'outside-root']], $index->staleEntries());
     }
 
+    public function testStaleRejectsSymlinkToNormalizedSiblingWhenRootContainsLiteralBackslash(): void
+    {
+        if (PHP_OS_FAMILY === 'Windows') {
+            self::markTestSkipped('A backslash is a path separator on Windows.');
+        }
+
+        [$root, $outside] = $this->literalBackslashSiblingAlias();
+        $entry = new FileEntry(
+            'src/Secret.php',
+            'sha256:' . hash_file('sha256', $outside),
+            'Secret',
+            [],
+        );
+        $index = new AgentMapIndex('2.0', $root, 'test', [$entry]);
+
+        self::assertSame([['path' => 'src/Secret.php', 'reason' => 'outside-root']], $index->staleEntries());
+    }
+
     public function testReaderRejectsSymlinkedSourceThatEscapesTheSelectedRoot(): void
     {
         $outsideRoot = $this->root . '-outside';
@@ -209,6 +227,29 @@ final class AgentMapIndexTest extends TestCase
         $this->expectException(RuntimeException::class);
         $this->expectExceptionMessage('outside the selected project root');
         (new IndexReader())->readForRoot($indexPath, $this->root);
+    }
+
+    public function testReaderRejectsSymlinkToNormalizedSiblingWhenRootContainsLiteralBackslash(): void
+    {
+        if (PHP_OS_FAMILY === 'Windows') {
+            self::markTestSkipped('A backslash is a path separator on Windows.');
+        }
+
+        [$root, $outside] = $this->literalBackslashSiblingAlias();
+        $index = new AgentMapIndex('2.0', $root, 'test', [
+            new FileEntry(
+                'src/Secret.php',
+                'sha256:' . hash_file('sha256', $outside),
+                'Secret',
+                [],
+            ),
+        ]);
+        $indexPath = $this->root . '/literal-root-map.json';
+        (new IndexWriter())->write($index, $indexPath, 'json');
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('outside the selected project root');
+        (new IndexReader())->readForRoot($indexPath, $root);
     }
 
     public function testPersistedFileEntryRejectsTraversalPaths(): void
@@ -363,5 +404,19 @@ PHP);
             $item->isDir() ? rmdir($item->getPathname()) : unlink($item->getPathname());
         }
         rmdir($path);
+    }
+
+    /** @return array{0: string, 1: string} literal-backslash root and its normalized sibling target */
+    private function literalBackslashSiblingAlias(): array
+    {
+        $root = $this->root . '/literal\\project';
+        $outsideRoot = $this->root . '/literal/project';
+        mkdir($root . '/src', 0o775, true);
+        mkdir($outsideRoot, 0o775, true);
+        $outside = $outsideRoot . '/secret.php';
+        file_put_contents($outside, "<?php\nfinal class Secret {}\n");
+        self::assertTrue(symlink($outside, $root . '/src/Secret.php'));
+
+        return [$root, $outside];
     }
 }
