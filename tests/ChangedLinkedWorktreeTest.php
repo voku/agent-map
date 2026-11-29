@@ -83,7 +83,7 @@ final class ChangedLinkedWorktreeTest extends TestCase
     private function cli(array $arguments, array $environment = []): array
     {
         $command = array_merge([PHP_BINARY, dirname(__DIR__) . '/bin/agent-map'], $arguments);
-        $process = proc_open($command, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, null, array_merge(array_filter(getenv(), 'is_string'), $environment));
+        $process = proc_open($command, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, null, array_merge(self::isolatedEnvironment(), $environment));
         self::assertIsResource($process);
         $stdout = (string) stream_get_contents($pipes[1]);
         $stderr = (string) stream_get_contents($pipes[2]);
@@ -95,8 +95,24 @@ final class ChangedLinkedWorktreeTest extends TestCase
 
     private function git(string $directory, string ...$arguments): void
     {
-        // Global config (commit signing, template hooks) must not change the fixture.
-        exec('GIT_CONFIG_GLOBAL=/dev/null git -C ' . escapeshellarg($directory) . ' ' . implode(' ', array_map('escapeshellarg', $arguments)) . ' 2>&1', $output, $exit);
-        self::assertSame(0, $exit, implode("\n", $output));
+        // Global config (commit signing, template hooks) and a repository inherited from a calling hook
+        // (GIT_DIR and friends) must not change the fixture, nor receive its writes.
+        $process = proc_open(array_values(['git', '-C', $directory, ...$arguments]), [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, null, ['GIT_CONFIG_GLOBAL' => '/dev/null', ...self::isolatedEnvironment()]);
+        self::assertIsResource($process);
+        $output = (string) stream_get_contents($pipes[1]) . (string) stream_get_contents($pipes[2]);
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+        self::assertSame(0, proc_close($process), $output);
+    }
+
+    /** @return array<string, string> the inherited environment without Git's repository-location variables */
+    private static function isolatedEnvironment(): array
+    {
+        $environment = array_filter(getenv(), 'is_string');
+        foreach (['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR', 'GIT_OBJECT_DIRECTORY'] as $name) {
+            unset($environment[$name]);
+        }
+
+        return $environment;
     }
 }

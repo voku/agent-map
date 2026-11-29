@@ -1175,7 +1175,9 @@ final readonly class AgentMapApplication
     private static function gitEnvironment(): array
     {
         $environment = array_filter(getenv(), 'is_string');
-        foreach (['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR', 'GIT_OBJECT_DIRECTORY'] as $name) {
+        // GIT_INDEX_FILE stays: it names no repository, and during `git commit -a` it is the index the
+        // commit is built from, which `diff --cached` must read.
+        foreach (['GIT_DIR', 'GIT_WORK_TREE', 'GIT_COMMON_DIR', 'GIT_OBJECT_DIRECTORY'] as $name) {
             unset($environment[$name]);
         }
 
