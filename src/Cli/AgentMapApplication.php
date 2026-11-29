@@ -1027,12 +1027,14 @@ final readonly class AgentMapApplication
         } else {
             $relations = $index->outgoing($method->id, 'calls');
         }
+        $total = count($relations);
         $relations = array_slice($relations, 0, $options->limit);
         echo $this->formatter->render([
             'type' => 'relations',
             'title' => ($incoming ? 'Callers of ' : 'Callees of ') . $method->owner->fqn . '::' . $method->method->name,
             'target' => $method->id,
             'relations' => array_map(static fn ($relation): array => $relation->toArray(), $relations),
+            'relations_omitted' => $total - count($relations),
         ], $options->format);
 
         return $relations === [] ? 1 : 0;
