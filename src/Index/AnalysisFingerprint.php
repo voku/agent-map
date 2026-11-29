@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace voku\AgentMap\Index;
 
-use Composer\InstalledVersions;
+use voku\AgentMap\Build\PhpStanInstallation;
 
 final readonly class AnalysisFingerprint
 {
@@ -73,12 +73,6 @@ final readonly class AnalysisFingerprint
         if ($phpStanVersion === 'none') {
             return 'none';
         }
-        if (!InstalledVersions::isInstalled('phpstan/phpstan')) {
-            return 'unknown';
-        }
-
-        $reference = InstalledVersions::getReference('phpstan/phpstan');
-
-        return is_string($reference) && $reference !== '' ? $reference : 'unknown';
+        return PhpStanInstallation::locate()['reference'] ?? 'unknown';
     }
 }

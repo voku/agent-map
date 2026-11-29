@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+### Fixed
+
+- `agent-map callers` and `agent-map callees` say how many relations `--limit` (default 20) left out: the text output ends with `... N more not shown; raise --limit to list them`, and JSON carries `relations_omitted`. Before, the list was cut silently, so a partial answer looked complete. For `Arrayy\Arrayy::create` in `voku/arrayy`, the default output showed 20 of 366 callers with no marker.
+
+- The PHPStan semantic backend refuses a project root, analysed path, configuration file or autoloader whose POSIX path contains a literal backslash, before PHPStan runs, with a message that names the path, the cause (PHPStan normalizes `\` to `/`) and `--backend=structural` as the explicit structural-only option (#216). Before, PHPStan analysed the normalized sibling path and the build failed with "PHPStan semantic export was not created". Windows is unaffected.
+- The PHPStan semantic backend finds `phpstan/phpstan` in a process where PHPStan's own PHAR autoloader is registered, for example next to a `PHPStan\Testing\RuleTestCase` or inside a PHPStan extension (#214). Composer's `InstalledVersions::getInstallPath()` returned the PHAR's root package entry, which lists `phpstan/phpstan` without an install path, so `analyse()` threw "Unable to locate phpstan/phpstan installation", `isAvailable()` fell back to structural, and the analysis fingerprint recorded `phpstan_reference: unknown`. The new internal `PhpStanInstallation` resolver walks every Composer data set and uses the first one that installs the package.
+
 ## 0.25.2 - 2026-11-27
 
 ### Fixed

@@ -87,6 +87,60 @@ PHP);
         self::assertStringContainsString('method:Demo\Caller::call', $callers['output']);
     }
 
+    public function testCallersReportHowManyRelationsTheLimitLeftOut(): void
+    {
+        file_put_contents($this->root . '/src/Callers.php', <<<'PHP'
+<?php
+namespace Demo;
+
+final class Target
+{
+    public function run(): void
+    {
+    }
+}
+
+final class FirstCaller
+{
+    public function call(Target $target): void
+    {
+        $target->run();
+    }
+}
+
+final class SecondCaller
+{
+    public function call(Target $target): void
+    {
+        $target->run();
+    }
+}
+
+final class ThirdCaller
+{
+    public function call(Target $target): void
+    {
+        $target->run();
+    }
+}
+PHP);
+        $this->runApp(['agent-map', 'build', '--root=' . $this->root, '--paths=src', '--out=' . $this->root . '/map.json']);
+
+        $limited = $this->runApp(['agent-map', 'callers', 'Demo\Target::run', '--limit=2', '--index=' . $this->root . '/map.json']);
+        self::assertSame(0, $limited['exit'], $limited['output']);
+        self::assertSame(2, substr_count($limited['output'], '--calls--> method:Demo\Target::run'));
+        self::assertStringContainsString('... 1 more not shown; raise --limit to list them', $limited['output']);
+
+        $json = $this->runApp(['agent-map', 'callers', 'Demo\Target::run', '--limit=2', '--format=json', '--index=' . $this->root . '/map.json']);
+        $payload = json_decode($json['output'], true, 512, JSON_THROW_ON_ERROR);
+        self::assertIsArray($payload);
+        self::assertSame(1, $payload['relations_omitted']);
+
+        $complete = $this->runApp(['agent-map', 'callers', 'Demo\Target::run', '--index=' . $this->root . '/map.json']);
+        self::assertSame(3, substr_count($complete['output'], '--calls--> method:Demo\Target::run'));
+        self::assertStringNotContainsString('not shown', $complete['output']);
+    }
+
     public function testCallersWithNoMatchesPrintsEmptyState(): void
     {
         $this->runApp(['agent-map', 'build', '--root=' . $this->root, '--paths=src', '--out=' . $this->root . '/map.json']);
