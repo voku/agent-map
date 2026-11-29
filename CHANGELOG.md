@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+## 0.25.3 - 2026-11-29
+
 ### Added
 
 - `AgentMapIndex::resolveMethod()` throws the new `voku\AgentMap\Index\AmbiguousTargetException` when a short method target matches several declarations, so consumers such as `voku/agent-loop` can branch on a type instead of the message (voku/agent-loop#1212). It extends `RuntimeException` and keeps the existing message with the sorted fully-qualified candidates, so existing `RuntimeException` handlers are unaffected. A target that matches nothing still throws a plain `RuntimeException`.
