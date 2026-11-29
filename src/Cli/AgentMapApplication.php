@@ -1118,9 +1118,7 @@ final readonly class AgentMapApplication
      */
     private function changedPhpFiles(string $root, string $base): array
     {
-        if (!$this->isGitWorkTreeRoot($root)) {
-            throw new RuntimeException('Changed requires a Git repository at index root: ' . $root);
-        }
+        $this->assertGitWorkTreeRoot($root);
 
         $files = [
             ...$this->gitChangedPhpFiles($root, ['diff', '--name-only', $base . '...HEAD', '--', ...self::phpPathspecs()], true),
@@ -1136,32 +1134,52 @@ final readonly class AgentMapApplication
     }
 
     /**
-     * Whether Git itself reports $root as the top of a work tree. A linked worktree or a submodule
-     * has a `.git` file instead of a directory, so the shape of `.git` cannot answer this (GH-223).
+     * Refuses unless Git itself reports $root as the top of a work tree. A linked worktree or a
+     * submodule has a `.git` file instead of a directory, so the shape of `.git` cannot answer
+     * this (GH-223). Asking for the path to the top (`--show-cdup`) avoids comparing path
+     * spellings, which differ for symlinks, letter case and Cygwin.
      */
-    private function isGitWorkTreeRoot(string $root): bool
+    private function assertGitWorkTreeRoot(string $root): void
     {
         $process = proc_open(
-            ['git', 'rev-parse', '--show-toplevel'],
+            ['git', 'rev-parse', '--is-inside-work-tree', '--show-cdup'],
             [1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
             $pipes,
             $root,
+            self::gitEnvironment(),
         );
         if (!is_resource($process)) {
-            return false;
+            throw new RuntimeException('Unable to start git.');
         }
 
         $stdout = (string) stream_get_contents($pipes[1]);
+        $stderr = trim((string) stream_get_contents($pipes[2]));
         fclose($pipes[1]);
         fclose($pipes[2]);
-        if (proc_close($process) !== 0) {
-            return false;
+        $exitCode = proc_close($process);
+        $lines = explode("\n", str_replace("\r\n", "\n", $stdout));
+
+        if ($exitCode !== 0 || trim($lines[0]) !== 'true' || trim($lines[1] ?? '') !== '') {
+            throw new RuntimeException(
+                'Changed requires a Git repository at index root: ' . $root . ($stderr !== '' ? ' (' . $stderr . ')' : ''),
+            );
+        }
+    }
+
+    /**
+     * The inherited environment without Git's repository-location variables. A hook or wrapper that
+     * exports GIT_DIR would otherwise make git treat any directory as the work tree it names.
+     *
+     * @return array<string, string>
+     */
+    private static function gitEnvironment(): array
+    {
+        $environment = array_filter(getenv(), 'is_string');
+        foreach (['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR', 'GIT_OBJECT_DIRECTORY'] as $name) {
+            unset($environment[$name]);
         }
 
-        $topLevel = realpath(trim($stdout));
-        $resolvedRoot = realpath($root);
-
-        return $topLevel !== false && $resolvedRoot !== false && $topLevel === $resolvedRoot;
+        return $environment;
     }
 
     /**
@@ -1175,6 +1193,7 @@ final readonly class AgentMapApplication
             [1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
             $pipes,
             $root,
+            self::gitEnvironment(),
         );
 
         if (!is_resource($process)) {

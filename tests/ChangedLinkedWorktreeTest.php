@@ -58,14 +58,32 @@ final class ChangedLinkedWorktreeTest extends TestCase
         self::assertStringContainsString('Changed requires a Git repository at index root', $stderr);
     }
 
+    public function testALeakedGitDirDoesNotMakeAPlainDirectoryAWorkTree(): void
+    {
+        $plain = $this->base . '/plain';
+        mkdir($plain . '/src', 0o775, true);
+        file_put_contents($plain . '/src/A.php', "<?php\n\nnamespace Demo;\n\nclass A\n{\n}\n");
+        $this->cli(['build', '--root=' . $plain, '--paths=src', '--out=' . $plain . '/map.json', '--backend=structural']);
+
+        // A git hook or wrapper exports GIT_DIR; git would then treat any directory as its work tree.
+        [$exit, $stdout, $stderr] = $this->cli(
+            ['changed', '--root=' . $plain, '--index=' . $plain . '/map.json', '--base=main'],
+            ['GIT_DIR' => $this->base . '/main/.git'],
+        );
+
+        self::assertSame(1, $exit, $stdout);
+        self::assertStringContainsString('Changed requires a Git repository at index root', $stderr);
+    }
+
     /**
      * @param list<string> $arguments
+     * @param array<string, string> $environment
      * @return array{0: int, 1: string, 2: string}
      */
-    private function cli(array $arguments): array
+    private function cli(array $arguments, array $environment = []): array
     {
         $command = array_merge([PHP_BINARY, dirname(__DIR__) . '/bin/agent-map'], $arguments);
-        $process = proc_open($command, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+        $process = proc_open($command, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, null, array_merge(array_filter(getenv(), 'is_string'), $environment));
         self::assertIsResource($process);
         $stdout = (string) stream_get_contents($pipes[1]);
         $stderr = (string) stream_get_contents($pipes[2]);
@@ -77,7 +95,8 @@ final class ChangedLinkedWorktreeTest extends TestCase
 
     private function git(string $directory, string ...$arguments): void
     {
-        exec('git -C ' . escapeshellarg($directory) . ' ' . implode(' ', array_map('escapeshellarg', $arguments)) . ' 2>&1', $output, $exit);
+        // Global config (commit signing, template hooks) must not change the fixture.
+        exec('GIT_CONFIG_GLOBAL=/dev/null git -C ' . escapeshellarg($directory) . ' ' . implode(' ', array_map('escapeshellarg', $arguments)) . ' 2>&1', $output, $exit);
         self::assertSame(0, $exit, implode("\n", $output));
     }
 }
