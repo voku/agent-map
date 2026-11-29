@@ -545,6 +545,10 @@ final readonly class OutputFormatter
             }
             $out .= "\n";
         }
+        $omitted = $payload['relations_omitted'] ?? 0;
+        if (is_int($omitted) && $omitted > 0) {
+            $out .= '... ' . $omitted . " more not shown; raise --limit to list them\n";
+        }
 
         return $out;
     }
