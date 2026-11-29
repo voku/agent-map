@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+### Added
+
+- `AgentMapIndex::resolveMethod()` throws the new `voku\AgentMap\Index\AmbiguousTargetException` when a short method target matches several declarations, so consumers such as `voku/agent-loop` can branch on a type instead of the message (voku/agent-loop#1212). It extends `RuntimeException` and keeps the existing message with the sorted fully-qualified candidates, so existing `RuntimeException` handlers are unaffected. A target that matches nothing still throws a plain `RuntimeException`.
+
 ### Fixed
 
 - `agent-map callers` and `agent-map callees` say how many relations `--limit` (default 20) left out: the text output ends with `... N more not shown; raise --limit to list them`, and JSON carries `relations_omitted`. Before, the list was cut silently, so a partial answer looked complete. For `Arrayy\Arrayy::create` in `voku/arrayy`, the default output showed 20 of 366 callers with no marker.

@@ -187,7 +187,7 @@ final readonly class AgentMapIndex
         if (count($matches) > 1) {
             $candidates = array_map(static fn (ResolvedMethod $match): string => $match->owner->fqn . '::' . $match->method->name, $matches);
             sort($candidates, SORT_STRING);
-            throw new RuntimeException('Method target is ambiguous: ' . $target . "\nUse a fully-qualified class name:\n- " . implode("\n- ", $candidates));
+            throw new AmbiguousTargetException('Method target is ambiguous: ' . $target . "\nUse a fully-qualified class name:\n- " . implode("\n- ", $candidates));
         }
 
         return $matches[0];
