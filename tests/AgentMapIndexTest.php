@@ -131,6 +131,7 @@ final class AgentMapIndexTest extends TestCase
         $index = new AgentMapIndex('2.0', $this->root, 'test', [...$this->index()->files, $other]);
 
         $this->expectException(RuntimeException::class);
+        $this->expectException(\voku\AgentMap\Index\AmbiguousTargetException::class);
         $this->expectExceptionMessage('ambiguous');
         $index->resolveMethod('EvidenceValidator::validate');
     }
