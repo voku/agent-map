@@ -1,7 +1,7 @@
 {
   "name": "voku/agent-map",
   "type": "library",
-  "description": "Compact PHP repository symbol maps for coding-agent navigation.",
+  "description": "Compact repository symbol maps for coding-agent navigation: PHP by default, TypeScript/JavaScript declarations opt-in.",
   "license": "MIT",
   "homepage": "https://github.com/voku/agent-map",
   "support": {
