@@ -19,6 +19,7 @@ final readonly class SearchMaintenanceRequest
     public function __construct(
         public AgentMapIndex $index,
         public MapArtifactPaths $artifacts,
+        public ?string $databasePath = null,
     ) {
     }
 }

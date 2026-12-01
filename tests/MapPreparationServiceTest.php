@@ -57,6 +57,63 @@ final class MapPreparationServiceTest extends TestCase
         self::assertStringContainsString('Index is up to date', $result->message);
     }
 
+    public function testRefreshIfExistsReturnsNullWhenMissingAndRefreshesWhenPresent(): void
+    {
+        $service = new MapPreparationService();
+        $missing = new MapPreparationRequest(
+            root: $this->root,
+            indexPath: $this->root . '/missing.json',
+            outputPath: $this->root . '/missing.json',
+            format: 'json',
+            paths: ['src'],
+            pathsProvided: true,
+            scanPaths: [],
+            scanPathsProvided: false,
+            excludes: [],
+            excludesProvided: false,
+            backend: 'structural',
+            phpStanConfig: null,
+            phpStanMemoryLimit: null,
+            artifacts: $this->artifacts,
+        );
+
+        self::assertNull($service->refreshIfExists($missing));
+        self::assertFileDoesNotExist($this->root . '/missing.json');
+
+        $present = $service->refreshIfExists($this->request());
+        self::assertNotNull($present);
+        self::assertFalse($present->mutated);
+    }
+
+    public function testNoOpRefreshWithoutRelationsDoesNotDecodeRelationsCompanion(): void
+    {
+        $relationsFile = MapArtifactPaths::relationsFileFor($this->index);
+        self::assertFileExists($relationsFile);
+        unlink($relationsFile);
+
+        $request = new MapPreparationRequest(
+            root: $this->root,
+            indexPath: $this->index,
+            outputPath: $this->index,
+            format: 'json',
+            paths: ['src'],
+            pathsProvided: true,
+            scanPaths: [],
+            scanPathsProvided: false,
+            excludes: [],
+            excludesProvided: false,
+            backend: 'structural',
+            phpStanConfig: null,
+            phpStanMemoryLimit: null,
+            artifacts: $this->artifacts,
+            includeRelationsInResult: false,
+        );
+
+        $result = (new MapPreparationService())->refresh($request);
+        self::assertFalse($result->mutated);
+        self::assertSame([], $result->index->relations);
+    }
+
     public function testChangedAndNewFilesConvergeThroughOwnerService(): void
     {
         file_put_contents($this->root . '/src/Foo.php', $this->source('Foo', 'changed'));

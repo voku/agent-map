@@ -848,6 +848,38 @@ final class SearchIndexStore
         return $this->countOf('SELECT COUNT(*) FROM code_chunks');
     }
 
+    /**
+     * File paths whose stored chunks have no corresponding vector row yet.
+     *
+     * @return list<string>
+     */
+    public function pathsMissingVectors(): array
+    {
+        if ($this->vectorReady !== true || !$this->hasVectorTable()) {
+            return [];
+        }
+
+        $statement = $this->pdo->query(
+            'SELECT DISTINCT c.file_path
+             FROM code_chunks c
+             LEFT JOIN code_chunks_vec v ON v.rowid = c.rowid
+             WHERE v.rowid IS NULL
+             ORDER BY c.file_path',
+        );
+        if ($statement === false) {
+            return [];
+        }
+
+        $paths = [];
+        foreach ($statement->fetchAll(PDO::FETCH_COLUMN) as $path) {
+            if (is_string($path)) {
+                $paths[] = $path;
+            }
+        }
+
+        return $paths;
+    }
+
     private function countOf(string $sql): int
     {
         $statement = $this->pdo->query($sql);
@@ -907,8 +939,22 @@ final class SearchIndexStore
             ]);
         }
 
+        if ($this->vectorReady === true && $rows !== [] && $this->hasVectorTable()) {
+            $deleteVec = $this->pdo->prepare('DELETE FROM code_chunks_vec WHERE rowid = :rowid');
+            foreach ($rows as $row) {
+                $deleteVec->execute(['rowid' => (int)$row['rowid']]);
+            }
+        }
+
         $delete = $this->pdo->prepare('DELETE FROM code_chunks WHERE ' . $condition);
         $delete->execute($parameters);
+    }
+
+    private function hasVectorTable(): bool
+    {
+        $statement = $this->pdo->query("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'code_chunks_vec'");
+
+        return $statement !== false && $statement->fetchColumn() !== false;
     }
 
     /**

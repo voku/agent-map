@@ -12,7 +12,7 @@ final readonly class MapPreparationRequest
      * @param list<string> $paths
      * @param list<string> $scanPaths
      * @param list<string> $excludes
-     * @param 'auto'|'structural'|'phpstan' $backend
+     * @param 'auto'|'structural'|'phpstan'|'existing' $backend
      * @param 'json'|'toon' $format
      */
     public function __construct(
@@ -30,6 +30,7 @@ final readonly class MapPreparationRequest
         public ?string $phpStanConfig,
         public ?string $phpStanMemoryLimit,
         public MapArtifactPaths $artifacts,
+        public bool $includeRelationsInResult = true,
     ) {
     }
 }

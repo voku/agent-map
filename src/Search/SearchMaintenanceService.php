@@ -19,7 +19,7 @@ final readonly class SearchMaintenanceService
 {
     public function refreshIfPresent(SearchMaintenanceRequest $request): SearchMaintenanceResult
     {
-        $databasePath = $request->artifacts->searchDatabase();
+        $databasePath = $request->databasePath ?? $request->artifacts->searchDatabase();
         $mapSnapshot = $this->mapSnapshot($request->index);
 
         if (!is_file($databasePath)) {
@@ -65,6 +65,9 @@ final readonly class SearchMaintenanceService
                 static fn ($file): string => $file->path,
                 $request->index->files,
             );
+            // Capture the active vector model before pruning/replacing chunks so deleteWhere()
+            // cleans stale vec0 rows and changed chunks can be re-embedded without refitting.
+            $semanticProvider = $store->semanticProvider();
 
             if ($changedPaths !== []) {
                 $extractor = new ChunkExtractor();
@@ -80,6 +83,15 @@ final readonly class SearchMaintenanceService
             $reconciliation = $store->reconcileChunks($chunks, $changedPaths, $mapPaths);
             $prunedFiles = $reconciliation['prunedFiles'];
             $skippedChunks = $reconciliation['skippedChunks'];
+
+            if ($semanticProvider !== null) {
+                $vectorSyncPaths = $changedPaths !== []
+                    ? array_values(array_unique([...$changedPaths, ...$store->pathsMissingVectors()]))
+                    : $store->pathsMissingVectors();
+                if ($vectorSyncPaths !== []) {
+                    SearchVectorSync::sync($store, $semanticProvider, $vectorSyncPaths);
+                }
+            }
 
             // Do not claim currentness when source material changed between Map
             // preparation and extraction. The next owner retry can reconcile it.

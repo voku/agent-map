@@ -8,6 +8,8 @@ use voku\AgentMap\IO\FilesystemPath;
 use Throwable;
 use voku\AgentMap\Index\AgentMapBuilder;
 use voku\AgentMap\IO\PhpFileFinder;
+use voku\AgentMap\Search\SearchMaintenanceRequest;
+use voku\AgentMap\Search\SearchMaintenanceService;
 
 /**
  * Keeps a map current in a long-running process.
@@ -35,6 +37,7 @@ final readonly class MapWatcher
         private MapPreparationService $service = new MapPreparationService(),
         private PhpFileFinder $finder = new PhpFileFinder(),
         ?callable $sleepMilliseconds = null,
+        private SearchMaintenanceService $searchMaintenance = new SearchMaintenanceService(),
     ) {
         $this->sleepMilliseconds = $sleepMilliseconds !== null
             ? \Closure::fromCallable($sleepMilliseconds)
@@ -56,13 +59,15 @@ final readonly class MapWatcher
         callable $log,
         callable $shouldStop,
         ?int $maxCycles = null,
+        bool $withSearch = false,
+        ?string $databasePath = null,
     ): int {
         $this->service->assertRefreshSupported($request);
 
         $refreshes = 0;
         $seen = $this->signature($request) ?? [];
 
-        $refreshes += $this->refreshOnce($request, $log, true) ? 1 : 0;
+        $refreshes += $this->refreshOnce($request, $log, true, $withSearch, $databasePath) ? 1 : 0;
 
         for ($cycle = 0; $maxCycles === null || $cycle < $maxCycles; ++$cycle) {
             if ($shouldStop()) {
@@ -90,7 +95,7 @@ final readonly class MapWatcher
             }
 
             $seen = $current;
-            $refreshes += $this->refreshOnce($request, $log, false) ? 1 : 0;
+            $refreshes += $this->refreshOnce($request, $log, false, $withSearch, $databasePath) ? 1 : 0;
         }
 
         return $refreshes;
@@ -102,8 +107,13 @@ final readonly class MapWatcher
      *
      * @param callable(string): void $log
      */
-    private function refreshOnce(MapPreparationRequest $request, callable $log, bool $initial): bool
-    {
+    private function refreshOnce(
+        MapPreparationRequest $request,
+        callable $log,
+        bool $initial,
+        bool $withSearch,
+        ?string $databasePath,
+    ): bool {
         $started = hrtime(true);
         try {
             // prepare() builds a map that does not exist yet (an earlier build may have failed).
@@ -118,7 +128,19 @@ final readonly class MapWatcher
             return false;
         }
 
-        $log(sprintf('%s (%d ms)', $result->message, (int) ((hrtime(true) - $started) / 1_000_000)));
+        $line = $result->message;
+        if ($withSearch) {
+            $searchResult = $this->searchMaintenance->refreshIfPresent(new SearchMaintenanceRequest(
+                index: $result->index,
+                artifacts: $request->artifacts,
+                databasePath: $databasePath,
+            ));
+            if ($searchResult->state !== 'absent' && $searchResult->state !== 'current') {
+                $line .= '; ' . $searchResult->message;
+            }
+        }
+
+        $log(sprintf('%s (%d ms)', $line, (int) ((hrtime(true) - $started) / 1_000_000)));
 
         return true;
     }

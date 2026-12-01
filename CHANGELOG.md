@@ -6,10 +6,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+## 0.26.0 - 2026-12-01
+
+### Added
+
+- `agent-map refresh --if-exists` exits `0` without building when `--index` is absent, and `MapPreparationService::refreshIfExists()` returns `null` instead of failing on a missing map, so Git hooks and automation can opt into refreshing existing maps without shell existence checks.
+- `agent-map refresh --backend=existing` and `agent-map watch --backend=existing` preserve the semantic backend already recorded in the index (`structural` or `phpstan`) instead of refusing a structural-only map when PHPStan is available.
+- `agent-map refresh --with-search` and `agent-map watch --with-search` reconcile an existing derived search index (`--database` or default sibling `search.sqlite`) in the same PHP process via `SearchMaintenanceService`, leaving it untouched when absent and failing closed on search errors. `SearchMaintenanceRequest` accepts an optional explicit `$databasePath`.
+- `MapPreparationRequest::$includeRelationsInResult` (default `true` for library callers) lets CLI `refresh` and `watch` skip reading and decoding the `php-relations` companion file on no-op checks and PHPStan-backed rebuilds. `MapWatcher::watch()` accepts optional `$withSearch` and `$databasePath` parameters.
+- Extracted `SearchVectorSync` as the shared vector embedding synchronization path used by `search-index` and `SearchMaintenanceService::refreshIfPresent()`.
+
+### Fixed
+
+- `bin/agent-map` only raises `memory_limit` to `4G` when the active limit is positive and below `4G`, instead of downgrading higher caller limits such as `8G`.
+- `SearchIndexStore::deleteWhere()` removes matching `rowid`s from `code_chunks_vec` when vector support is active and the table exists, and `SearchMaintenanceService::refreshIfPresent()` keeps an active fitted vector model in sync during incremental refreshes without refitting.
+- Structural missing-file pruning in `MapPreparationService::refresh()` preserves `localBindings` and `localExits` for surviving files.
+
 ### Changed
 
+- `resources/make/agent-map.mk` passes `--with-search` in `ai-map-refresh`.
 - `callers` and `callees` on a structural-only map (built without PHPStan) no longer print a bare `No matches`, which read as "nothing calls this". Such a map records no call edges, so the text output now says "No call edges: this map was built structural-only" and how to get them, and the JSON payload carries `"call_edges": false` (`true` on a PHPStan-backed map) with `"call_edges_unknown_reason": "structural_only"`. A TypeScript/JavaScript target has no call edges on any backend, because PHPStan analyses PHP only; it reports `"non_php_target"` and says so in text. The exit code stays 1.
-
 - The Composer package description says that TypeScript/JavaScript declarations are an opt-in next to the PHP default, instead of describing the package as PHP-only (voku/agent-loop#1155).
 
 ## 0.25.4 - 2026-11-29

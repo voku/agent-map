@@ -16,7 +16,7 @@ final readonly class CliOptions
      * @param list<string> $paths
      * @param list<string> $scanPaths
      * @param list<string> $excludes
-     * @param 'auto'|'structural'|'phpstan' $backend
+     * @param 'auto'|'structural'|'phpstan'|'existing' $backend
      * @param list<string> $languages
      */
     public function __construct(
@@ -53,6 +53,8 @@ final readonly class CliOptions
         public int $watchIntervalMilliseconds,
         public MapArtifactPaths $artifacts,
         public array $languages = [SourceLanguage::PHP],
+        public bool $ifExists = false,
+        public bool $withSearch = false,
     ) {
     }
 
@@ -104,6 +106,8 @@ final readonly class CliOptions
         $help = false;
         $merge = false;
         $semantic = false;
+        $ifExists = false;
+        $withSearch = false;
         $formatProvided = false;
         $pathsProvided = false;
         $scanPathsProvided = false;
@@ -121,6 +125,14 @@ final readonly class CliOptions
             }
             if ($token === '--semantic') {
                 $semantic = true;
+                continue;
+            }
+            if ($token === '--if-exists') {
+                $ifExists = true;
+                continue;
+            }
+            if ($token === '--with-search') {
+                $withSearch = true;
                 continue;
             }
             if (!str_starts_with($token, '--')) {
@@ -146,6 +158,13 @@ final readonly class CliOptions
             $formatProvided = $formatProvided || $name === 'format';
             $pathsProvided = $pathsProvided || $name === 'paths';
             $scanPathsProvided = $scanPathsProvided || $name === 'scan';
+        }
+
+        if ($ifExists && $command !== 'refresh') {
+            throw new InvalidArgumentException('--if-exists is only supported on refresh.');
+        }
+        if ($withSearch && !in_array($command, ['refresh', 'watch'], true)) {
+            throw new InvalidArgumentException('--with-search is only supported on refresh and watch.');
         }
 
         if (in_array($command, ['query', 'file', 'related', 'scope', 'callers', 'callees', 'context', 'search'], true) && !$help && ($argument === null || $argument === '')) {
@@ -197,8 +216,11 @@ final readonly class CliOptions
         if (!in_array($values['format'], $allowedFormats, true)) {
             throw new InvalidArgumentException('Unknown format for ' . $command . ': ' . $values['format']);
         }
-        if (!in_array($values['backend'], ['auto', 'structural', 'phpstan'], true)) {
+        if (!in_array($values['backend'], ['auto', 'structural', 'phpstan', 'existing'], true)) {
             throw new InvalidArgumentException('Unknown backend: ' . $values['backend']);
+        }
+        if ($values['backend'] === 'existing' && !in_array($command, ['refresh', 'watch'], true)) {
+            throw new InvalidArgumentException('--backend=existing is only supported on refresh and watch.');
         }
         $languages = SourceLanguage::normalize(self::splitList($values['languages']));
         if (!in_array(SourceLanguage::PHP, $languages, true)) {
@@ -244,6 +266,8 @@ final readonly class CliOptions
             watchIntervalMilliseconds: self::positiveInt('interval', $values['interval'], 50),
             artifacts: $artifacts,
             languages: $languages,
+            ifExists: $ifExists,
+            withSearch: $withSearch,
         );
     }
 
