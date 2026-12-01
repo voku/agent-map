@@ -295,7 +295,7 @@ final readonly class AgentMapApplication
     private function builder(CliOptions $options, ?array $languages = null): AgentMapBuilder
     {
         $semanticAnalyzer = match ($options->backend) {
-            'auto' => null,
+            'auto', 'existing' => null,
             'structural' => new StructuralOnlySemanticAnalyzer(),
             'phpstan' => new PhpStanSemanticAnalyzer($options->artifacts),
         };
@@ -1287,7 +1287,7 @@ final readonly class AgentMapApplication
             return <<<'TXT'
             Usage:
               agent-map build [--root=.] [--paths=src,tests] [--scan=vendor/acme] [--out=.agent-map/php-symbols.json] [--format=json|toon] [--backend=auto|structural|phpstan] [--languages=php,typescript] [--phpstan-config=phpstan.neon] [--phpstan-memory-limit=512M] [--exclude=REGEX] [--merge]
-              agent-map refresh [--root=.] [--index=.agent-map/php-symbols.json] [--out=.agent-map/php-symbols.json] [--backend=auto|structural|phpstan] [--if-exists] [--with-search] [--database=.agent-map/search.sqlite]
+              agent-map refresh [--root=.] [--index=.agent-map/php-symbols.json] [--out=.agent-map/php-symbols.json] [--backend=auto|structural|phpstan|existing] [--if-exists] [--with-search] [--database=.agent-map/search.sqlite]
               agent-map watch [--root=.] [--index=...] [--paths=src] [--interval=500] [--backend=...] [--with-search] [--database=.agent-map/search.sqlite]
 
             watch builds a missing map, then keeps it current: it polls file mtimes/sizes every --interval

@@ -11,6 +11,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Added
 
 - `agent-map refresh --if-exists` exits `0` without building when `--index` is absent, and `MapPreparationService::refreshIfExists()` returns `null` instead of failing on a missing map, so Git hooks and automation can opt into refreshing existing maps without shell existence checks.
+- `agent-map refresh --backend=existing` and `agent-map watch --backend=existing` preserve the semantic backend already recorded in the index (`structural` or `phpstan`) instead of refusing a structural-only map when PHPStan is available.
 - `agent-map refresh --with-search` and `agent-map watch --with-search` reconcile an existing derived search index (`--database` or default sibling `search.sqlite`) in the same PHP process via `SearchMaintenanceService`, leaving it untouched when absent and failing closed on search errors. `SearchMaintenanceRequest` accepts an optional explicit `$databasePath`.
 - `MapPreparationRequest::$includeRelationsInResult` (default `true` for library callers) lets CLI `refresh` and `watch` skip reading and decoding the `php-relations` companion file on no-op checks and PHPStan-backed rebuilds. `MapWatcher::watch()` accepts optional `$withSearch` and `$databasePath` parameters.
 - Extracted `SearchVectorSync` as the shared vector embedding synchronization path used by `search-index` and `SearchMaintenanceService::refreshIfPresent()`.

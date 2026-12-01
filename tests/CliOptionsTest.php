@@ -276,4 +276,15 @@ final class CliOptionsTest extends TestCase
 
         CliOptions::parse(['query', 'Foo', '--with-search']);
     }
+
+    public function testParsesExistingBackendOnRefreshAndWatchAndRejectsOnBuild(): void
+    {
+        self::assertSame('existing', CliOptions::parse(['refresh', '--backend=existing'])->backend);
+        self::assertSame('existing', CliOptions::parse(['watch', '--backend=existing'])->backend);
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('--backend=existing is only supported on refresh and watch.');
+
+        CliOptions::parse(['build', '--backend=existing']);
+    }
 }

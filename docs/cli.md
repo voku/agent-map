@@ -106,10 +106,10 @@ cache and lets PHPStan's dependency-aware result cache select changed files and 
 
 ```bash
 vendor/bin/agent-map refresh --root=. --index=.agent-map/php-symbols.json
-vendor/bin/agent-map refresh --root=. --index=.agent-map/php-symbols.json --if-exists --with-search
+vendor/bin/agent-map refresh --root=. --index=.agent-map/php-symbols.json --backend=existing --if-exists --with-search
 ```
 
-`--if-exists` exits `0` without building when the index does not exist yet (for Git hooks and automation). `--with-search` reconciles an existing derived search database in the same process when present, leaving it untouched when absent. Both `refresh` and `watch` accept `--with-search`.
+`--if-exists` exits `0` without building when the index does not exist yet (for Git hooks and automation). `--backend=existing` preserves the backend already recorded in the index (`structural` or `phpstan`) instead of refusing a structural-only map when PHPStan is installed. `--with-search` reconciles an existing derived search database in the same process when present, leaving it untouched when absent. Both `refresh` and `watch` accept `--backend=existing` and `--with-search`.
 
 To keep the map current while you edit, run `watch` instead. It stays in memory (no PHP start-up or
 autoload per change), polls file mtimes and sizes, and refreshes once a save burst settles. Run it

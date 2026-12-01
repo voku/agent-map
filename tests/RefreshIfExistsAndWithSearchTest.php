@@ -62,11 +62,12 @@ final class RefreshIfExistsAndWithSearchTest extends TestCase
         );
 
         [$refreshExit, $refreshStdout, $refreshStderr] = $this->runCli([
-            'refresh', '--root=' . $this->root, '--index=' . $index, '--backend=structural', '--if-exists', '--with-search',
+            'refresh', '--root=' . $this->root, '--index=' . $index, '--backend=existing', '--if-exists', '--with-search',
         ]);
         self::assertSame(0, $refreshExit, $refreshStderr);
         self::assertStringContainsString('Refreshed 1 changed', $refreshStdout);
         self::assertStringContainsString('beta', (string) file_get_contents($index));
+        self::assertStringContainsString('simple-php-code-parser+structural-only', (string) file_get_contents($index));
         self::assertFileDoesNotExist($this->root . '/.agent-map/search.sqlite');
     }
 

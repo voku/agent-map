@@ -108,6 +108,9 @@ final readonly class MapPreparationService
                 . "\n  " . $this->rebuildCommandFor($request, $index),
             );
         }
+        if ($request->backend === 'existing') {
+            $request = $this->requestForExistingBackend($request, $index);
+        }
 
         $structural = $request->backend === 'structural';
         $phpStanRefresh = !$structural
@@ -368,7 +371,7 @@ final readonly class MapPreparationService
         AgentMapIndex $index,
     ): MapPreparationRequest {
         $backend = $request->backend;
-        if ($backend === 'auto') {
+        if ($backend === 'auto' || $backend === 'existing') {
             if (str_ends_with($index->backend, '+structural-only')) {
                 $backend = 'structural';
             } elseif (str_ends_with($index->backend, '+phpstan')) {
@@ -465,7 +468,7 @@ final readonly class MapPreparationService
         $command .= ' --format=' . self::shellArgument($request->format);
 
         $backend ??= $request->backend;
-        if ($backend !== 'auto') {
+        if ($backend !== 'auto' && $backend !== 'existing') {
             $command .= ' --backend=' . $backend;
         }
         if ($request->phpStanConfig !== null) {
@@ -529,7 +532,7 @@ final readonly class MapPreparationService
     private function builder(MapPreparationRequest $request): AgentMapBuilder
     {
         $semanticAnalyzer = match ($request->backend) {
-            'auto' => null,
+            'auto', 'existing' => null,
             'structural' => new StructuralOnlySemanticAnalyzer(),
             'phpstan' => new PhpStanSemanticAnalyzer($request->artifacts),
         };

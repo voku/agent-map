@@ -16,7 +16,7 @@ final readonly class CliOptions
      * @param list<string> $paths
      * @param list<string> $scanPaths
      * @param list<string> $excludes
-     * @param 'auto'|'structural'|'phpstan' $backend
+     * @param 'auto'|'structural'|'phpstan'|'existing' $backend
      * @param list<string> $languages
      */
     public function __construct(
@@ -216,8 +216,11 @@ final readonly class CliOptions
         if (!in_array($values['format'], $allowedFormats, true)) {
             throw new InvalidArgumentException('Unknown format for ' . $command . ': ' . $values['format']);
         }
-        if (!in_array($values['backend'], ['auto', 'structural', 'phpstan'], true)) {
+        if (!in_array($values['backend'], ['auto', 'structural', 'phpstan', 'existing'], true)) {
             throw new InvalidArgumentException('Unknown backend: ' . $values['backend']);
+        }
+        if ($values['backend'] === 'existing' && !in_array($command, ['refresh', 'watch'], true)) {
+            throw new InvalidArgumentException('--backend=existing is only supported on refresh and watch.');
         }
         $languages = SourceLanguage::normalize(self::splitList($values['languages']));
         if (!in_array(SourceLanguage::PHP, $languages, true)) {
