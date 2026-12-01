@@ -907,8 +907,22 @@ final class SearchIndexStore
             ]);
         }
 
+        if ($this->vectorReady === true && $rows !== [] && $this->hasVectorTable()) {
+            $deleteVec = $this->pdo->prepare('DELETE FROM code_chunks_vec WHERE rowid = :rowid');
+            foreach ($rows as $row) {
+                $deleteVec->execute(['rowid' => (int)$row['rowid']]);
+            }
+        }
+
         $delete = $this->pdo->prepare('DELETE FROM code_chunks WHERE ' . $condition);
         $delete->execute($parameters);
+    }
+
+    private function hasVectorTable(): bool
+    {
+        $statement = $this->pdo->query("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'code_chunks_vec'");
+
+        return $statement !== false && $statement->fetchColumn() !== false;
     }
 
     /**

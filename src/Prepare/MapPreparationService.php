@@ -74,6 +74,18 @@ final readonly class MapPreparationService
     }
 
     /**
+     * Refresh an existing map when present, returning null instead of failing when absent.
+     */
+    public function refreshIfExists(MapPreparationRequest $request): ?MapPreparationResult
+    {
+        if (!is_file($request->indexPath)) {
+            return null;
+        }
+
+        return $this->refresh($request);
+    }
+
+    /**
      * Refresh an existing map using the same deterministic currentness rules as the CLI.
      *
      * Search maintenance is intentionally outside this operation. The map is the
@@ -81,7 +93,13 @@ final readonly class MapPreparationService
      */
     public function refresh(MapPreparationRequest $request): MapPreparationResult
     {
-        $index = $this->reader->readForRoot($request->indexPath, $request->root);
+        // Load only files + fingerprint first so no-op checks and PHPStan-backed
+        // rebuilds never pay to decode the relations companion file.
+        $index = $this->reader->readForRoot(
+            $request->indexPath,
+            $request->root,
+            sections: ['files', 'fingerprint'],
+        );
         if (AgentMapBuilder::languagesOptionForBackend($index->backend) !== '') {
             // Refresh discovers and re-analyses PHP files only. Answering "up to date" for a map
             // that also indexes another language would be a claim about files it never looked at.
@@ -104,7 +122,8 @@ final readonly class MapPreparationService
 
         $changed = [];
         $removed = 0;
-        foreach ($index->staleEntries() as $entry) {
+        $staleEntries = $index->staleEntries();
+        foreach ($staleEntries as $entry) {
             if ($entry['reason'] === 'missing') {
                 ++$removed;
                 continue;
@@ -129,10 +148,11 @@ final readonly class MapPreparationService
             if ($this->outputDiffersFrom($request)) {
                 // A separate output is a promise that the caller gets a complete, readable index
                 // there. An up-to-date source still has to be materialized, with its companions.
-                $this->writer->write($index, $request->outputPath, $request->format);
+                $fullIndex = $this->reader->readForRoot($request->indexPath, $request->root);
+                $this->writer->write($fullIndex, $request->outputPath, $request->format);
 
                 return new MapPreparationResult(
-                    index: $index,
+                    index: $fullIndex,
                     mutated: true,
                     changedFiles: 0,
                     removedFiles: 0,
@@ -140,8 +160,12 @@ final readonly class MapPreparationService
                 );
             }
 
+            $resultIndex = $request->includeRelationsInResult
+                ? $this->reader->readForRoot($request->indexPath, $request->root)
+                : $index;
+
             return new MapPreparationResult(
-                index: $index,
+                index: $resultIndex,
                 mutated: false,
                 changedFiles: 0,
                 removedFiles: 0,
@@ -150,29 +174,38 @@ final readonly class MapPreparationService
         }
 
         if ($changed === [] && !$phpStanRefresh) {
+            $fullIndex = $this->reader->readForRoot($request->indexPath, $request->root);
             $missing = [];
-            foreach ($index->staleEntries() as $entry) {
+            foreach ($staleEntries as $entry) {
                 if ($entry['reason'] === 'missing') {
                     $missing[$entry['path']] = true;
                 }
             }
             $pruned = new AgentMapIndex(
-                schemaVersion: $index->schemaVersion,
-                root: $index->root,
-                backend: $index->backend,
+                schemaVersion: $fullIndex->schemaVersion,
+                root: $fullIndex->root,
+                backend: $fullIndex->backend,
                 files: array_values(array_filter(
-                    $index->files,
+                    $fullIndex->files,
                     static fn ($file): bool => !isset($missing[$file->path]),
                 )),
                 relations: array_values(array_filter(
-                    $index->relations,
+                    $fullIndex->relations,
                     static fn ($relation): bool => !isset($missing[$relation->file]),
                 )),
                 diagnostics: array_values(array_filter(
-                    $index->diagnostics,
+                    $fullIndex->diagnostics,
                     static fn ($diagnostic): bool => $diagnostic->file === null || !isset($missing[$diagnostic->file]),
                 )),
-                fingerprint: $index->fingerprint,
+                fingerprint: $fullIndex->fingerprint,
+                localBindings: array_values(array_filter(
+                    $fullIndex->localBindings,
+                    static fn ($binding): bool => !isset($missing[$binding->file]),
+                )),
+                localExits: array_values(array_filter(
+                    $fullIndex->localExits,
+                    static fn ($exit): bool => !isset($missing[$exit->file]),
+                )),
             );
             $this->writer->write($pruned, $request->outputPath, $request->format);
 
@@ -204,13 +237,14 @@ final readonly class MapPreparationService
             );
         }
 
+        $previous = $phpStanRefresh ? null : $this->reader->readForRoot($request->indexPath, $request->root);
         $rebuilt = $builder->build(
             $request->root,
             $phpStanRefresh ? $semanticScope->paths : array_keys($changed),
             $phpStanRefresh ? $semanticScope->excludes : $request->excludes,
             $structural ? null : $request->phpStanConfig,
             $structural ? null : $request->phpStanMemoryLimit,
-            $phpStanRefresh ? null : $index,
+            $previous,
             $structural ? [] : ($phpStanRefresh ? $semanticScope->scanDirectories : $request->scanPaths),
         );
         $this->writer->write($rebuilt, $request->outputPath, $request->format);
@@ -389,6 +423,7 @@ final readonly class MapPreparationService
             phpStanConfig: $request->phpStanConfig,
             phpStanMemoryLimit: $request->phpStanMemoryLimit,
             artifacts: $request->artifacts,
+            includeRelationsInResult: $request->includeRelationsInResult,
         );
     }
 

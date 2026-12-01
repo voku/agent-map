@@ -5,9 +5,11 @@ declare(strict_types=1);
 namespace voku\AgentMap\Tests;
 
 use PHPUnit\Framework\TestCase;
+use voku\AgentMap\Cli\AgentMapApplication;
 use voku\AgentMap\Cli\CliOptions;
 use voku\AgentMap\Prepare\MapPreparationRequest;
 use voku\AgentMap\Prepare\MapWatcher;
+use voku\AgentMap\Search\SearchIndexStore;
 
 final class MapWatcherTest extends TestCase
 {
@@ -154,6 +156,55 @@ final class MapWatcherTest extends TestCase
         $options = CliOptions::parse(['watch', '--root=.', '--out=map.toon']);
         self::assertSame($options->out, $options->index);
         self::assertSame('toon', $options->format);
+    }
+
+    public function testWatchWithSearchReconcilesExistingSearchDatabase(): void
+    {
+        if (!SearchIndexStore::supportsFts5()) {
+            self::markTestSkipped('SQLite FTS5 required.');
+        }
+
+        $options = CliOptions::parse(['watch', '--root=' . $this->root, '--paths=src', '--backend=structural', '--with-search']);
+        $app = new AgentMapApplication();
+        ob_start();
+        try {
+            self::assertSame(0, $app->run(['agent-map', 'build', '--root=' . $this->root, '--paths=src', '--backend=structural', '--out=' . $options->out]));
+            self::assertSame(0, $app->run(['agent-map', 'search-index', 'build', '--root=' . $this->root, '--index=' . $options->index, '--database=' . $options->database]));
+        } finally {
+            ob_end_clean();
+        }
+
+        $request = new MapPreparationRequest(
+            $options->root, $options->index, $options->out, 'json', $options->paths, true, [], false, [], false,
+            'structural', null, null, $options->artifacts, includeRelationsInResult: false,
+        );
+
+        $sleeps = 0;
+        $root = $this->root;
+        $watcher = new MapWatcher(sleepMilliseconds: static function () use (&$sleeps, $root): void {
+            if (++$sleeps === 1) {
+                file_put_contents($root . '/src/WatcherAdded.php', "<?php\nfinal class WatcherAdded { public function watchedMethod(): int { return 7; } }\n");
+            }
+        });
+
+        $log = [];
+        $refreshes = $watcher->watch(
+            $request,
+            50,
+            static function (string $line) use (&$log): void {
+                $log[] = $line;
+            },
+            static fn (): bool => false,
+            maxCycles: 4,
+            withSearch: true,
+            databasePath: $options->database,
+        );
+
+        self::assertSame(2, $refreshes, implode("\n", $log));
+        $store = new SearchIndexStore($options->database);
+        $hits = $store->searchLexical('watchedMethod', 5);
+        self::assertNotSame([], $hits);
+        self::assertSame('src/WatcherAdded.php', $hits[0]['file_path']);
     }
 
     /**

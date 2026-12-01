@@ -249,4 +249,31 @@ final class CliOptionsTest extends TestCase
 
         CliOptions::parse(['build', '--phpstan-memory-limit=-1']);
     }
+
+    public function testParsesIfExistsAndWithSearchFlags(): void
+    {
+        $refresh = CliOptions::parse(['refresh', '--if-exists', '--with-search']);
+        self::assertTrue($refresh->ifExists);
+        self::assertTrue($refresh->withSearch);
+
+        $watch = CliOptions::parse(['watch', '--with-search']);
+        self::assertFalse($watch->ifExists);
+        self::assertTrue($watch->withSearch);
+    }
+
+    public function testRejectsIfExistsOutsideRefresh(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('--if-exists is only supported on refresh.');
+
+        CliOptions::parse(['build', '--if-exists']);
+    }
+
+    public function testRejectsWithSearchOutsideRefreshAndWatch(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('--with-search is only supported on refresh and watch.');
+
+        CliOptions::parse(['query', 'Foo', '--with-search']);
+    }
 }

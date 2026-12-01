@@ -28,7 +28,8 @@ ai-map-refresh:
 		--root=. \
 		$(AGENT_MAP_INDEX_ARG) \
 		$(AGENT_MAP_OUT_ARG) \
-		--format=$(AGENT_MAP_STORAGE_FORMAT)
+		--format=$(AGENT_MAP_STORAGE_FORMAT) \
+		--with-search
 
 .PHONY: ai-map-stale
 ai-map-stale:

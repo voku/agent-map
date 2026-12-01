@@ -30,6 +30,7 @@ final readonly class MapPreparationRequest
         public ?string $phpStanConfig,
         public ?string $phpStanMemoryLimit,
         public MapArtifactPaths $artifacts,
+        public bool $includeRelationsInResult = true,
     ) {
     }
 }

@@ -26,9 +26,11 @@ use voku\AgentMap\Prepare\MapPreparationService;
 use voku\AgentMap\Search\ChunkExtractor;
 use voku\AgentMap\Search\HybridSearch;
 use voku\AgentMap\Search\Embedding\CorpusEmbeddingProvider;
-use voku\AgentMap\Search\Embedding\EmbeddingVector;
 use voku\AgentMap\Search\SearchBenchmark;
 use voku\AgentMap\Search\SearchIndexStore;
+use voku\AgentMap\Search\SearchMaintenanceRequest;
+use voku\AgentMap\Search\SearchMaintenanceService;
+use voku\AgentMap\Search\SearchVectorSync;
 use voku\AgentMap\Inspect\ScopeInspector;
 use voku\AgentMap\Inspect\ScopeSelector;
 
@@ -116,7 +118,7 @@ final readonly class AgentMapApplication
             default => throw new RuntimeException('Map refresh requires json or toon output.'),
         };
 
-        $result = (new MapPreparationService())->refresh(new MapPreparationRequest(
+        $request = new MapPreparationRequest(
             root: $options->root,
             indexPath: $options->index,
             outputPath: $options->out,
@@ -131,9 +133,38 @@ final readonly class AgentMapApplication
             phpStanConfig: $options->phpStanConfig,
             phpStanMemoryLimit: $options->phpStanMemoryLimit,
             artifacts: $options->artifacts,
-        ));
+            includeRelationsInResult: false,
+        );
+        $service = new MapPreparationService();
+        $result = $options->ifExists ? $service->refreshIfExists($request) : $service->refresh($request);
+        if ($result === null) {
+            echo 'Index is absent: ' . $options->index . " (skipped)\n";
+
+            return 0;
+        }
 
         echo $result->message . "\n";
+
+        if (!$options->withSearch) {
+            return 0;
+        }
+
+        $search = (new SearchMaintenanceService())->refreshIfPresent(new SearchMaintenanceRequest(
+            index: $result->index,
+            artifacts: $options->artifacts,
+            databasePath: $options->database,
+        ));
+
+        if ($search->state === 'absent') {
+            return 0;
+        }
+        if (in_array($search->state, ['refused', 'stale', 'failed'], true)) {
+            fwrite(STDERR, '[FAIL] ' . $search->message . "\n");
+
+            return 1;
+        }
+
+        echo $search->message . "\n";
 
         return 0;
     }
@@ -185,6 +216,7 @@ final readonly class AgentMapApplication
             phpStanConfig: $options->phpStanConfig,
             phpStanMemoryLimit: $options->phpStanMemoryLimit,
             artifacts: $options->artifacts,
+            includeRelationsInResult: false,
         );
         // Refused before the banner: "Watching ..." must not precede a watch that cannot run.
         (new MapPreparationService())->assertRefreshSupported($request);
@@ -200,6 +232,8 @@ final readonly class AgentMapApplication
             static function () use (&$stop): bool {
                 return $stop;
             },
+            withSearch: $options->withSearch,
+            databasePath: $options->database,
         );
 
         return 0;
@@ -396,59 +430,9 @@ final readonly class AgentMapApplication
     /** @param list<string>|null $changedPaths */
     private function embedChunks(SearchIndexStore $store, ?array $changedPaths): string
     {
-        if (!$store->enableVectorSupport()) {
-            return 'vector channel unavailable (sqlite-vec not loadable); lexical only';
-        }
-
         $provider = $changedPaths === null ? null : $this->corpusProvider($store);
-        if ($provider === null) {
-            // A full build, or a weighting that no longer matches: refit and start the vector table
-            // over. Refitting is what changes the model fingerprint, so it stays a build decision.
-            $all = $store->allChunkContents();
-            if ($all === []) {
-                return 'vector channel ready, nothing to embed';
-            }
 
-            $provider = new CorpusEmbeddingProvider();
-            $provider->fit(array_map(static fn (array $row): string => $row['content'], $all));
-            $changedPaths = null;
-        }
-
-        $model = $provider->model();
-        $store->prepareVectorTable($model);
-        $store->storeEmbeddingState($provider);
-
-        $documents = $store->chunkContentsForPaths($changedPaths);
-        if ($documents === []) {
-            return 'vector channel ready, nothing to embed';
-        }
-
-        $cached = $store->cachedEmbeddings(array_map(static fn (array $row): string => $row['content_sha256'], $documents), $model);
-
-        $blobs = [];
-        $fresh = [];
-        foreach ($documents as $row) {
-            $blob = $cached[$row['content_sha256']] ?? null;
-            if ($blob === null) {
-                $blob = EmbeddingVector::encode($provider->embedQuery($row['content']), $model->dimensions);
-                $fresh[$row['content_sha256']] = $blob;
-            }
-
-            $blobs[$row['chunk_id']] = $blob;
-        }
-
-        $store->cacheEmbeddings($fresh, $model);
-        $store->storeVectorBlobs($blobs);
-
-        return sprintf(
-            'embedded %d chunk(s), %d reused from cache, with %s/%s (%dd, sqlite-vec %s)',
-            count($fresh),
-            count($blobs) - count($fresh),
-            $model->provider,
-            $model->model,
-            $model->dimensions,
-            $store->vectorVersion() ?? 'unknown',
-        );
+        return SearchVectorSync::sync($store, $provider, $changedPaths);
     }
 
     /**
@@ -1303,11 +1287,15 @@ final readonly class AgentMapApplication
             return <<<'TXT'
             Usage:
               agent-map build [--root=.] [--paths=src,tests] [--scan=vendor/acme] [--out=.agent-map/php-symbols.json] [--format=json|toon] [--backend=auto|structural|phpstan] [--languages=php,typescript] [--phpstan-config=phpstan.neon] [--phpstan-memory-limit=512M] [--exclude=REGEX] [--merge]
-              agent-map refresh [--root=.] [--index=.agent-map/php-symbols.json] [--out=.agent-map/php-symbols.json] [--backend=auto|structural|phpstan]
-              agent-map watch [--root=.] [--index=...] [--paths=src] [--interval=500] [--backend=...]
+              agent-map refresh [--root=.] [--index=.agent-map/php-symbols.json] [--out=.agent-map/php-symbols.json] [--backend=auto|structural|phpstan] [--if-exists] [--with-search] [--database=.agent-map/search.sqlite]
+              agent-map watch [--root=.] [--index=...] [--paths=src] [--interval=500] [--backend=...] [--with-search] [--database=.agent-map/search.sqlite]
 
             watch builds a missing map, then keeps it current: it polls file mtimes/sizes every --interval
             milliseconds (minimum 50) and runs a refresh once the changes settle. Stop with Ctrl-C.
+
+            --if-exists lets refresh exit 0 cleanly when --index does not exist yet instead of failing
+            (useful in Git hooks or editor integrations that never cold-build). --with-search also
+            reconciles an existing derived search database in the same run without creating one when absent.
 
             Build a repository map. auto uses PHPStan when available and otherwise structural analysis; structural never executes PHPStan; phpstan explicitly requires the semantic backend. JSON is the default; TOON is optional. --exclude is repeatable.
 
