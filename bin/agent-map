@@ -15,16 +15,10 @@ if (!is_file($autoload)) {
     $autoload = __DIR__ . '/../vendor/autoload.php';
 }
 
-if (function_exists('ini_set')) {
+if (function_exists('ini_set') && function_exists('ini_parse_quantity')) {
     $current = ini_get('memory_limit');
     if ($current !== false && $current !== '-1') {
-        $unit = strtolower(substr(trim($current), -1));
-        $bytes = (int) $current * match ($unit) {
-            'g' => 1024 * 1024 * 1024,
-            'm' => 1024 * 1024,
-            'k' => 1024,
-            default => 1,
-        };
+        $bytes = ini_parse_quantity($current);
         if ($bytes > 0 && $bytes < 4 * 1024 * 1024 * 1024) {
             ini_set('memory_limit', '4G');
         }

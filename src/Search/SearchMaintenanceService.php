@@ -84,8 +84,13 @@ final readonly class SearchMaintenanceService
             $prunedFiles = $reconciliation['prunedFiles'];
             $skippedChunks = $reconciliation['skippedChunks'];
 
-            if ($semanticProvider !== null && $changedPaths !== []) {
-                SearchVectorSync::sync($store, $semanticProvider, $changedPaths);
+            if ($semanticProvider !== null) {
+                $vectorSyncPaths = $changedPaths !== []
+                    ? array_values(array_unique([...$changedPaths, ...$store->pathsMissingVectors()]))
+                    : $store->pathsMissingVectors();
+                if ($vectorSyncPaths !== []) {
+                    SearchVectorSync::sync($store, $semanticProvider, $vectorSyncPaths);
+                }
             }
 
             // Do not claim currentness when source material changed between Map

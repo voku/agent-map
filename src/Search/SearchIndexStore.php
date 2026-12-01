@@ -848,6 +848,38 @@ final class SearchIndexStore
         return $this->countOf('SELECT COUNT(*) FROM code_chunks');
     }
 
+    /**
+     * File paths whose stored chunks have no corresponding vector row yet.
+     *
+     * @return list<string>
+     */
+    public function pathsMissingVectors(): array
+    {
+        if ($this->vectorReady !== true || !$this->hasVectorTable()) {
+            return [];
+        }
+
+        $statement = $this->pdo->query(
+            'SELECT DISTINCT c.file_path
+             FROM code_chunks c
+             LEFT JOIN code_chunks_vec v ON v.rowid = c.rowid
+             WHERE v.rowid IS NULL
+             ORDER BY c.file_path',
+        );
+        if ($statement === false) {
+            return [];
+        }
+
+        $paths = [];
+        foreach ($statement->fetchAll(PDO::FETCH_COLUMN) as $path) {
+            if (is_string($path)) {
+                $paths[] = $path;
+            }
+        }
+
+        return $paths;
+    }
+
     private function countOf(string $sql): int
     {
         $statement = $this->pdo->query($sql);
