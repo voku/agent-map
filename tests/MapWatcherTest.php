@@ -15,6 +15,18 @@ final class MapWatcherTest extends TestCase
 {
     private string $root;
 
+    public function testWatchRefusesExplicitPhpStanConfiguration(): void
+    {
+        $options = CliOptions::parse(['watch', '--root=' . $this->root, '--paths=src', '--backend=phpstan', '--phpstan-config=phpstan.neon']);
+        $request = new MapPreparationRequest(
+            $options->root, $options->index, $options->out, 'json', $options->paths, true, [], false, [], false,
+            'phpstan', 'phpstan.neon', null, $options->artifacts,
+        );
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('cannot be monitored reliably');
+        (new MapWatcher())->watch($request, 50, static function (): void {}, static fn (): bool => true);
+    }
+
     protected function setUp(): void
     {
         $this->root = sys_get_temp_dir() . '/agent-map-watch-' . bin2hex(random_bytes(4));

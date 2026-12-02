@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+## 0.26.2 - 2026-12-02
+
+### Fixed
+
+- Refresh refuses to replace an explicitly configured or unknown PHPStan map with the default configuration when `--phpstan-config` is omitted. Explicitly configured refreshes rebuild because included and executable inputs are not covered by the stored fingerprint. Watch refuses explicit PHPStan configurations until their complete inputs can be monitored; use explicit refresh instead (#234).
+
 ## 0.26.1 - 2026-12-02
 
 ### Fixed

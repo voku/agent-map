@@ -116,6 +116,13 @@ final readonly class MapPreparationService
         $phpStanRefresh = !$structural
             && PhpStanSemanticAnalyzer::isAvailable()
             && str_ends_with($index->backend, '+phpstan');
+        if ($phpStanRefresh && $request->phpStanConfig === null
+            && $index->fingerprint?->phpStanConfigSha256 !== 'sha256:' . hash('sha256', 'default-level-0')) {
+            throw new RuntimeException(
+                'Cannot refresh a PHPStan map built with an unknown or explicit configuration without --phpstan-config. '
+                . 'Select the original trusted configuration explicitly, or run a full build to change it.',
+            );
+        }
         $semanticScope = $this->semanticScope($index, $request);
 
         $indexed = [];
@@ -509,6 +516,13 @@ final readonly class MapPreparationService
             return true;
         }
         if ($fingerprint->semanticScope->identitySha256() !== $scope->identitySha256()) {
+            return true;
+        }
+
+        // An explicitly selected configuration may load included files, PHP
+        // bootstraps and extensions. The stored fingerprint covers only the
+        // top-level file, so it cannot prove the semantic inputs are unchanged.
+        if ($request->phpStanConfig !== null) {
             return true;
         }
 

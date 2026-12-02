@@ -62,6 +62,11 @@ final readonly class MapWatcher
         bool $withSearch = false,
         ?string $databasePath = null,
     ): int {
+        if ($request->phpStanConfig !== null && $request->backend !== 'structural') {
+            throw new \RuntimeException(
+                'Cannot watch an explicit PHPStan configuration: its included and executable inputs cannot be monitored reliably. Use refresh with --phpstan-config instead.',
+            );
+        }
         $this->service->assertRefreshSupported($request);
 
         $refreshes = 0;
