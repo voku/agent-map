@@ -111,6 +111,8 @@ vendor/bin/agent-map refresh --root=. --index=.agent-map/php-symbols.json --back
 
 `--if-exists` exits `0` without building when the index does not exist yet (for Git hooks and automation). `--backend=existing` preserves the backend already recorded in the index (`structural` or `phpstan`) instead of refusing a structural-only map when PHPStan is installed. `--with-search` reconciles an existing derived search database in the same process when present, leaving it untouched when absent. Both `refresh` and `watch` accept `--backend=existing` and `--with-search`.
 
+For a map built with an explicit PHPStan configuration, pass the trusted `--phpstan-config` again on refresh; omitting it is refused rather than silently changing the map's semantics. Refresh with an explicit configuration rebuilds even when sources are unchanged, because included or executable inputs cannot be proven current from the top-level file alone. Watch refuses explicit PHPStan configurations until their complete inputs can be monitored reliably; use explicit refresh instead.
+
 To keep the map current while you edit, run `watch` instead. It stays in memory (no PHP start-up or
 autoload per change), polls file mtimes and sizes, and refreshes once a save burst settles. Run it
 with `XDEBUG_MODE=off`: Xdebug alone makes parsing about four times slower.

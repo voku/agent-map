@@ -228,6 +228,35 @@ PHP);
         self::assertStringNotContainsString('Index is up to date', $refresh['output']);
     }
 
+    public function testRefreshDoesNotReplaceAnExplicitConfigurationWhenItIsOmitted(): void
+    {
+        file_put_contents($this->root . '/phpstan.neon', "parameters:\n    level: 0\n");
+        $map = $this->root . '/config-preservation-map.json';
+        $build = $this->runApp(['agent-map', 'build', '--root=' . $this->root, '--paths=src', '--backend=phpstan', '--phpstan-config=phpstan.neon', '--out=' . $map]);
+        self::assertSame(0, $build['exit'], $build['output']);
+        $before = (string) file_get_contents($map);
+
+        $refresh = $this->runApp(['agent-map', 'refresh', '--root=' . $this->root, '--backend=existing', '--index=' . $map]);
+
+        self::assertNotSame(0, $refresh['exit']);
+        self::assertSame($before, (string) file_get_contents($map));
+    }
+
+    public function testRefreshRebuildsWhenIncludedConfigurationChanges(): void
+    {
+        file_put_contents($this->root . '/phpstan.neon', "includes:\n    - included.neon\nparameters:\n    level: 0\n");
+        file_put_contents($this->root . '/included.neon', "parameters:\n    treatPhpDocTypesAsCertain: true\n");
+        $map = $this->root . '/included-config-map.json';
+        $build = $this->runApp(['agent-map', 'build', '--root=' . $this->root, '--paths=src', '--backend=phpstan', '--phpstan-config=phpstan.neon', '--out=' . $map]);
+        self::assertSame(0, $build['exit'], $build['output']);
+        file_put_contents($this->root . '/included.neon', "parameters:\n    treatPhpDocTypesAsCertain: false\n");
+
+        $refresh = $this->runApp(['agent-map', 'refresh', '--root=' . $this->root, '--backend=existing', '--phpstan-config=phpstan.neon', '--index=' . $map]);
+
+        self::assertSame(0, $refresh['exit'], $refresh['output']);
+        self::assertStringNotContainsString('Index is up to date', $refresh['output']);
+    }
+
     /**
      * @return list<string>
      */
