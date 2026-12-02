@@ -39,8 +39,9 @@ final class AgentMapIndexTest extends TestCase
 
     protected function tearDown(): void
     {
-        $this->removeDirectory($this->root);
-        $this->removeDirectory($this->root . '-outside');
+        foreach (['', '-outside', '-elsewhere', '-other'] as $suffix) {
+            $this->removeDirectory($this->root . $suffix);
+        }
     }
 
     public function testSerializesAndReadsJsonAndToon(): void
@@ -226,6 +227,59 @@ final class AgentMapIndexTest extends TestCase
 
         $this->expectException(RuntimeException::class);
         $this->expectExceptionMessage('outside the selected project root');
+        (new IndexReader())->readForRoot($indexPath, $this->root);
+    }
+
+    public function testReaderRebindsAMapBuiltUnderAnotherMountOfTheSelectedProject(): void
+    {
+        file_put_contents($this->root . '/src/Moved.php', "<?php\nfinal class Moved {}\n");
+        $index = new AgentMapIndex('2.0', '/nonexistent-container-mount/' . bin2hex(random_bytes(4)), 'test', [
+            new FileEntry('src/Moved.php', 'sha256:' . hash_file('sha256', $this->root . '/src/Moved.php'), 'Moved', []),
+        ]);
+        $indexPath = $this->root . '/container-built-map.json';
+        (new IndexWriter())->write($index, $indexPath, 'json');
+
+        $read = (new IndexReader())->readForRoot($indexPath, $this->root);
+
+        self::assertSame(realpath($this->root), $read->root);
+        self::assertSame([], $read->staleEntries());
+    }
+
+    public function testReaderStillRejectsAForeignMapStoredOutsideTheSelectedProject(): void
+    {
+        $outsideRoot = $this->root . '-elsewhere';
+        mkdir($outsideRoot);
+        $index = new AgentMapIndex('2.0', '/nonexistent-container-mount/' . bin2hex(random_bytes(4)), 'test', []);
+        $indexPath = $outsideRoot . '/map.json';
+        (new IndexWriter())->write($index, $indexPath, 'json');
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('does not match the selected project root');
+        (new IndexReader())->readForRoot($indexPath, $this->root);
+    }
+
+    public function testReaderRebindsWhenTheRecordedRootExistsButHoldsNoSuchIndex(): void
+    {
+        $otherRoot = $this->root . '-other';
+        mkdir($otherRoot);
+        $index = new AgentMapIndex('2.0', $otherRoot, 'test', []);
+        $indexPath = $this->root . '/mounted-map.json';
+        (new IndexWriter())->write($index, $indexPath, 'json');
+
+        self::assertSame(realpath($this->root), (new IndexReader())->readForRoot($indexPath, $this->root)->root);
+    }
+
+    public function testReaderStillRejectsAMapCopiedFromAnotherCheckoutThatHoldsIt(): void
+    {
+        $otherRoot = $this->root . '-other';
+        mkdir($otherRoot);
+        $index = new AgentMapIndex('2.0', $otherRoot, 'test', []);
+        (new IndexWriter())->write($index, $otherRoot . '/copied-map.json', 'json');
+        $indexPath = $this->root . '/copied-map.json';
+        (new IndexWriter())->write($index, $indexPath, 'json');
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('does not match the selected project root');
         (new IndexReader())->readForRoot($indexPath, $this->root);
     }
 
