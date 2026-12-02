@@ -421,7 +421,7 @@ final readonly class MapPreparationService
      */
     private function rebuildCommandFor(MapPreparationRequest $request, AgentMapIndex $index): string
     {
-        $explicit = $request->phpStanConfig === null
+        $explicit = $request->phpStanConfig === null && $request->backend !== 'structural'
             && str_ends_with($index->backend, '+phpstan')
             && $index->fingerprint?->phpStanConfigSha256 !== self::defaultConfigurationHash();
 
