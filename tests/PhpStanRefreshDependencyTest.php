@@ -237,6 +237,8 @@ PHP);
         $map = $this->root . '/config-preservation-map.json';
         $build = $this->runApp(['agent-map', 'build', '--root=' . $this->root, '--paths=src', '--backend=phpstan', '--phpstan-config=phpstan.neon', '--out=' . $map]);
         self::assertSame(0, $build['exit'], $build['output']);
+        // A current map is confirmed as is (voku/agent-loop#1403); a change would need a rebuild.
+        $this->writeChild('B');
         $before = (string) file_get_contents($map);
 
         $refresh = $this->runApp(['agent-map', 'refresh', '--root=' . $this->root, '--backend=existing', '--index=' . $map]);

@@ -307,6 +307,9 @@ final readonly class AgentMapBuilder
                 sourceDigest: 'sha256:' . hash('sha256', implode("\n", $sourceDigestParts)),
                 semanticScope: new SemanticScope($paths, $excludes, $scanPaths),
                 typeScriptVersion: $typeScriptVersion,
+                phpStanConfigPath: $semantic->phpStanVersion === 'none'
+                    ? null
+                    : self::projectRelativeConfiguration($realRoot, $configuration),
             ),
             localBindings: $reconciled['local_bindings'],
             localExits: $reconciled['local_exits'],
@@ -537,6 +540,21 @@ final readonly class AgentMapBuilder
         // bootstrap files and extensions. Do not execute repository config
         // during an ordinary map build unless the caller selected it.
         return null;
+    }
+
+    /**
+     * The selected configuration as a path relative to the project root, recorded so a refresh that
+     * omits it can name the file to select again. A configuration outside the root records nothing:
+     * the index must not carry absolute host paths.
+     */
+    private static function projectRelativeConfiguration(string $realRoot, ?string $configuration): ?string
+    {
+        $resolved = $configuration === null ? false : realpath($configuration);
+        if ($resolved === false || !FilesystemPath::isWithin($realRoot, $resolved)) {
+            return null;
+        }
+
+        return substr(FilesystemPath::normalize($resolved), strlen(rtrim(FilesystemPath::normalize($realRoot), '/')) + 1);
     }
 
     private static function isAbsolutePath(string $path): bool

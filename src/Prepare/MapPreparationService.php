@@ -114,7 +114,6 @@ final readonly class MapPreparationService
 
         $structural = $request->backend === 'structural';
         $phpStanRefresh = $this->isPhpStanRefresh($request, $index);
-        $this->assertConfigurationProvenance($request, $index);
         $semanticScope = $this->semanticScope($index, $request);
 
         $indexed = [];
@@ -146,6 +145,11 @@ final readonly class MapPreparationService
 
         $semanticInputsChanged = $phpStanRefresh
             && $this->semanticInputsChanged($index, $request, $semanticScope);
+        // A map whose configuration the caller did not select may only be confirmed as current:
+        // anything that would rebuild it refuses instead of rebuilding on the default configuration.
+        if ($changed !== [] || $removed !== 0 || $semanticInputsChanged) {
+            $this->assertConfigurationProvenance($request, $index);
+        }
         if ($changed === [] && $removed === 0 && !$semanticInputsChanged) {
             if ($this->outputDiffersFrom($request)) {
                 // A separate output is a promise that the caller gets a complete, readable index
@@ -301,16 +305,105 @@ final readonly class MapPreparationService
     /**
      * A PHPStan map built with an explicit or unknown configuration is never refreshed on the
      * default one: that would silently change what the map's semantic answers are based on.
+     *
+     * Nor does the map select its own configuration: PHPStan configuration is executable project
+     * input, and a recorded path is only the caller's hint which file to select again. `refresh()`
+     * calls this only when the map would be rebuilt; a watch calls it at start-up, because every
+     * later change would be refused the same way; a read calls it before it would repair the map.
      */
-    private function assertConfigurationProvenance(MapPreparationRequest $request, AgentMapIndex $index): void
+    public function assertConfigurationProvenance(MapPreparationRequest $request, AgentMapIndex $index): void
     {
-        if ($this->isPhpStanRefresh($request, $index) && $request->phpStanConfig === null
-            && $index->fingerprint?->phpStanConfigSha256 !== 'sha256:' . hash('sha256', 'default-level-0')) {
-            throw new RuntimeException(
-                'Cannot refresh a PHPStan map built with an unknown or explicit configuration without --phpstan-config. '
-                . 'Select the original trusted configuration explicitly, or run a full build to change it.',
-            );
+        if (!$this->requiresSelectedConfiguration($request, $index)) {
+            return;
         }
+
+        $built = $index->fingerprint?->phpStanConfigSha256;
+        $recorded = $index->fingerprint?->phpStanConfigPath;
+        $current = $recorded === null ? null : self::recordedConfigurationHash($index);
+        if ($recorded === null) {
+            $state = 'the map was built with an explicit or unknown PHPStan configuration and does not record which configuration file. '
+                . 'agent-map never selects a configuration on its own; select the original configuration explicitly with --phpstan-config, '
+                . 'or run a full build to change it.';
+        } elseif ($current === null) {
+            $state = 'the map was built with the PHPStan configuration ' . $recorded . ', which no longer exists. '
+                . 'agent-map never selects a configuration on its own; select the original configuration explicitly with --phpstan-config, '
+                . 'or run a full build to change it.';
+        } else {
+            $state = 'the map was built with the PHPStan configuration ' . $recorded
+                . ($current !== $built ? ', which changed since the build. ' : '. ')
+                . 'agent-map never selects a configuration on its own; select it explicitly with --phpstan-config=' . self::shellArgument($recorded)
+                . ' if you trust it, or run a full build to change it.';
+        }
+
+        $configuration = $recorded !== null && $current !== null ? $recorded : '<original-phpstan-config>';
+        $languagesOption = AgentMapBuilder::languagesOptionForBackend($index->backend);
+        throw new MapPreparationException(
+            reason: 'phpstan_config_required',
+            // Refresh covers PHP-only maps; a map indexing more languages is reproduced by its build.
+            recoveryCommand: $languagesOption === ''
+                ? $this->configuredRefreshCommand($request, $configuration)
+                : $this->fullBuildCommand($request, 'phpstan', $languagesOption, $this->semanticScope($index, $request), $configuration),
+            message: 'Cannot refresh ' . $request->indexPath . ' without --phpstan-config: ' . $state
+                . ($languagesOption === '' ? '' : ' Refresh covers PHP-only maps, so the recovery is a full build.'),
+        );
+    }
+
+    /**
+     * True for a PHPStan map that is refreshed without --phpstan-config although it was not built
+     * on the default configuration.
+     */
+    private function requiresSelectedConfiguration(MapPreparationRequest $request, AgentMapIndex $index): bool
+    {
+        return $this->isPhpStanRefresh($request, $index) && $request->phpStanConfig === null
+            && $index->fingerprint?->phpStanConfigSha256 !== self::defaultConfigurationHash();
+    }
+
+    /**
+     * The current hash of the configuration file the map records, or null when it records none or
+     * the file is gone. Hashing reads the file; it never executes it.
+     */
+    public static function recordedConfigurationHash(AgentMapIndex $index): ?string
+    {
+        $recorded = $index->fingerprint?->phpStanConfigPath;
+        if ($recorded === null || !is_file($index->root . '/' . $recorded)) {
+            return null;
+        }
+        $hash = hash_file('sha256', $index->root . '/' . $recorded);
+
+        return is_string($hash) ? 'sha256:' . $hash : null;
+    }
+
+    public static function defaultConfigurationHash(): string
+    {
+        return 'sha256:' . hash('sha256', 'default-level-0');
+    }
+
+    /**
+     * The refresh the caller attempted, with the configuration it has to select explicitly.
+     */
+    private function configuredRefreshCommand(MapPreparationRequest $request, string $configuration): string
+    {
+        $command = 'agent-map refresh'
+            . ' --root=' . self::shellArgument($request->root)
+            . ' --index=' . self::shellArgument($request->indexPath)
+            . ' --out=' . self::shellArgument($request->outputPath);
+        if ($request->pathsProvided) {
+            $command .= ' --paths=' . self::shellArgument(implode(',', $request->paths));
+        }
+        foreach ($request->excludesProvided ? $request->excludes : [] as $exclude) {
+            $command .= ' --exclude=' . self::shellArgument($exclude);
+        }
+        if ($request->scanPathsProvided) {
+            $command .= ' --scan=' . self::shellArgument(implode(',', $request->scanPaths));
+        }
+        $command .= ' --format=' . self::shellArgument($request->format)
+            . ' --backend=phpstan'
+            . ' --phpstan-config=' . self::shellArgument($configuration);
+        if ($request->phpStanMemoryLimit !== null) {
+            $command .= ' --phpstan-memory-limit=' . self::shellArgument($request->phpStanMemoryLimit);
+        }
+
+        return $command;
     }
 
     private function unsupportedLanguagesMessage(MapPreparationRequest $request, AgentMapIndex $index): string
@@ -477,6 +570,7 @@ final readonly class MapPreparationService
         ?string $backend = null,
         string $languagesOption = '',
         ?SemanticScope $scope = null,
+        ?string $phpStanConfig = null,
     ): string {
         $scope ??= new SemanticScope($request->paths, $request->excludes, $request->scanPaths);
         $command = 'agent-map build'
@@ -498,8 +592,9 @@ final readonly class MapPreparationService
         if ($backend !== 'auto' && $backend !== 'existing') {
             $command .= ' --backend=' . $backend;
         }
-        if ($request->phpStanConfig !== null) {
-            $command .= ' --phpstan-config=' . self::shellArgument($request->phpStanConfig);
+        $phpStanConfig ??= $request->phpStanConfig;
+        if ($phpStanConfig !== null) {
+            $command .= ' --phpstan-config=' . self::shellArgument($phpStanConfig);
         }
         if ($request->phpStanMemoryLimit !== null) {
             $command .= ' --phpstan-memory-limit=' . self::shellArgument($request->phpStanMemoryLimit);
@@ -546,10 +641,11 @@ final readonly class MapPreparationService
             return true;
         }
 
-        $configuration = AgentMapBuilder::resolvePhpStanConfiguration($index->root, $request->phpStanConfig);
-        $configurationHash = $configuration === null
-            ? 'sha256:' . hash('sha256', 'default-level-0')
-            : 'sha256:' . (string) hash_file('sha256', $configuration);
+        // Without --phpstan-config the map is current only on the configuration it was built with:
+        // the default one, or the recorded file whose content is unchanged.
+        $configurationHash = $fingerprint->phpStanConfigSha256 === self::defaultConfigurationHash()
+            ? self::defaultConfigurationHash()
+            : self::recordedConfigurationHash($index);
         if ($fingerprint->phpStanConfigSha256 !== $configurationHash) {
             return true;
         }
