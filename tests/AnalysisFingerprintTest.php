@@ -83,4 +83,50 @@ final class AnalysisFingerprintTest extends TestCase
 
         self::assertSame('0123456789abcdef0123456789abcdef01234567', $fingerprint->phpStanReference);
     }
+
+    public function testExplicitConfigurationPathRoundTripsOnlyWhenRecorded(): void
+    {
+        $recorded = new AnalysisFingerprint(
+            phpStanVersion: '2.2.8',
+            phpStanConfigSha256: 'sha256:config',
+            composerLockSha256: 'sha256:lock',
+            sourceDigest: 'sha256:sources',
+            phpStanReference: 'reference',
+            phpStanConfigPath: 'config/phpstan.neon',
+        );
+        self::assertSame('config/phpstan.neon', $recorded->toArray()['phpstan_config_path'] ?? null);
+        self::assertSame('config/phpstan.neon', AnalysisFingerprint::fromArray($recorded->toArray())->phpStanConfigPath);
+
+        $default = new AnalysisFingerprint(
+            phpStanVersion: '2.2.8',
+            phpStanConfigSha256: 'sha256:config',
+            composerLockSha256: 'sha256:lock',
+            sourceDigest: 'sha256:sources',
+            phpStanReference: 'reference',
+        );
+        self::assertSame(
+            ['phpstan_version', 'phpstan_reference', 'phpstan_config_sha256', 'composer_lock_sha256', 'source_digest'],
+            array_keys($default->toArray()),
+        );
+        self::assertNull(AnalysisFingerprint::fromArray($default->toArray())->phpStanConfigPath);
+    }
+
+    /**
+     * An index is project data. A recorded path that is not a plain path inside the project root is
+     * not evidence of which configuration was selected, so it is read as unrecorded.
+     */
+    public function testRecordedConfigurationPathMustStayInsideTheProject(): void
+    {
+        foreach (['', '/etc/phpstan.neon', 'C:/phpstan.neon', '../phpstan.neon', 'config/../../phpstan.neon', 'config\\..\\x.neon', "a\nb.neon", 42] as $path) {
+            $fingerprint = AnalysisFingerprint::fromArray([
+                'phpstan_version' => '2.2.8',
+                'phpstan_config_sha256' => 'sha256:config',
+                'composer_lock_sha256' => 'sha256:lock',
+                'source_digest' => 'sha256:sources',
+                'phpstan_config_path' => $path,
+            ]);
+
+            self::assertNull($fingerprint->phpStanConfigPath, var_export($path, true));
+        }
+    }
 }

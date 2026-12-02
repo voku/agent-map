@@ -18,12 +18,13 @@ final readonly class AnalysisFingerprint
         ?string $phpStanReference = null,
         public ?SemanticScope $semanticScope = null,
         public ?string $typeScriptVersion = null,
+        public ?string $phpStanConfigPath = null,
     ) {
         $this->phpStanReference = $phpStanReference ?? self::runtimePhpStanReference($phpStanVersion);
     }
 
     /**
-     * @return array{phpstan_version: string, phpstan_reference: string, phpstan_config_sha256: string, composer_lock_sha256: string, source_digest: string, semantic_scope?: array{paths: list<string>, excludes: list<string>, scan_directories: list<string>, identity_sha256: string}, typescript_version?: string}
+     * @return array{phpstan_version: string, phpstan_reference: string, phpstan_config_sha256: string, composer_lock_sha256: string, source_digest: string, semantic_scope?: array{paths: list<string>, excludes: list<string>, scan_directories: list<string>, identity_sha256: string}, typescript_version?: string, phpstan_config_path?: string}
      */
     public function toArray(): array
     {
@@ -42,12 +43,18 @@ final readonly class AnalysisFingerprint
         if ($this->typeScriptVersion !== null) {
             $data['typescript_version'] = $this->typeScriptVersion;
         }
+        // The project-relative file an explicit PHPStan build selected. It tells a caller which
+        // configuration to select again; it is never executed on its own. Absent for default and
+        // structural builds, so their fingerprints keep their exact shape.
+        if ($this->phpStanConfigPath !== null) {
+            $data['phpstan_config_path'] = $this->phpStanConfigPath;
+        }
 
         return $data;
     }
 
     /**
-     * @param array{phpstan_version?: mixed, phpstan_reference?: mixed, phpstan_config_sha256?: mixed, composer_lock_sha256?: mixed, source_digest?: mixed, semantic_scope?: mixed, typescript_version?: mixed} $data
+     * @param array{phpstan_version?: mixed, phpstan_reference?: mixed, phpstan_config_sha256?: mixed, phpstan_config_path?: mixed, composer_lock_sha256?: mixed, source_digest?: mixed, semantic_scope?: mixed, typescript_version?: mixed} $data
      */
     public static function fromArray(array $data): self
     {
@@ -65,7 +72,26 @@ final readonly class AnalysisFingerprint
             typeScriptVersion: is_string($data['typescript_version'] ?? null) && $data['typescript_version'] !== ''
                 ? $data['typescript_version']
                 : null,
+            phpStanConfigPath: self::projectRelativePath($data['phpstan_config_path'] ?? null),
         );
+    }
+
+    /**
+     * An index is project data. A recorded configuration path that is not a plain path inside the
+     * project is not evidence of what was selected, so it reads as unrecorded.
+     */
+    private static function projectRelativePath(mixed $path): ?string
+    {
+        if (!is_string($path) || $path === '' || preg_match('/[\x00-\x1F\x7F]/', $path) === 1) {
+            return null;
+        }
+        $normalized = str_replace('\\', '/', $path);
+        if (str_starts_with($normalized, '/') || preg_match('~^[A-Za-z]:~', $normalized) === 1
+            || in_array('..', explode('/', $normalized), true)) {
+            return null;
+        }
+
+        return $path;
     }
 
     private static function runtimePhpStanReference(string $phpStanVersion): string
