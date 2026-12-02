@@ -20,6 +20,7 @@ use voku\AgentMap\IO\FilesystemPath;
 use voku\AgentMap\IO\PhpFileFinder;
 use voku\AgentMap\IO\SourceLanguage;
 use voku\AgentMap\MapArtifactPaths;
+use voku\AgentMap\Prepare\MapPreparationException;
 use voku\AgentMap\Prepare\MapPreparationRequest;
 use voku\AgentMap\Prepare\MapWatcher;
 use voku\AgentMap\Prepare\MapPreparationService;
@@ -77,6 +78,11 @@ final readonly class AgentMapApplication
                 'extract-worker' => $this->extractWorker(),
                 default => 1,
             };
+        } catch (MapPreparationException $refusal) {
+            // A typed refusal names its owner recovery; printing only the prose would make the
+            // host reconstruct the command.
+            fwrite(STDERR, $refusal->getMessage() . "\n  " . $refusal->recoveryCommand . "\n");
+            return 1;
         } catch (Throwable $throwable) {
             fwrite(STDERR, $throwable->getMessage() . "\n");
             return 1;
@@ -264,9 +270,15 @@ final readonly class AgentMapApplication
         }
 
         $configuration = AgentMapBuilder::resolvePhpStanConfiguration($index->root, $options->phpStanConfig);
-        $configurationHash = $configuration === null
-            ? 'sha256:' . hash('sha256', 'default-level-0')
-            : 'sha256:' . (string) hash_file('sha256', $configuration);
+        if ($configuration !== null) {
+            $configurationHash = 'sha256:' . (string) hash_file('sha256', $configuration);
+        } elseif ($fingerprint->phpStanConfigSha256 === MapPreparationService::defaultConfigurationHash()) {
+            $configurationHash = MapPreparationService::defaultConfigurationHash();
+        } else {
+            // A map built on a configuration this read did not select is current only while the
+            // recorded file is unchanged. Hashing it reads the file; it never executes it.
+            $configurationHash = MapPreparationService::recordedConfigurationHash($index);
+        }
         if ($fingerprint->phpStanConfigSha256 !== $configurationHash) {
             return true;
         }
@@ -882,6 +894,24 @@ final readonly class AgentMapApplication
         if ($index->staleEntries() === [] && !$semanticInputsChanged) {
             return $index;
         }
+        // A repair without --phpstan-config would rebuild a map built on another configuration with
+        // the default one. It refuses exactly as `refresh` does, before anything is written.
+        (new MapPreparationService())->assertConfigurationProvenance(new MapPreparationRequest(
+            root: $options->root,
+            indexPath: $options->index,
+            outputPath: $options->index,
+            format: (new IndexReader())->detectFormat($options->index) === 'toon' ? 'toon' : 'json',
+            paths: $semanticScope->paths,
+            pathsProvided: false,
+            scanPaths: [],
+            scanPathsProvided: false,
+            excludes: [],
+            excludesProvided: false,
+            backend: $options->backend,
+            phpStanConfig: $options->phpStanConfig,
+            phpStanMemoryLimit: $options->phpStanMemoryLimit,
+            artifacts: $options->artifacts,
+        ), $index);
         if ($index->backend !== $builder->backend()) {
             $structuralOnly = str_ends_with($index->backend, '+structural-only');
             // What the printed command produces: it carries the map's own languages, so the
