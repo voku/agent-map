@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+### Fixed
+
+- `watch` refuses at start-up, before its first poll, a PHPStan map built with an explicit or unknown configuration when `--phpstan-config` is omitted. Before, it started, then failed the same refusal on every change while reporting that it would retry (follow-up to #237).
+
 ## 0.26.2 - 2026-12-02
 
 ### Fixed

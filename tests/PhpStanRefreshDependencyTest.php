@@ -10,8 +10,11 @@ use RecursiveIteratorIterator;
 use RuntimeException;
 use voku\AgentMap\Build\PhpStanSemanticAnalyzer;
 use voku\AgentMap\Cli\AgentMapApplication;
+use voku\AgentMap\Cli\CliOptions;
 use voku\AgentMap\Index\AgentMapIndex;
 use voku\AgentMap\Index\IndexReader;
+use voku\AgentMap\Prepare\MapPreparationRequest;
+use voku\AgentMap\Prepare\MapWatcher;
 use voku\AgentMap\MapArtifactPaths;
 
 final class PhpStanRefreshDependencyTest extends TestCase
@@ -240,6 +243,31 @@ PHP);
 
         self::assertNotSame(0, $refresh['exit']);
         self::assertSame($before, (string) file_get_contents($map));
+    }
+
+    public function testWatchRefusesAtStartupWhenAnExplicitConfigurationIsOmitted(): void
+    {
+        file_put_contents($this->root . '/phpstan.neon', "parameters:\n    level: 0\n");
+        $map = $this->root . '/watch-config-map.json';
+        $build = $this->runApp(['agent-map', 'build', '--root=' . $this->root, '--paths=src', '--backend=phpstan', '--phpstan-config=phpstan.neon', '--out=' . $map]);
+        self::assertSame(0, $build['exit'], $build['output']);
+        $options = CliOptions::parse(['watch', '--root=' . $this->root, '--index=' . $map, '--paths=src', '--backend=existing']);
+        $request = new MapPreparationRequest(
+            $options->root, $map, $map, 'json', ['src'], true, [], false, [], false, 'existing', null, null, $options->artifacts,
+        );
+        $polls = 0;
+
+        try {
+            (new MapWatcher())->watch($request, 50, static function (): void {}, static function () use (&$polls): bool {
+                ++$polls;
+
+                return true;
+            });
+            self::fail('Watch must refuse before it starts polling.');
+        } catch (RuntimeException $exception) {
+            self::assertStringContainsString('without --phpstan-config', $exception->getMessage());
+        }
+        self::assertSame(0, $polls);
     }
 
     public function testRefreshRebuildsWhenIncludedConfigurationChanges(): void

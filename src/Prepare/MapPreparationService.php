@@ -113,16 +113,8 @@ final readonly class MapPreparationService
         }
 
         $structural = $request->backend === 'structural';
-        $phpStanRefresh = !$structural
-            && PhpStanSemanticAnalyzer::isAvailable()
-            && str_ends_with($index->backend, '+phpstan');
-        if ($phpStanRefresh && $request->phpStanConfig === null
-            && $index->fingerprint?->phpStanConfigSha256 !== 'sha256:' . hash('sha256', 'default-level-0')) {
-            throw new RuntimeException(
-                'Cannot refresh a PHPStan map built with an unknown or explicit configuration without --phpstan-config. '
-                . 'Select the original trusted configuration explicitly, or run a full build to change it.',
-            );
-        }
+        $phpStanRefresh = $this->isPhpStanRefresh($request, $index);
+        $this->assertConfigurationProvenance($request, $index);
         $semanticScope = $this->semanticScope($index, $request);
 
         $indexed = [];
@@ -289,6 +281,34 @@ final readonly class MapPreparationService
             throw new RuntimeException(
                 $this->unsupportedLanguagesMessage($request, $index)
                 . "\n  " . $this->rebuildCommandFor($request, $index),
+            );
+        }
+        // A long-running watch must refuse at start-up what every later refresh would refuse,
+        // instead of failing on each change while it reports that it will retry.
+        $this->assertConfigurationProvenance(
+            $request->backend === 'existing' ? $this->requestForExistingBackend($request, $index) : $request,
+            $index,
+        );
+    }
+
+    private function isPhpStanRefresh(MapPreparationRequest $request, AgentMapIndex $index): bool
+    {
+        return $request->backend !== 'structural'
+            && PhpStanSemanticAnalyzer::isAvailable()
+            && str_ends_with($index->backend, '+phpstan');
+    }
+
+    /**
+     * A PHPStan map built with an explicit or unknown configuration is never refreshed on the
+     * default one: that would silently change what the map's semantic answers are based on.
+     */
+    private function assertConfigurationProvenance(MapPreparationRequest $request, AgentMapIndex $index): void
+    {
+        if ($this->isPhpStanRefresh($request, $index) && $request->phpStanConfig === null
+            && $index->fingerprint?->phpStanConfigSha256 !== 'sha256:' . hash('sha256', 'default-level-0')) {
+            throw new RuntimeException(
+                'Cannot refresh a PHPStan map built with an unknown or explicit configuration without --phpstan-config. '
+                . 'Select the original trusted configuration explicitly, or run a full build to change it.',
             );
         }
     }
