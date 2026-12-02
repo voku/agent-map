@@ -335,7 +335,7 @@ final readonly class MapPreparationService
                 . ' if you trust it, or run a full build to change it.';
         }
 
-        $configuration = $recorded !== null && $current !== null ? $recorded : '<original-phpstan-config>';
+        $configuration = $this->configurationToSelect($index);
         $languagesOption = AgentMapBuilder::languagesOptionForBackend($index->backend);
         throw new MapPreparationException(
             reason: 'phpstan_config_required',
@@ -421,12 +421,30 @@ final readonly class MapPreparationService
      */
     private function rebuildCommandFor(MapPreparationRequest $request, AgentMapIndex $index): string
     {
+        $explicit = $request->phpStanConfig === null
+            && str_ends_with($index->backend, '+phpstan')
+            && $index->fingerprint?->phpStanConfigSha256 !== self::defaultConfigurationHash();
+
         return $this->fullBuildCommand(
             $request,
-            null,
+            // A map built on an explicit or unknown PHPStan configuration is never reproduced on
+            // the default one: the build names the recorded configuration, or a placeholder.
+            $explicit ? 'phpstan' : null,
             AgentMapBuilder::languagesOptionForBackend($index->backend),
             $this->semanticScope($index, $request),
+            $explicit ? $this->configurationToSelect($index) : null,
         );
+    }
+
+    /**
+     * The configuration a recovery names: the recorded path while that file exists, else a
+     * placeholder the caller has to replace. Naming it executes nothing.
+     */
+    private function configurationToSelect(AgentMapIndex $index): string
+    {
+        $recorded = $index->fingerprint?->phpStanConfigPath;
+
+        return $recorded !== null && self::recordedConfigurationHash($index) !== null ? $recorded : '<original-phpstan-config>';
     }
 
     /**

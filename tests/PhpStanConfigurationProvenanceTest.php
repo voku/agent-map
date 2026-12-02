@@ -379,6 +379,46 @@ final class PhpStanConfigurationProvenanceTest extends TestCase
         }
     }
 
+    public function testRefreshAndPrepareOfAStalePolyglotExplicitMapNameTheRecordedConfiguration(): void
+    {
+        putenv(TypeScriptSymbolExtractor::TYPESCRIPT_PATH_ENV . '=' . $this->typeScriptPath());
+        try {
+            file_put_contents($this->root . '/src/b.ts', "export function b(): number {\n    return 1;\n}\n");
+            $build = $this->runBinary([
+                'build', '--root=' . $this->root, '--paths=src', '--out=' . $this->map, '--format=json',
+                '--languages=php,typescript', '--backend=phpstan', '--phpstan-config=config/custom.neon',
+            ]);
+            self::assertSame(0, $build['exit'], $build['stderr']);
+            $this->writeSource('int');
+            $before = $this->mapBytes();
+
+            $refresh = $this->runBinary(['refresh', '--root=' . $this->root, '--index=' . $this->map, '--format=json']);
+            self::assertSame(1, $refresh['exit'], $refresh['stderr']);
+            self::assertStringContainsString(' --backend=phpstan --phpstan-config=config/custom.neon', $refresh['stderr']);
+
+            try {
+                (new MapPreparationService())->prepare($this->request('existing'));
+                self::fail('Expected the polyglot refusal.');
+            } catch (MapPreparationException $exception) {
+                self::assertSame('backend_mismatch', $exception->reason);
+                self::assertStringStartsWith('agent-map build ', $exception->recoveryCommand);
+                self::assertStringContainsString(' --languages=php,typescript', $exception->recoveryCommand);
+                self::assertStringContainsString(' --backend=phpstan --phpstan-config=config/custom.neon', $exception->recoveryCommand);
+            }
+            self::assertSame($before, $this->mapBytes());
+
+            unlink($this->root . '/config/custom.neon');
+            try {
+                (new MapPreparationService())->prepare($this->request('existing'));
+                self::fail('Expected the polyglot refusal.');
+            } catch (MapPreparationException $exception) {
+                self::assertStringContainsString(" --phpstan-config='<original-phpstan-config>'", $exception->recoveryCommand);
+            }
+        } finally {
+            putenv(TypeScriptSymbolExtractor::TYPESCRIPT_PATH_ENV);
+        }
+    }
+
     public function testWatchStartUpRefusalReportsTheSameReasonAndRecovery(): void
     {
         $this->build('config/custom.neon');
