@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+## 0.26.1 - 2026-12-02
+
+### Fixed
+
+- `IndexReader::readForRoot()` accepts a map built under another mount of the same checkout, such as a container path, when it is read from the host. It rebinds the map to the selected project root when the index file lives inside that root and the recorded root holds no index at the same relative path. Before, it refused with "Agent-map index source root does not match the selected project root.", so every host-side reader (for example a control plane) reported the map as invalid. A map copied from another checkout that still holds it, or stored outside the selected root, is still refused. Every entry is still contained against the selected root, and changed sources still report as stale. `AgentMapIndex::withRoot()` returns the same map bound to another root.
+
 ## 0.26.0 - 2026-12-01
 
 ### Added

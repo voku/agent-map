@@ -334,6 +334,15 @@ final class IndexReader
             : $this->readSections($file, $sections);
         $indexRoot = realpath($index->root);
         $requestedRoot = realpath($expectedRoot);
+        if (is_string($requestedRoot) && $indexRoot !== $requestedRoot && $this->isRelocated($file, $index->root, $requestedRoot)) {
+            // Built under another mount of this checkout (e.g. /var/www/html inside a container) and
+            // read on the host: the index lives in the selected project, and the recorded root holds
+            // no index at that relative path, so it is not a different checkout that owns this map.
+            // Every entry is still contained against the selected root below, and changed sources
+            // still surface as stale.
+            $index = $index->withRoot($requestedRoot);
+            $indexRoot = $requestedRoot;
+        }
         if (!is_string($indexRoot) || !is_string($requestedRoot) || $indexRoot !== $requestedRoot) {
             throw new RuntimeException(
                 'Agent-map index source root does not match the selected project root.',
@@ -353,6 +362,17 @@ final class IndexReader
         }
 
         return $index;
+    }
+
+    private function isRelocated(string $file, string $recordedRoot, string $requestedRoot): bool
+    {
+        $indexFile = realpath($file);
+        if (!is_string($indexFile) || !FilesystemPath::isWithin($requestedRoot, $indexFile) || $indexFile === $requestedRoot) {
+            return false;
+        }
+        $relative = substr($indexFile, strlen(rtrim($requestedRoot, '/')) + 1);
+
+        return realpath(rtrim($recordedRoot, '/') . '/' . $relative) === false;
     }
 
     /** Whether the chunk just read reaches the end of its line. */

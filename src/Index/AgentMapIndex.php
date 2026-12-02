@@ -49,6 +49,22 @@ final readonly class AgentMapIndex
     ) {
     }
 
+    /** The same map bound to another location of the same checkout. */
+    public function withRoot(string $root): self
+    {
+        return new self(
+            $this->schemaVersion,
+            $root,
+            $this->backend,
+            $this->files,
+            $this->relations,
+            $this->diagnostics,
+            $this->fingerprint,
+            $this->localBindings,
+            $this->localExits,
+        );
+    }
+
     public function query(string $term): QueryMatch
     {
         $lower = strtolower($term);
