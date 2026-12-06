@@ -127,8 +127,9 @@ final readonly class Projection
         if ($node->name instanceof Node\Identifier) {
             $propertyName = $node->name->toString();
             // On a receiver with no known class (`mixed`, an untyped parameter) PHPStan still answers with a stand-in
-            // `stdClass` property; recording it would present an unknown access as a resolved one.
-            $property = $dispatchType->getObjectClassReflections() === []
+            // `stdClass` property; recording it would present an unknown access as a resolved one. `T|null` (the
+            // inner receiver of `$a?->b->c`) still names its class, so null is set aside for this check.
+            $property = TypeCombinator::removeNull($dispatchType)->getObjectClassReflections() === []
                 ? null
                 : $scope->getInstancePropertyReflection($dispatchType, $propertyName);
             if ($property !== null) {

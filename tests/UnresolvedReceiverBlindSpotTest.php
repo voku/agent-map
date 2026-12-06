@@ -46,6 +46,8 @@ namespace Probe;
 
 final class Greeter
 {
+    public string $tag = 'tag';
+
     private string $label = 'hi';
 
     public function greet(string $name): string
@@ -87,6 +89,16 @@ final class Caller
     {
         return $anything->other();
     }
+
+    public function chained(?Holder $holder): ?string
+    {
+        return $holder?->greeter->tag;
+    }
+}
+
+final class Holder
+{
+    public Greeter $greeter;
 }
 PHP);
     }
@@ -115,6 +127,20 @@ PHP);
 
         $property = $this->relation($map, 'method:Probe\\Greeter::sameLabel', 'property_access', 'dynamic');
         self::assertSame('label', $property->memberName);
+        self::assertNotContains(
+            'property:stdClass::$label',
+            array_merge(...array_map(static fn (RelationEntry $relation): array => $relation->targetIds, $map->relations)),
+            'an access on an unknown receiver is not a resolved stdClass property',
+        );
+
+        // In `$holder?->greeter->tag` the receiver of `->tag` is `Greeter|null`: it still resolves to Greeter.
+        $chained = array_values(array_filter(
+            $map->relations,
+            static fn (RelationEntry $relation): bool => $relation->sourceId === 'method:Probe\\Caller::chained'
+                && $relation->kind === 'property_access' && $relation->targetIds === ['property:Probe\\Greeter::$tag'],
+        ));
+        self::assertCount(1, $chained);
+        self::assertSame('phpstan_resolved', $chained[0]->resolution);
     }
 
     public function testMethodRenameReportsTheSameNameCallOnAnUnresolvedReceiver(): void
