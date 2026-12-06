@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace voku\AgentMap\Index;
 
 use RuntimeException;
-use voku\AgentMap\Build\PhpStanInstallation;
 use voku\AgentMap\Build\PhpStanSemanticAnalyzer;
 use voku\AgentMap\Build\SemanticAnalyzer;
 use voku\AgentMap\Build\StructuralOnlySemanticAnalyzer;
@@ -306,11 +305,9 @@ final readonly class AgentMapBuilder
                 phpStanConfigSha256: $semantic->configurationSha256,
                 composerLockSha256: is_string($composerLockHash) ? 'sha256:' . $composerLockHash : 'sha256:none',
                 sourceDigest: 'sha256:' . hash('sha256', implode("\n", $sourceDigestParts)),
-                // The reference of the PHPStan that analysed this root, which may be the project's
-                // own installation rather than one the running process lists.
-                phpStanReference: $semantic->phpStanVersion === 'none'
-                    ? 'none'
-                    : (PhpStanInstallation::locate(null, $realRoot)['reference'] ?? 'unknown'),
+                // The reference of the PHPStan that produced the records, captured when it was
+                // located, so it cannot drift from the version and records beside it.
+                phpStanReference: $semantic->phpStanReference,
                 semanticScope: new SemanticScope($paths, $excludes, $scanPaths),
                 typeScriptVersion: $typeScriptVersion,
                 phpStanConfigPath: $semantic->phpStanVersion === 'none'

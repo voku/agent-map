@@ -56,7 +56,13 @@ final readonly class PhpStanSemanticAnalyzer implements SemanticAnalyzer
         }
 
         if ($relativeFiles === []) {
-            return new SemanticAnalysisResult([], [], $installation['version'] ?? 'unknown', $this->configurationHash($configurationFile));
+            return new SemanticAnalysisResult(
+                [],
+                [],
+                $installation['version'] ?? 'unknown',
+                $this->configurationHash($configurationFile),
+                $installation['reference'] ?? 'unknown',
+            );
         }
 
         $autoload = $this->findComposerAutoload();
@@ -145,6 +151,7 @@ final readonly class PhpStanSemanticAnalyzer implements SemanticAnalyzer
                 findings: $this->findings($root, $stdout, $stderr, $exitCode),
                 phpStanVersion: $installation['version'] ?? 'unknown',
                 configurationSha256: $this->configurationHash($configurationFile),
+                phpStanReference: $installation['reference'] ?? 'unknown',
             );
         } finally {
             $this->removeDirectory($temporaryDirectory);
