@@ -31,7 +31,7 @@ Requires PHP 8.3 or newer and Composer. Install PHPStan 2.2 too when semantic en
 composer require --dev phpstan/phpstan:^2.2
 ```
 
-Without PHPStan, map builds remain available with backend identity `simple-php-code-parser+structural-only`. When PHPStan is installed, the default backend remains `simple-php-code-parser+phpstan`. A selected PHPStan backend never falls back after an execution or configuration failure.
+Without PHPStan, map builds remain available with backend identity `simple-php-code-parser+structural-only`. When PHPStan is installed, the default backend remains `simple-php-code-parser+phpstan`. A selected PHPStan backend never falls back after an execution or configuration failure. PHPStan is found in the Composer packages of the running process first, then in the analysed project's own `vendor/composer/installed.json` (honouring `config.vendor-dir`), so agent-map run from a PHAR or a global install uses the project's PHPStan. That runs the project's vendored PHPStan PHAR. `--backend=structural` avoids running PHPStan but is not a sandbox; see `docs/cli.md` for untrusted repositories. When neither has it, `build` writes a structural-only map and says so on stderr.
 
 Build a map, then ask focused questions about it:
 

@@ -305,6 +305,9 @@ final readonly class AgentMapBuilder
                 phpStanConfigSha256: $semantic->configurationSha256,
                 composerLockSha256: is_string($composerLockHash) ? 'sha256:' . $composerLockHash : 'sha256:none',
                 sourceDigest: 'sha256:' . hash('sha256', implode("\n", $sourceDigestParts)),
+                // The reference of the PHPStan that produced the records, captured when it was
+                // located, so it cannot drift from the version and records beside it.
+                phpStanReference: $semantic->phpStanReference,
                 semanticScope: new SemanticScope($paths, $excludes, $scanPaths),
                 typeScriptVersion: $typeScriptVersion,
                 phpStanConfigPath: $semantic->phpStanVersion === 'none'

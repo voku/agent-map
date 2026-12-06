@@ -92,7 +92,7 @@ final readonly class CliOptions
             'backend' => 'auto',
             'languages' => SourceLanguage::PHP,
             'phpstan-config' => '',
-            'phpstan-memory-limit' => PhpStanSemanticAnalyzer::isAvailable() ? '2G' : '',
+            'phpstan-memory-limit' => '',
             'context-budget' => '60000',
             'max-files' => '20',
             'max-callers' => '10',
@@ -109,6 +109,7 @@ final readonly class CliOptions
         $ifExists = false;
         $withSearch = false;
         $formatProvided = false;
+        $memoryLimitProvided = false;
         $pathsProvided = false;
         $scanPathsProvided = false;
         $excludesProvided = false;
@@ -156,8 +157,15 @@ final readonly class CliOptions
             }
             $values[$name] = $value;
             $formatProvided = $formatProvided || $name === 'format';
+            $memoryLimitProvided = $memoryLimitProvided || $name === 'phpstan-memory-limit';
             $pathsProvided = $pathsProvided || $name === 'paths';
             $scanPathsProvided = $scanPathsProvided || $name === 'scan';
+        }
+
+        // The default memory limit applies only when the analysed root has PHPStan, which is known
+        // once --root is parsed; a PHAR or global install finds it in the project, not in itself.
+        if (!$memoryLimitProvided && PhpStanSemanticAnalyzer::isAvailable($values['root'])) {
+            $values['phpstan-memory-limit'] = '2G';
         }
 
         if ($ifExists && $command !== 'refresh') {

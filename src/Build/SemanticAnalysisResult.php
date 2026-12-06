@@ -15,6 +15,9 @@ final readonly class SemanticAnalysisResult
         public array $findings,
         public string $phpStanVersion,
         public string $configurationSha256,
+        // The reference of the PHPStan installation that produced these records; null when the
+        // analyzer does not know it, and the fingerprint then looks it up as before.
+        public ?string $phpStanReference = null,
     ) {
     }
 }
