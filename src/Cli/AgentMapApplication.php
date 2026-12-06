@@ -108,6 +108,15 @@ final readonly class AgentMapApplication
         );
         (new IndexWriter())->write($index, $options->out, $options->format);
         echo 'Wrote ' . count($index->files) . ' file(s), ' . count($index->relations) . ' relation(s), and ' . count($index->diagnostics) . ' diagnostic(s) to ' . $options->out . "\n";
+        if ($options->backend === 'auto' && str_ends_with($index->backend, '+structural-only')
+            && in_array(SourceLanguage::PHP, $options->languages, true)) {
+            // Without this, a PHP map silently loses its semantic layer: every file then reports
+            // "no semantic records" as if PHPStan had run and found nothing.
+            fwrite(STDERR, 'No PHPStan installation found for ' . $options->root
+                . ' (neither this process nor the project vendor directory has phpstan/phpstan);'
+                . " the map is structural-only. Install phpstan/phpstan in the project for semantic facts,"
+                . " or pass --backend=structural to choose this explicitly.\n");
+        }
 
         return 0;
     }
@@ -307,7 +316,11 @@ final readonly class AgentMapApplication
     private function builder(CliOptions $options, ?array $languages = null): AgentMapBuilder
     {
         $semanticAnalyzer = match ($options->backend) {
-            'auto', 'existing' => null,
+            // Decided here, against the analysed root: the builder's own default only sees the
+            // PHPStan the running process lists, which a PHAR or global install never does.
+            'auto', 'existing' => PhpStanSemanticAnalyzer::isAvailable($options->root)
+                ? new PhpStanSemanticAnalyzer($options->artifacts)
+                : new StructuralOnlySemanticAnalyzer(),
             'structural' => new StructuralOnlySemanticAnalyzer(),
             'phpstan' => new PhpStanSemanticAnalyzer($options->artifacts),
         };
@@ -823,7 +836,7 @@ final readonly class AgentMapApplication
     ): array {
         $structural = $options->backend === 'structural';
         $phpStanRefresh = !$structural
-            && PhpStanSemanticAnalyzer::isAvailable()
+            && PhpStanSemanticAnalyzer::isAvailable($index->root)
             && str_ends_with($index->backend, '+phpstan');
 
         $stale = $index->staleEntries();
@@ -888,7 +901,7 @@ final readonly class AgentMapApplication
         // refresh: without a stored semantic scope the check always reports a change,
         // which would repair a structural index on every single read.
         $semanticInputsChanged = str_ends_with($index->backend, '+phpstan')
-            && PhpStanSemanticAnalyzer::isAvailable()
+            && PhpStanSemanticAnalyzer::isAvailable($index->root)
             && $this->semanticInputsChanged($index, $options, $semanticScope);
 
         if ($index->staleEntries() === [] && !$semanticInputsChanged) {

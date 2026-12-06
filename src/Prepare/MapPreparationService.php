@@ -298,7 +298,7 @@ final readonly class MapPreparationService
     private function isPhpStanRefresh(MapPreparationRequest $request, AgentMapIndex $index): bool
     {
         return $request->backend !== 'structural'
-            && PhpStanSemanticAnalyzer::isAvailable()
+            && PhpStanSemanticAnalyzer::isAvailable($request->root)
             && str_ends_with($index->backend, '+phpstan');
     }
 
@@ -513,7 +513,7 @@ final readonly class MapPreparationService
             if (str_ends_with($index->backend, '+structural-only')) {
                 $backend = 'structural';
             } elseif (str_ends_with($index->backend, '+phpstan')) {
-                if (!PhpStanSemanticAnalyzer::isAvailable()) {
+                if (!PhpStanSemanticAnalyzer::isAvailable($request->root)) {
                     throw new MapPreparationException(
                         reason: 'backend_unavailable',
                         recoveryCommand: $this->fullBuildCommand($request, 'phpstan'),
@@ -531,7 +531,7 @@ final readonly class MapPreparationService
             }
         }
 
-        if ($backend === 'phpstan' && !PhpStanSemanticAnalyzer::isAvailable()) {
+        if ($backend === 'phpstan' && !PhpStanSemanticAnalyzer::isAvailable($request->root)) {
             throw new MapPreparationException(
                 reason: 'backend_unavailable',
                 recoveryCommand: $this->fullBuildCommand($request),
@@ -680,7 +680,11 @@ final readonly class MapPreparationService
     private function builder(MapPreparationRequest $request): AgentMapBuilder
     {
         $semanticAnalyzer = match ($request->backend) {
-            'auto', 'existing' => null,
+            // Decided against the analysed root, as the CLI does: the builder's own default only
+            // sees the PHPStan the running process lists.
+            'auto', 'existing' => PhpStanSemanticAnalyzer::isAvailable($request->root)
+                ? new PhpStanSemanticAnalyzer($request->artifacts)
+                : new StructuralOnlySemanticAnalyzer(),
             'structural' => new StructuralOnlySemanticAnalyzer(),
             'phpstan' => new PhpStanSemanticAnalyzer($request->artifacts),
         };

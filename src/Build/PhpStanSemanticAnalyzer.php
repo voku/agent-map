@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace voku\AgentMap\Build;
 
-use Composer\InstalledVersions;
 use JsonException;
 use RecursiveCallbackFilterIterator;
 use RecursiveDirectoryIterator;
@@ -26,9 +25,13 @@ final readonly class PhpStanSemanticAnalyzer implements SemanticAnalyzer
         return 'phpstan';
     }
 
-    public static function isAvailable(): bool
+    /**
+     * @param string|null $projectRoot the analysed project; its own Composer metadata is the
+     *                                 fallback when the running process has no PHPStan
+     */
+    public static function isAvailable(?string $projectRoot = null): bool
     {
-        $installation = PhpStanInstallation::locate();
+        $installation = PhpStanInstallation::locate(null, $projectRoot);
 
         return $installation !== null && is_file($installation['install_path'] . '/phpstan.phar');
     }
@@ -42,13 +45,9 @@ final readonly class PhpStanSemanticAnalyzer implements SemanticAnalyzer
         array $scanDirectories = [],
     ): SemanticAnalysisResult
     {
-        if (!InstalledVersions::isInstalled('phpstan/phpstan')) {
-            throw new RuntimeException('PHPStan semantic capability is unavailable: phpstan/phpstan is not installed.');
-        }
-
-        $installation = PhpStanInstallation::locate();
+        $installation = PhpStanInstallation::locate(null, $root);
         if ($installation === null) {
-            throw new RuntimeException('Unable to locate phpstan/phpstan installation.');
+            throw new RuntimeException('PHPStan semantic capability is unavailable: phpstan/phpstan is not installed.');
         }
         $phpStanInstallPath = $installation['install_path'];
         $phar = $phpStanInstallPath . '/phpstan.phar';
@@ -57,7 +56,7 @@ final readonly class PhpStanSemanticAnalyzer implements SemanticAnalyzer
         }
 
         if ($relativeFiles === []) {
-            return new SemanticAnalysisResult([], [], $this->phpStanVersion(), $this->configurationHash($configurationFile));
+            return new SemanticAnalysisResult([], [], $installation['version'] ?? 'unknown', $this->configurationHash($configurationFile));
         }
 
         $autoload = $this->findComposerAutoload();
@@ -144,7 +143,7 @@ final readonly class PhpStanSemanticAnalyzer implements SemanticAnalyzer
             return new SemanticAnalysisResult(
                 records: $records,
                 findings: $this->findings($root, $stdout, $stderr, $exitCode),
-                phpStanVersion: $this->phpStanVersion(),
+                phpStanVersion: $installation['version'] ?? 'unknown',
                 configurationSha256: $this->configurationHash($configurationFile),
             );
         } finally {
@@ -579,11 +578,6 @@ final readonly class PhpStanSemanticAnalyzer implements SemanticAnalyzer
         }
 
         return $lines;
-    }
-
-    private function phpStanVersion(): string
-    {
-        return PhpStanInstallation::locate()['version'] ?? 'unknown';
     }
 
     private function configurationHash(?string $configurationFile): string
