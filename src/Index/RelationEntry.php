@@ -22,6 +22,7 @@ final readonly class RelationEntry
         public ?string $resultType = null,
         public ?int $startFilePos = null,
         public ?int $endFilePos = null,
+        public ?string $memberName = null,
     ) {
     }
 
@@ -40,6 +41,7 @@ final readonly class RelationEntry
         ?string $resultType = null,
         ?int $startFilePos = null,
         ?int $endFilePos = null,
+        ?string $memberName = null,
     ): self {
         sort($targetIds, SORT_STRING);
         $identity = implode("\0", [
@@ -72,15 +74,16 @@ final readonly class RelationEntry
             resultType: $resultType,
             startFilePos: $startFilePos,
             endFilePos: $endFilePos,
+            memberName: $memberName,
         );
     }
 
     /**
-     * @return array{id: string, source_id: string, kind: string, target_ids: non-empty-list<string>, file: string, line_start: int, line_end: int, resolution: string, receiver_type: ?string, result_type: ?string, start_file_pos?: ?int, end_file_pos?: ?int}
+     * @return array{id: string, source_id: string, kind: string, target_ids: non-empty-list<string>, file: string, line_start: int, line_end: int, resolution: string, receiver_type: ?string, result_type: ?string, start_file_pos?: ?int, end_file_pos?: ?int, member_name?: string}
      */
     public function toArray(): array
     {
-        return [
+        $data = [
             'id' => $this->id,
             'source_id' => $this->sourceId,
             'kind' => $this->kind,
@@ -94,10 +97,17 @@ final readonly class RelationEntry
             'start_file_pos' => $this->startFilePos,
             'end_file_pos' => $this->endFilePos,
         ];
+        // Only a dynamic call or property access whose name is written literally carries it: the name is the one fact
+        // left to find that site when its receiver type is unknown. Maps written before this field simply lack it.
+        if ($this->memberName !== null) {
+            $data['member_name'] = $this->memberName;
+        }
+
+        return $data;
     }
 
     /**
-     * @param array{id?: mixed, source_id?: mixed, kind?: mixed, target_ids?: mixed, file?: mixed, line_start?: mixed, line_end?: mixed, resolution?: mixed, receiver_type?: mixed, result_type?: mixed, start_file_pos?: mixed, end_file_pos?: mixed} $data
+     * @param array{id?: mixed, source_id?: mixed, kind?: mixed, target_ids?: mixed, file?: mixed, line_start?: mixed, line_end?: mixed, resolution?: mixed, receiver_type?: mixed, result_type?: mixed, start_file_pos?: mixed, end_file_pos?: mixed, member_name?: mixed} $data
      */
     public static function fromArray(array $data): self
     {
@@ -124,6 +134,7 @@ final readonly class RelationEntry
             resultType: is_string($data['result_type'] ?? null) ? $data['result_type'] : null,
             startFilePos: isset($data['start_file_pos']) && is_int($data['start_file_pos']) ? $data['start_file_pos'] : null,
             endFilePos: isset($data['end_file_pos']) && is_int($data['end_file_pos']) ? $data['end_file_pos'] : null,
+            memberName: isset($data['member_name']) && is_string($data['member_name']) && $data['member_name'] !== '' ? $data['member_name'] : null,
         );
     }
 }

@@ -214,6 +214,7 @@ final readonly class MapReconciler
                 resultType: is_string($record['result_type'] ?? null) ? $record['result_type'] : null,
                 startFilePos: is_int($record['start_file_pos'] ?? null) ? $record['start_file_pos'] : null,
                 endFilePos: is_int($record['end_file_pos'] ?? null) ? $record['end_file_pos'] : null,
+                memberName: is_string($record['member_name'] ?? null) && $record['member_name'] !== '' ? $record['member_name'] : null,
             );
         }
 

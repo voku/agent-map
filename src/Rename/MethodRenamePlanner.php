@@ -160,7 +160,7 @@ final readonly class MethodRenamePlanner
                 static fn (string $targetId): bool => isset($familyIds[$targetId]),
             ));
             if ($familyTargets === []) {
-                $this->recordDynamicBlindSpot($relation, $family, $blindSpots, $anonymousOwners);
+                $this->recordDynamicBlindSpot($relation, $family, $originalName, $blindSpots, $anonymousOwners);
                 continue;
             }
 
@@ -475,9 +475,26 @@ final readonly class MethodRenamePlanner
      * @param list<PlanBlindSpot> $blindSpots
      * @param list<string> $anonymousOwners
      */
-    private function recordDynamicBlindSpot(RelationEntry $relation, array $family, array &$blindSpots, array $anonymousOwners = []): void
+    private function recordDynamicBlindSpot(RelationEntry $relation, array $family, string $originalName, array &$blindSpots, array $anonymousOwners = []): void
     {
-        if ($relation->resolution !== 'dynamic' || $relation->receiverType === null) {
+        if ($relation->resolution !== 'dynamic') {
+            return;
+        }
+        if ($relation->memberName !== null && strcasecmp($relation->memberName, $originalName) === 0) {
+            $blindSpots[] = new PlanBlindSpot(
+                kind: 'unresolved_receiver',
+                message: sprintf(
+                    'Call of a method named %s on a receiver PHPStan could not resolve (%s) may reach the rename family.',
+                    $relation->memberName,
+                    $relation->receiverType ?? 'unknown type',
+                ),
+                path: $relation->file,
+                lineStart: $relation->lineStart,
+                lineEnd: $relation->lineEnd,
+            );
+            return;
+        }
+        if ($relation->receiverType === null) {
             return;
         }
         $owners = [...array_map(static fn (ResolvedMethod $method): string => $method->owner->fqn, array_values($family)), ...$anonymousOwners];

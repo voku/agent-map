@@ -179,7 +179,7 @@ final readonly class ImpactAnalyzer
         int $maximumNodes,
         ?GraphStore $graph,
     ): array {
-        $adjacency = $graph === null ? new GraphAdjacency($map) : null;
+        $incoming = $graph === null ? (new GraphAdjacency($map))->incoming(...) : $graph->incoming(...);
 
         /** @var SplQueue<array{id: string, depth: int, uncertain: bool}> $queue */
         $queue = new SplQueue();
@@ -208,9 +208,7 @@ final readonly class ImpactAnalyzer
                 continue;
             }
 
-            $relations = $graph === null
-                ? $adjacency?->incoming($current['id']) ?? []
-                : $graph->incoming($current['id']);
+            $relations = $incoming($current['id']);
             foreach ($relations as $relation) {
                 if (!$this->canPropagateImpact($relation)) {
                     continue;

@@ -100,7 +100,9 @@ final readonly class PhpStanSemanticAnalyzer implements SemanticAnalyzer
             $command[] = '--configuration=' . $overlayConfiguration;
             $command[] = '--autoload-file=' . $autoload;
             $command[] = '--no-progress';
-            $command[] = '--error-format=raw';
+            // JSON keeps stdout machine-readable: PHPStan 2.3+ prints prose for coding agents
+            // (`AI_AGENT`, `CLAUDECODE`) next to raw errors, but sends it to stderr with JSON.
+            $command[] = '--error-format=json';
             if ($memoryLimit !== null) {
                 $command[] = '--memory-limit=' . $memoryLimit;
             }
@@ -141,7 +143,7 @@ final readonly class PhpStanSemanticAnalyzer implements SemanticAnalyzer
 
             return new SemanticAnalysisResult(
                 records: $records,
-                findings: $this->findings($stdout, $stderr, $exitCode),
+                findings: $this->findings($root, $stdout, $stderr, $exitCode),
                 phpStanVersion: $this->phpStanVersion(),
                 configurationSha256: $this->configurationHash($configurationFile),
             );
@@ -514,21 +516,66 @@ final readonly class PhpStanSemanticAnalyzer implements SemanticAnalyzer
     }
 
     /** @return list<string> */
-    private function findings(string $stdout, string $stderr, int $exitCode): array
+    private function findings(string $root, string $stdout, string $stderr, int $exitCode): array
     {
-        $lines = [];
-        foreach (preg_split('/\R/', trim($stdout . "\n" . $stderr)) ?: [] as $line) {
-            $line = trim($line);
-            if ($line !== '') {
-                $lines[] = $line;
+        $lines = $this->jsonFindings($root, $stdout);
+        if ($lines === null) {
+            // Not PHPStan's JSON report (a crash or a startup failure): keep its output visible as-is.
+            $lines = [];
+            foreach (preg_split('/\R/', trim($stdout . "\n" . $stderr)) ?: [] as $line) {
+                $line = trim($line);
+                if ($line !== '') {
+                    $lines[] = $line;
+                }
             }
-            if (count($lines) >= 100) {
-                $lines[] = 'Additional PHPStan findings omitted.';
-                break;
-            }
+        }
+        if (count($lines) > 100) {
+            $lines = array_slice($lines, 0, 100);
+            $lines[] = 'Additional PHPStan findings omitted.';
         }
         if ($exitCode !== 0 && $lines === []) {
             $lines[] = 'PHPStan exited with code ' . $exitCode . ' while still producing a semantic map.';
+        }
+
+        return $lines;
+    }
+
+    /**
+     * Reads PHPStan's `--error-format=json` report. Returns null when stdout is not such a report.
+     *
+     * @return list<string>|null
+     */
+    private function jsonFindings(string $root, string $stdout): ?array
+    {
+        try {
+            $report = json_decode(trim($stdout), true, 512, JSON_THROW_ON_ERROR);
+        } catch (JsonException) {
+            return null;
+        }
+        if (!is_array($report) || !is_array($report['files'] ?? null) || !is_array($report['errors'] ?? null)) {
+            return null;
+        }
+
+        $root = rtrim(FilesystemPath::normalize($root), '/');
+        $lines = [];
+        foreach ($report['files'] as $file => $fileReport) {
+            $path = FilesystemPath::normalize((string) $file);
+            if (str_starts_with($path, $root . '/')) {
+                $path = substr($path, strlen($root) + 1);
+            }
+            foreach (is_array($fileReport) && is_array($fileReport['messages'] ?? null) ? $fileReport['messages'] : [] as $message) {
+                if (!is_array($message) || !is_string($message['message'] ?? null)) {
+                    continue;
+                }
+                $line = is_int($message['line'] ?? null) ? ':' . $message['line'] : '';
+                $identifier = is_string($message['identifier'] ?? null) ? ' [identifier=' . $message['identifier'] . ']' : '';
+                $lines[] = $path . $line . ':' . $message['message'] . $identifier;
+            }
+        }
+        foreach ($report['errors'] as $error) {
+            if (is_string($error) && trim($error) !== '') {
+                $lines[] = trim($error);
+            }
         }
 
         return $lines;

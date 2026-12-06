@@ -1044,6 +1044,19 @@ final readonly class AgentMapApplication
         }
         $total = count($relations);
         $relations = array_slice($relations, 0, $options->limit);
+        // A call whose receiver type PHPStan could not resolve has no target, so it never appears above. Listing the
+        // calls that use this method's name keeps such callers visible as unknown instead of silently absent.
+        $unresolved = [];
+        if ($incoming && $method->file->language === SourceLanguage::PHP) {
+            foreach ($index->relations as $relation) {
+                if ($relation->kind === 'calls' && $relation->resolution === 'dynamic' && $relation->memberName !== null
+                    && strcasecmp($relation->memberName, $method->method->name) === 0) {
+                    $unresolved[] = $relation;
+                }
+            }
+        }
+        $unresolvedTotal = count($unresolved);
+        $unresolved = array_slice($unresolved, 0, $options->limit);
         // Call edges come from PHPStan, which analyses PHP only: a structural-only map, or a target in a
         // non-PHP file, has none recorded, so an empty answer there means "not analysed", not "no callers".
         $callEdgesUnknownReason = match (true) {
@@ -1059,9 +1072,11 @@ final readonly class AgentMapApplication
             'relations_omitted' => $total - count($relations),
             'call_edges' => $callEdgesUnknownReason === null,
             'call_edges_unknown_reason' => $callEdgesUnknownReason,
+            'unresolved_receiver_calls' => array_map(static fn ($relation): array => $relation->toArray(), $unresolved),
+            'unresolved_receiver_calls_omitted' => $unresolvedTotal - count($unresolved),
         ], $options->format);
 
-        return $relations === [] ? 1 : 0;
+        return $relations === [] && $unresolved === [] ? 1 : 0;
     }
 
     private function context(CliOptions $options): int

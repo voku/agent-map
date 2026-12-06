@@ -465,15 +465,24 @@ final readonly class ParameterRenamePlanner
         array &$blockers,
         array $anonymousOwners = [],
     ): void {
-        if ($relation->resolution !== 'dynamic' || $relation->receiverType === null) {
+        if ($relation->resolution !== 'dynamic') {
             return;
         }
 
+        // A call on a receiver PHPStan could not resolve is in the family's reach when it uses the family's method name.
         $matchesFamily = false;
-        foreach ([...array_map(static fn (ResolvedMethod $method): string => $method->owner->fqn, array_values($family)), ...$anonymousOwners] as $owner) {
-            if ($this->receiverTypeContainsOwner($relation->receiverType, $owner)) {
+        foreach ($family as $method) {
+            if ($relation->memberName !== null && strcasecmp($relation->memberName, $method->method->name) === 0) {
                 $matchesFamily = true;
                 break;
+            }
+        }
+        if (!$matchesFamily && $relation->receiverType !== null) {
+            foreach ([...array_map(static fn (ResolvedMethod $method): string => $method->owner->fqn, array_values($family)), ...$anonymousOwners] as $owner) {
+                if ($this->receiverTypeContainsOwner($relation->receiverType, $owner)) {
+                    $matchesFamily = true;
+                    break;
+                }
             }
         }
         if (!$matchesFamily) {
@@ -485,7 +494,8 @@ final readonly class ParameterRenamePlanner
                 $relation->file,
                 $relation->lineStart,
                 $relation->lineEnd,
-                null,
+                // The name written at the site keeps an unrelated call on the same line out of the inspection.
+                $relation->memberName,
                 $originalName,
                 $replacementName,
             );

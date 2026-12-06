@@ -78,6 +78,19 @@ final readonly class MethodRemovalPlanner
             }
             if (in_array($method->id, $relation->targetIds, true)) {
                 $blockers[] = sprintf('Method is called at %s:%d-%d (%s).', $relation->file, $relation->lineStart, $relation->lineEnd, $relation->resolution);
+            } elseif ($relation->resolution === 'dynamic' && $relation->memberName !== null
+                && strcasecmp($relation->memberName, $method->method->name) === 0) {
+                $blindSpots[] = new PlanBlindSpot(
+                    'unresolved_receiver',
+                    sprintf(
+                        'A call of a method named %s on a receiver PHPStan could not resolve (%s) may invoke this method.',
+                        $relation->memberName,
+                        $relation->receiverType ?? 'unknown type',
+                    ),
+                    $relation->file,
+                    $relation->lineStart,
+                    $relation->lineEnd,
+                );
             } elseif ($relation->resolution === 'dynamic' && $relation->receiverType !== null
                 && $this->receiverTypeContainsOwner($relation->receiverType, $method->owner->fqn)) {
                 $blindSpots[] = new PlanBlindSpot(

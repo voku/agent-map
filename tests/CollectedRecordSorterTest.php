@@ -55,7 +55,7 @@ final class CollectedRecordSorterTest extends TestCase
             return ((string) $left['record_type']) <=> ((string) $right['record_type'])
                 ?: ((string) $left['file']) <=> ((string) $right['file'])
                 ?: ((int) ($left['line_start'] ?? 0)) <=> ((int) ($right['line_start'] ?? 0))
-                ?: ((string) ($left['name'] ?? $left['kind'] ?? '')) <=> ((string) ($right['name'] ?? $right['kind'] ?? ''))
+                ?: self::label($left) <=> self::label($right)
                 ?: ((string) ($left['source_id'] ?? '')) <=> ((string) ($right['source_id'] ?? ''));
         });
 
@@ -64,5 +64,11 @@ final class CollectedRecordSorterTest extends TestCase
             json_encode($expected, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR),
             json_encode(CollectedRecordSorter::sort($records), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR),
         );
+    }
+
+    /** @param array<string, mixed> $record */
+    private static function label(array $record): string
+    {
+        return (string) ($record['name'] ?? $record['kind'] ?? '');
     }
 }
