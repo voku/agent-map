@@ -92,6 +92,20 @@ final readonly class PropertyRemovalPlanner
                 );
                 continue;
             }
+            if ($relation->resolution === 'dynamic' && $relation->memberName === $propertyName) {
+                $blindSpots[] = new PlanBlindSpot(
+                    'unresolved_receiver',
+                    sprintf(
+                        'An access of a property named %s on a receiver PHPStan could not resolve (%s) may reach this property.',
+                        $propertyName,
+                        $relation->receiverType ?? 'unknown type',
+                    ),
+                    $relation->file,
+                    $relation->lineStart,
+                    $relation->lineEnd,
+                );
+                continue;
+            }
             if ($relation->resolution === 'dynamic'
                 && $relation->receiverType !== null
                 && $this->receiverTypeContainsOwner($relation->receiverType, $ownerFqn)

@@ -146,6 +146,20 @@ final readonly class PropertyRenamePlanner
                 );
                 continue;
             }
+            if ($relation->resolution === 'dynamic' && $relation->memberName === $originalName) {
+                $blindSpots[] = new PlanBlindSpot(
+                    kind: 'unresolved_receiver',
+                    message: sprintf(
+                        'Access of a property named %s on a receiver PHPStan could not resolve (%s) may reach the renamed property.',
+                        $originalName,
+                        $relation->receiverType ?? 'unknown type',
+                    ),
+                    path: $relation->file,
+                    lineStart: $relation->lineStart,
+                    lineEnd: $relation->lineEnd,
+                );
+                continue;
+            }
             if (!in_array($targetId, $relation->targetIds, true)) {
                 continue;
             }

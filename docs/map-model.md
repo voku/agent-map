@@ -57,6 +57,8 @@ Relations record source locations and one of these resolution states:
 
 Dynamic facts stay visible, but they are never promoted into imaginary certainty.
 
+A `dynamic` call or property access whose name is written literally (`$value->save()`, `$value->label`) carries that name as `member_name`, because its receiver type names no class. Rename and removal plans report such a site with the same name as an `unresolved_receiver` blind spot. Relations that resolved, and maps written before `member_name` existed, have no `member_name` key.
+
 ## Reconciliation
 
 Comparable parser and PHPStan facts are classified as:

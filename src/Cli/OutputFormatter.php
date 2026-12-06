@@ -531,7 +531,8 @@ final readonly class OutputFormatter
     {
         $out = (string) ($payload['title'] ?? 'Relations') . "\n\n";
         $relations = is_array($payload['relations'] ?? null) ? $payload['relations'] : [];
-        if ($relations === []) {
+        $unresolved = is_array($payload['unresolved_receiver_calls'] ?? null) ? $payload['unresolved_receiver_calls'] : [];
+        if ($relations === [] && $unresolved === []) {
             if (($payload['call_edges'] ?? true) === false) {
                 if (($payload['call_edges_unknown_reason'] ?? null) === 'non_php_target') {
                     return $out . "No call edges: the map records call edges for PHP code only, so callers and callees of this non-PHP target are unknown.\n";
@@ -543,6 +544,27 @@ final readonly class OutputFormatter
 
             return $out . "No matches\n";
         }
+        $out .= $this->relationLines($relations);
+        $omitted = $payload['relations_omitted'] ?? 0;
+        if (is_int($omitted) && $omitted > 0) {
+            $out .= '... ' . $omitted . " more not shown; raise --limit to list them\n";
+        }
+        if ($unresolved !== []) {
+            $out .= "\nCalls with this method name on a receiver PHPStan could not resolve (may or may not reach it):\n";
+            $out .= $this->relationLines($unresolved, true);
+            $omitted = $payload['unresolved_receiver_calls_omitted'] ?? 0;
+            if (is_int($omitted) && $omitted > 0) {
+                $out .= '... ' . $omitted . " more not shown; raise --limit to list them\n";
+            }
+        }
+
+        return $out;
+    }
+
+    /** @param array<mixed> $relations */
+    private function relationLines(array $relations, bool $withReceiver = false): string
+    {
+        $out = '';
         foreach ($relations as $relation) {
             if (!is_array($relation)) {
                 continue;
@@ -552,11 +574,10 @@ final readonly class OutputFormatter
             if (($relation['file'] ?? '') !== '') {
                 $out .= '  ' . (string) $relation['file'] . ':' . (int) ($relation['line_start'] ?? 0);
             }
+            if ($withReceiver && is_string($relation['receiver_type'] ?? null)) {
+                $out .= '  receiver: ' . $relation['receiver_type'];
+            }
             $out .= "\n";
-        }
-        $omitted = $payload['relations_omitted'] ?? 0;
-        if (is_int($omitted) && $omitted > 0) {
-            $out .= '... ' . $omitted . " more not shown; raise --limit to list them\n";
         }
 
         return $out;

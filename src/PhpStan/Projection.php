@@ -60,11 +60,12 @@ final readonly class Projection
         array $targetIds,
         ?string $receiverType,
         ?string $resultType,
+        ?string $memberName = null,
     ): array {
         $targetIds = array_values(array_unique($targetIds));
         sort($targetIds, SORT_STRING);
 
-        return [
+        $record = [
             'record_type' => 'relation',
             'kind' => $kind,
             'source_id' => self::callerId($scope),
@@ -78,6 +79,11 @@ final readonly class Projection
             'receiver_type' => $receiverType,
             'result_type' => $resultType,
         ];
+        if ($targetIds === [] && $memberName !== null) {
+            $record['member_name'] = $memberName;
+        }
+
+        return $record;
     }
 
     /** @return array<string, mixed> */
@@ -88,6 +94,7 @@ final readonly class Projection
         // call would otherwise be recorded as dynamic and mark every rename of T's method for review.
         $dispatchType = $node instanceof NullsafeMethodCall ? TypeCombinator::removeNull($receiverType) : $receiverType;
         $targets = [];
+        $methodName = null;
         if ($node->name instanceof Node\Identifier) {
             $methodName = $node->name->toString();
             foreach ($dispatchType->getObjectClassReflections() as $classReflection) {
@@ -106,6 +113,7 @@ final readonly class Projection
             targetIds: $targets,
             receiverType: TypeProjector::describe($receiverType),
             resultType: TypeProjector::describe($scope->getType($node)),
+            memberName: $methodName,
         );
     }
 
@@ -115,9 +123,14 @@ final readonly class Projection
         $receiverType = $scope->getType($node->var);
         $dispatchType = $node instanceof NullsafePropertyFetch ? TypeCombinator::removeNull($receiverType) : $receiverType;
         $targets = [];
+        $propertyName = null;
         if ($node->name instanceof Node\Identifier) {
             $propertyName = $node->name->toString();
-            $property = $scope->getInstancePropertyReflection($dispatchType, $propertyName);
+            // On a receiver with no known class (`mixed`, an untyped parameter) PHPStan still answers with a stand-in
+            // `stdClass` property; recording it would present an unknown access as a resolved one.
+            $property = $dispatchType->getObjectClassReflections() === []
+                ? null
+                : $scope->getInstancePropertyReflection($dispatchType, $propertyName);
             if ($property !== null) {
                 $targets[] = 'property:' . $property->getDeclaringClass()->getName() . '::$' . $propertyName;
             }
@@ -130,6 +143,7 @@ final readonly class Projection
             targetIds: $targets,
             receiverType: TypeProjector::describe($receiverType),
             resultType: TypeProjector::describe($scope->getType($node)),
+            memberName: $propertyName,
         );
     }
 

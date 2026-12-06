@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## Unreleased
+
+### Fixed
+
+- A call or property access on a receiver PHPStan cannot resolve (an untyped parameter, `mixed`) is no longer invisible to plans and `callers`. Before, such a call was recorded as `dynamic` without the name written at the site, and the planners only checked whether the receiver type named the owner class. So `$greeter->greet()` on an untyped `$greeter` was left out: `rename-plan` for `Greeter::greet` returned `safe` and left that call unchanged. Now the relation keeps the literal name as `member_name`. Method and parameter rename, method removal, and property rename and removal plans report every such site with the same name as an `unresolved_receiver` blind spot (`review_required`). `callers` lists those calls in a separate `unresolved_receiver_calls` section. An existing map gets `member_name` on its next rebuild; a Composer upgrade changes `composer.lock` and so the fingerprint.
+- A property access on a receiver with no known class is no longer recorded as `phpstan_resolved` to `property:stdClass::$<name>`. PHPStan answers such an access with a stand-in `stdClass` property. Recording it presented an unknown access as a resolved one, and property rename planned `$other->label` on an untyped `$other` as outside the target. It is now a `dynamic` access with `member_name`.
+- PHPStan findings in the map no longer include PHPStan's instructions for coding agents. PHPStan 2.3+ prints that prose when it detects an agent (`AI_AGENT`, `CLAUDECODE`), and every line of it became a `phpstan_finding` diagnostic, mixed in with the real findings. agent-map now reads PHPStan's JSON report (`--error-format=json`), which sends that prose to stderr. Each finding is `path:line:message [identifier=…]` with a project-relative path instead of an absolute one. Output that is not a JSON report, such as a crash, is still kept line by line.
+
 ## 0.26.3 - 2026-12-02
 
 ### Added
