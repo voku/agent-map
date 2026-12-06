@@ -494,7 +494,8 @@ final readonly class ParameterRenamePlanner
                 $relation->file,
                 $relation->lineStart,
                 $relation->lineEnd,
-                null,
+                // The name written at the site keeps an unrelated call on the same line out of the inspection.
+                $relation->memberName,
                 $originalName,
                 $replacementName,
             );

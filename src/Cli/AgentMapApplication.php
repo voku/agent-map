@@ -1047,7 +1047,7 @@ final readonly class AgentMapApplication
         // A call whose receiver type PHPStan could not resolve has no target, so it never appears above. Listing the
         // calls that use this method's name keeps such callers visible as unknown instead of silently absent.
         $unresolved = [];
-        if ($incoming) {
+        if ($incoming && $method->file->language === SourceLanguage::PHP) {
             foreach ($index->relations as $relation) {
                 if ($relation->kind === 'calls' && $relation->resolution === 'dynamic' && $relation->memberName !== null
                     && strcasecmp($relation->memberName, $method->method->name) === 0) {

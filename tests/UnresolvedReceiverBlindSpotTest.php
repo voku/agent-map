@@ -90,9 +90,21 @@ final class Caller
         return $anything->other();
     }
 
+    public function sameLine($unknown, Logger $logger): void
+    {
+        $unknown->greet('x'); $logger->info(name: 'log');
+    }
+
     public function chained(?Holder $holder): ?string
     {
         return $holder?->greeter->tag;
+    }
+}
+
+final class Logger
+{
+    public function info(string $name): void
+    {
     }
 }
 
@@ -148,7 +160,10 @@ PHP);
         $plan = (new MethodRenamePlanner())->plan($this->map(), 'Probe\\Greeter::greet', 'salute');
 
         self::assertSame(MethodRenamePlan::STATUS_REVIEW_REQUIRED, $plan->status, json_encode($plan->toArray()) ?: '');
-        self::assertSame([['unresolved_receiver', $this->line('$greeter->greet(name:')]], $this->spots($plan->blindSpots));
+        self::assertSame(
+            [['unresolved_receiver', $this->line('$greeter->greet(name:')], ['unresolved_receiver', $this->line("\$unknown->greet('x')")]],
+            $this->spots($plan->blindSpots),
+        );
     }
 
     public function testParameterRenameReportsANamedArgumentOnAnUnresolvedReceiver(): void
@@ -157,6 +172,15 @@ PHP);
 
         self::assertSame(ParameterRenamePlan::STATUS_REVIEW_REQUIRED, $plan->status, json_encode($plan->toArray()) ?: '');
         self::assertContains(['dynamic_parameter_call', $this->line('$greeter->greet(name:')], $this->spots($plan->blindSpots));
+    }
+
+    public function testAnUnrelatedNamedCallOnTheSameLineDoesNotBlockTheParameterRename(): void
+    {
+        $plan = (new ParameterRenamePlanner())->plan($this->map(), 'Probe\\Greeter::greet', 'name', 'who');
+
+        // `$unknown->greet('x'); $logger->info(name: 'log');` only names an argument of the unrelated `info()` call.
+        self::assertSame([], $plan->blockers, json_encode($plan->toArray()) ?: '');
+        self::assertNotContains(['dynamic_parameter_call', $this->line("\$unknown->greet('x')")], $this->spots($plan->blindSpots));
     }
 
     public function testMethodRemovalReportsTheSameNameCallOnAnUnresolvedReceiver(): void
@@ -189,7 +213,7 @@ PHP);
         $payload = json_decode($json['output'], true, 512, JSON_THROW_ON_ERROR);
         self::assertIsArray($payload);
         self::assertSame(['method:Probe\\Caller::typed'], array_column($payload['relations'], 'source_id'));
-        self::assertSame(['method:Probe\\Caller::untyped'], array_column($payload['unresolved_receiver_calls'], 'source_id'));
+        self::assertSame(['method:Probe\\Caller::untyped', 'method:Probe\\Caller::sameLine'], array_column($payload['unresolved_receiver_calls'], 'source_id'));
         self::assertSame(0, $payload['unresolved_receiver_calls_omitted']);
 
         $text = $this->cli(['callers', 'Probe\\Greeter::greet', '--index=' . $this->root . '/map.json']);
