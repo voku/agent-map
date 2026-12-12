@@ -31,8 +31,13 @@ final readonly class MapReconciler
         $semanticBindings = [];
         $semanticExits = [];
 
+        $indexedPaths = [];
+        foreach ($structuralFiles as $structuralFile) {
+            $indexedPaths[$structuralFile->path] = true;
+        }
+        $resolvedPaths = [];
         foreach ($semantic->records as $record) {
-            $record = $this->normalizeRecord($root, $record);
+            $record = $this->normalizeRecord($root, $record, $indexedPaths, $resolvedPaths);
             if ($record === null) {
                 continue;
             }
@@ -326,18 +331,57 @@ final readonly class MapReconciler
 
     /**
      * @param array<string, mixed> $record
+     * @param array<string, true> $indexedPaths
+     * @param array<string, string> $resolvedPaths
      * @return array<string, mixed>|null
      */
-    private function normalizeRecord(string $root, array $record): ?array
+    private function normalizeRecord(string $root, array $record, array $indexedPaths, array &$resolvedPaths): ?array
     {
         if (is_string($record['file'] ?? null)) {
-            $record['file'] = $this->relativePath($root, $record['file']);
+            $record['file'] = $this->indexedPath($root, $record['file'], $indexedPaths, $resolvedPaths);
             if (str_starts_with((string) $record['file'], '../')) {
                 return null;
             }
         }
+        foreach (['source_id', 'owner_id'] as $key) {
+            $id = $record[$key] ?? null;
+            if (is_string($id) && str_starts_with($id, 'file:')) {
+                $record[$key] = 'file:' . $this->indexedPath($root, substr($id, 5), $indexedPaths, $resolvedPaths);
+            }
+        }
 
         return $record;
+    }
+
+    /**
+     * PHPStan reports a file under the path it traversed; the structural index stores a symlinked file under its
+     * resolved path. Map a reported path that the index does not hold to the indexed path it resolves to.
+     *
+     * @param array<string, true> $indexedPaths
+     * @param array<string, string> $resolvedPaths
+     */
+    private function indexedPath(string $root, string $reported, array $indexedPaths, array &$resolvedPaths): string
+    {
+        $relative = $this->relativePath($root, $reported);
+        if (isset($indexedPaths[$relative])) {
+            return $relative;
+        }
+        if (isset($resolvedPaths[$relative])) {
+            return $resolvedPaths[$relative];
+        }
+
+        $resolvedPaths[$relative] = $relative;
+        $realRoot = realpath($root);
+        $absolute = str_starts_with($relative, '/') ? $relative : rtrim($root, '/') . '/' . $relative;
+        $realFile = realpath($absolute);
+        if (is_string($realRoot) && is_string($realFile)) {
+            $resolved = $this->relativePath($realRoot, $realFile);
+            if (isset($indexedPaths[$resolved])) {
+                $resolvedPaths[$relative] = $resolved;
+            }
+        }
+
+        return $resolvedPaths[$relative];
     }
 
     private function relativePath(string $root, string $path): string
