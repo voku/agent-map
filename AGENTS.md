@@ -57,3 +57,5 @@ For changes touching rename/removal planning or optional semantic enrichment, al
 ## Releases
 
 Releases are marker-driven. `.release/<version>.json` must point to a release-ready ancestor commit whose own `CHANGELOG.md` contains the version, and that commit may differ from `main` at the time the marker lands only in `.release/*.json`: if anything else merged in between, point the marker at the newer commit. Existing tags are immutable.
+
+A release can ship in the pull request that makes it: commit the change with its CHANGELOG section, then add `.release/<version>.json` in a second commit naming the first, and merge with a merge commit. If `main` moved before the merge, the tag workflow refuses and a follow-up marker points at the new `main` commit.
