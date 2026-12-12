@@ -12,6 +12,7 @@ use voku\AgentMap\Context\EditContextPlanner;
 use voku\AgentMap\Context\EditContextPolicy;
 use voku\AgentMap\Index\AgentMapBuilder;
 use voku\AgentMap\Index\AgentMapIndex;
+use voku\AgentMap\Index\SymbolEntry;
 use voku\AgentMap\Index\FileEntry;
 use voku\AgentMap\Index\IndexReader;
 use voku\AgentMap\Index\IndexWriter;
@@ -1030,6 +1031,35 @@ final readonly class AgentMapApplication
         return 0;
     }
 
+
+    /**
+     * Whether `new` on this class runs a constructor other than the inherited one: its own, or one composed from a
+     * trait it uses (traits of traits included). A trait the map does not index cannot be proven to leave the
+     * inherited constructor in place, so it counts as a replacement.
+     *
+     * @param array<string, true> $seen
+     */
+    private static function replacesConstructor(AgentMapIndex $index, SymbolEntry $symbol, array $seen = []): bool
+    {
+        foreach ($symbol->methods as $declared) {
+            if (strcasecmp($declared->name, '__construct') === 0) {
+                return true;
+            }
+        }
+        foreach ($symbol->uses as $traitFqn) {
+            $key = strtolower(ltrim($traitFqn, '\\'));
+            if (isset($seen[$key])) {
+                continue;
+            }
+            $seen[$key] = true;
+            $trait = $index->symbolById('type:' . ltrim($traitFqn, '\\'));
+            if ($trait === null || self::replacesConstructor($index, $trait['symbol'], $seen)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
     private function relations(CliOptions $options, bool $incoming): int
     {
         $index = $this->currentIndexForRead($options);
@@ -1061,10 +1091,8 @@ final readonly class AgentMapApplication
                         if ($subclass === null || isset($classIds[$extends->sourceId])) {
                             continue;
                         }
-                        foreach ($subclass['symbol']->methods as $declared) {
-                            if (strcasecmp($declared->name, '__construct') === 0) {
-                                continue 2;
-                            }
+                        if (self::replacesConstructor($index, $subclass['symbol'])) {
+                            continue;
                         }
                         $classIds[$extends->sourceId] = true;
                         $queue[] = $extends->sourceId;

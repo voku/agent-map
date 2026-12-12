@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
-- `callers` of a constructor lists the `new` sites. `new Foo()` is stored as an `instantiates` relation to the class, and `callers 'Foo::__construct'` read only `calls`, so it answered "No matches" for a constructor with real call sites. It now includes instantiations of the class and of subclasses that inherit the constructor; `callees` of a method includes the classes it instantiates.
+- `callers` of a constructor lists the `new` sites. `new Foo()` is stored as an `instantiates` relation to the class, and `callers 'Foo::__construct'` read only `calls`, so it answered "No matches" for a constructor with real call sites. It now includes instantiations of the class and of subclasses that inherit the constructor (a subclass whose own methods or used traits, traits of traits included, supply a constructor does not inherit it); `callees` of a method includes the classes it instantiates.
 - A semantic build no longer stores facts from files outside the map scope. With `--phpstan-config`, NEON merges the project's own `paths` into the analysis, and relations, local bindings and local exits from those files were kept although the files are not indexed and have no source hash, so `stale` could never report them. On agent-loop, `build --paths=src/Edit` held 106,051 relations, 104,739 of them from unindexed files; it now holds 1,312. Types from those files still resolve. PHPStan still analyses the project's whole `paths`, so the build is not faster.
 
 Both were found by the installed-consumer semantic readiness check for #242.

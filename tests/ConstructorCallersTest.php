@@ -72,6 +72,26 @@ final class ConstructorCallersTest extends TestCase
         self::assertSame(['class:App\Base', 'class:App\Child'], $targets);
     }
 
+    public function testASubclassWhoseTraitSuppliesAConstructorIsNotACallerOfTheParentConstructor(): void
+    {
+        // `new Traited()` runs the trait's constructor, and a constructor composed from a trait of a trait replaces it
+        // too. A trait without a constructor leaves the inherited one in place.
+        file_put_contents($this->root . '/src/Traits.php', "<?php\n\nnamespace App;\n\ntrait BuildsItself\n{\n    public function __construct()\n    {\n    }\n}\n\ntrait Wraps\n{\n    use BuildsItself;\n}\n\ntrait Labels\n{\n    public function label(): string\n    {\n        return 'x';\n    }\n}\n");
+        file_put_contents($this->root . '/src/Users.php', "<?php\n\nnamespace App;\n\nfinal class Traited extends Base\n{\n    use BuildsItself;\n}\n\nfinal class Nested extends Base\n{\n    use Wraps;\n}\n\nfinal class Labelled extends Base\n{\n    use Labels;\n}\n\nfinal class Factory\n{\n    public function all(): array\n    {\n        return [new Traited(), new Nested(), new Labelled(1)];\n    }\n}\n");
+        $this->invoke(['build', '--paths=src']);
+
+        [$exit, $callers] = $this->invoke(['callers', 'App\Base::__construct', '--format=json']);
+        self::assertSame(0, $exit);
+        $instantiated = [];
+        foreach ($callers['relations'] as $relation) {
+            if ($relation['kind'] === 'instantiates') {
+                $instantiated[] = $relation['target_ids'][0];
+            }
+        }
+        sort($instantiated);
+        self::assertSame(['class:App\Base', 'class:App\Child', 'class:App\Labelled'], $instantiated);
+    }
+
     /**
      * @param list<string> $arguments
      * @return array{0: int, 1: array<string, mixed>}
