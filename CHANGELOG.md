@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.26.8 - 2026-12-12
+
+### Fixed
+
+- A PHP file reached through a symlink keeps its call relations in a semantic build (#249). PHPStan reports the file under the path it traversed; the map indexes it under its resolved path. Semantic facts for a reported path that the index does not hold are now attached to the indexed path it resolves to. Before, they were dropped and the file's class was flagged `symbol_conflict`.
+
 ## 0.26.7 - 2026-12-12
 
 ### Changed
