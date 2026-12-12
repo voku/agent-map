@@ -27,7 +27,7 @@ final class PhpStanSymlinkedFileTest extends TestCase
         mkdir($this->root . '/src', 0o775, true);
         mkdir($this->root . '/other', 0o775, true);
         file_put_contents($this->root . '/src/Helper.php', "<?php\n\nnamespace S;\n\nfinal class Helper\n{\n    public static function n(): int\n    {\n        return 1;\n    }\n}\n");
-        file_put_contents($this->root . '/other/Real.php', "<?php\n\nnamespace S;\n\nfinal class Real\n{\n    public function go(): int\n    {\n        return Helper::n();\n    }\n}\n");
+        file_put_contents($this->root . '/other/Real.php', "<?php\n\nnamespace S;\n\nfinal class Real\n{\n    public function go(): int\n    {\n        return Helper::n();\n    }\n}\n\nHelper::n();\n");
         if (!@symlink('../other/Real.php', $this->root . '/src/Linked.php')) {
             self::markTestSkipped('The filesystem does not support symlinks.');
         }
@@ -60,7 +60,11 @@ final class PhpStanSymlinkedFileTest extends TestCase
             }
         }
 
-        self::assertSame([['other/Real.php', 'method:S\\Real::go', 'method:S\\Helper::n']], $calls);
+        sort($calls);
+        self::assertSame([
+            ['other/Real.php', 'file:other/Real.php', 'method:S\\Helper::n'],
+            ['other/Real.php', 'method:S\\Real::go', 'method:S\\Helper::n'],
+        ], $calls, 'a top-level call is owned by the indexed file id, not the symlink path');
         self::assertSame([], $this->conflicts($index));
     }
 

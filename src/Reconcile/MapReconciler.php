@@ -343,6 +343,12 @@ final readonly class MapReconciler
                 return null;
             }
         }
+        foreach (['source_id', 'owner_id'] as $key) {
+            $id = $record[$key] ?? null;
+            if (is_string($id) && str_starts_with($id, 'file:')) {
+                $record[$key] = 'file:' . $this->indexedPath($root, substr($id, 5), $indexedPaths, $resolvedPaths);
+            }
+        }
 
         return $record;
     }
