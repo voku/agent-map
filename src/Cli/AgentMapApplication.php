@@ -1050,10 +1050,37 @@ final readonly class AgentMapApplication
                     $relationById[$relation->id] = $relation;
                 }
             }
+            if (strcasecmp($method->method->name, '__construct') === 0) {
+                // `new Foo()` is recorded as `instantiates -> class`, not as a call to `Foo::__construct`. Without
+                // these sites a constructor would read as never called. A subclass without its own constructor
+                // runs this one too.
+                $classIds = [$method->owner->id() => true];
+                for ($queue = [$method->owner->id()]; $queue !== [];) {
+                    foreach ($index->incoming((string) array_shift($queue), 'extends') as $extends) {
+                        $subclass = $index->symbolById($extends->sourceId);
+                        if ($subclass === null || isset($classIds[$extends->sourceId])) {
+                            continue;
+                        }
+                        foreach ($subclass['symbol']->methods as $declared) {
+                            if (strcasecmp($declared->name, '__construct') === 0) {
+                                continue 2;
+                            }
+                        }
+                        $classIds[$extends->sourceId] = true;
+                        $queue[] = $extends->sourceId;
+                    }
+                }
+                foreach (array_keys($classIds) as $classId) {
+                    foreach ($index->incoming($classId, 'instantiates') as $relation) {
+                        $relationById[$relation->id] = $relation;
+                    }
+                }
+            }
             ksort($relationById, SORT_STRING);
             $relations = array_values($relationById);
         } else {
-            $relations = $index->outgoing($method->id, 'calls');
+            // An instantiation runs the constructor of the class it names, so it is a callee as well.
+            $relations = [...$index->outgoing($method->id, 'calls'), ...$index->outgoing($method->id, 'instantiates')];
         }
         $total = count($relations);
         $relations = array_slice($relations, 0, $options->limit);
