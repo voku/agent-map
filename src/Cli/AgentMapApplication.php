@@ -1420,7 +1420,9 @@ final readonly class AgentMapApplication
             build; refresh, watch and the rename/removal/move plans cover PHP only.
 
             --scan lists directories that only have to resolve symbols (never indexed): use it when the
-            analysed scope references classes living outside it, otherwise their types stay unresolved.
+            analysed scope references classes living outside it that Composer cannot autoload, otherwise
+            their types stay unresolved and PHPStan's finding is stored as a diagnostic. With
+            --phpstan-config only --paths is analysed; the configuration's own paths are scanned.
 
             --merge patches the existing --out index instead of replacing it, so a narrow --paths scope
             keeps everything it did not cover. Structural refresh does the same for changed files.
