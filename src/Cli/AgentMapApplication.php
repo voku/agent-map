@@ -12,6 +12,7 @@ use voku\AgentMap\Context\EditContextPlanner;
 use voku\AgentMap\Context\EditContextPolicy;
 use voku\AgentMap\Index\AgentMapBuilder;
 use voku\AgentMap\Index\AgentMapIndex;
+use voku\AgentMap\Index\SymbolEntry;
 use voku\AgentMap\Index\FileEntry;
 use voku\AgentMap\Index\IndexReader;
 use voku\AgentMap\Index\IndexWriter;
@@ -1030,6 +1031,35 @@ final readonly class AgentMapApplication
         return 0;
     }
 
+
+    /**
+     * Whether `new` on this class runs a constructor other than the inherited one: its own, or one composed from a
+     * trait it uses (traits of traits included). A trait the map does not index cannot be proven to leave the
+     * inherited constructor in place, so it counts as a replacement.
+     *
+     * @param array<string, true> $seen
+     */
+    private static function replacesConstructor(AgentMapIndex $index, SymbolEntry $symbol, array $seen = []): bool
+    {
+        foreach ($symbol->methods as $declared) {
+            if (strcasecmp($declared->name, '__construct') === 0) {
+                return true;
+            }
+        }
+        foreach ($symbol->uses as $traitFqn) {
+            $key = strtolower(ltrim($traitFqn, '\\'));
+            if (isset($seen[$key])) {
+                continue;
+            }
+            $seen[$key] = true;
+            $trait = $index->symbolById('type:' . ltrim($traitFqn, '\\'));
+            if ($trait === null || self::replacesConstructor($index, $trait['symbol'], $seen)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
     private function relations(CliOptions $options, bool $incoming): int
     {
         $index = $this->currentIndexForRead($options);
@@ -1050,10 +1080,35 @@ final readonly class AgentMapApplication
                     $relationById[$relation->id] = $relation;
                 }
             }
+            if (strcasecmp($method->method->name, '__construct') === 0) {
+                // `new Foo()` is recorded as `instantiates -> class`, not as a call to `Foo::__construct`. Without
+                // these sites a constructor would read as never called. A subclass without its own constructor
+                // runs this one too.
+                $classIds = [$method->owner->id() => true];
+                for ($queue = [$method->owner->id()]; $queue !== [];) {
+                    foreach ($index->incoming((string) array_shift($queue), 'extends') as $extends) {
+                        $subclass = $index->symbolById($extends->sourceId);
+                        if ($subclass === null || isset($classIds[$extends->sourceId])) {
+                            continue;
+                        }
+                        if (self::replacesConstructor($index, $subclass['symbol'])) {
+                            continue;
+                        }
+                        $classIds[$extends->sourceId] = true;
+                        $queue[] = $extends->sourceId;
+                    }
+                }
+                foreach (array_keys($classIds) as $classId) {
+                    foreach ($index->incoming($classId, 'instantiates') as $relation) {
+                        $relationById[$relation->id] = $relation;
+                    }
+                }
+            }
             ksort($relationById, SORT_STRING);
             $relations = array_values($relationById);
         } else {
-            $relations = $index->outgoing($method->id, 'calls');
+            // An instantiation runs the constructor of the class it names, so it is a callee as well.
+            $relations = [...$index->outgoing($method->id, 'calls'), ...$index->outgoing($method->id, 'instantiates')];
         }
         $total = count($relations);
         $relations = array_slice($relations, 0, $options->limit);

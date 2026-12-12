@@ -303,6 +303,13 @@ final readonly class MapReconciler
         }
         $localExits = $this->uniqueExits($localExits);
 
+        // A project PHPStan configuration can analyse more than the map scope: NEON merges its own `paths` into the
+        // overlay. Facts from a file the map does not index have no source hash, so nothing could ever mark them stale.
+        $outsideScope = static fn (string $file): bool => $file !== '' && !isset($files[$file]);
+        $relations = array_values(array_filter($relations, static fn (RelationEntry $relation): bool => !$outsideScope($relation->file)));
+        $localBindings = array_values(array_filter($localBindings, static fn (LocalBindingEntry $binding): bool => !$outsideScope($binding->file)));
+        $localExits = array_values(array_filter($localExits, static fn (LocalExitEntry $exit): bool => !$outsideScope($exit->file)));
+
         $files = array_values($files);
         usort($files, static fn (FileEntry $left, FileEntry $right): int => $left->path <=> $right->path);
         $relations = $this->uniqueRelations($relations);
