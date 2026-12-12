@@ -1138,6 +1138,8 @@ final readonly class AgentMapApplication
             'target' => $method->id,
             'relations' => array_map(static fn ($relation): array => $relation->toArray(), $relations),
             'relations_omitted' => $total - count($relations),
+            // A JSON reader sees only the count; naming the cap tells it which option lists the rest.
+            'limit' => $options->limit,
             'call_edges' => $callEdgesUnknownReason === null,
             'call_edges_unknown_reason' => $callEdgesUnknownReason,
             'unresolved_receiver_calls' => array_map(static fn ($relation): array => $relation->toArray(), $unresolved),
@@ -1420,7 +1422,9 @@ final readonly class AgentMapApplication
             build; refresh, watch and the rename/removal/move plans cover PHP only.
 
             --scan lists directories that only have to resolve symbols (never indexed): use it when the
-            analysed scope references classes living outside it, otherwise their types stay unresolved.
+            analysed scope references classes living outside it that Composer cannot autoload, otherwise
+            their types stay unresolved and PHPStan's finding is stored as a diagnostic. With
+            --phpstan-config only --paths is analysed; the configuration's own paths are scanned.
 
             --merge patches the existing --out index instead of replacing it, so a narrow --paths scope
             keeps everything it did not cover. Structural refresh does the same for changed files.

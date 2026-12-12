@@ -87,12 +87,35 @@ final readonly class PhpStanSemanticAnalyzer implements SemanticAnalyzer
             $absoluteAnalysePaths = $analyseDirectories !== []
                 ? $this->absoluteFiles($root, $analyseDirectories)
                 : $this->absoluteFiles($root, $relativeFiles);
+            $absoluteScanPaths = $this->absoluteFiles($root, $scanDirectories);
+            // A project configuration brings its own `paths`, which NEON would merge into the analysed scope: a map
+            // narrowed to one directory would still analyse the whole project. Its paths are read from PHPStan
+            // itself, then only resolve symbols (scan) while the map scope alone is analysed. When they cannot be
+            // read, the merged, slower scope stays: no fact is traded for speed.
+            $projectPaths = $configurationFile !== null
+                ? $this->projectPaths($phar, $configurationFile, $autoload, $root)
+                : null;
+            $absoluteScanFiles = [];
+            if ($projectPaths !== null) {
+                foreach ($projectPaths as $projectPath) {
+                    if ($this->coveredBy($projectPath, $absoluteAnalysePaths)) {
+                        continue;
+                    }
+                    if (is_dir($projectPath)) {
+                        $absoluteScanPaths[] = $projectPath;
+                    } elseif (is_file($projectPath)) {
+                        $absoluteScanFiles[] = $projectPath;
+                    }
+                }
+            }
             $overlay = $this->overlayConfiguration(
                 $configurationFile,
                 $absoluteAnalysePaths,
-                $this->absoluteFiles($root, $scanDirectories),
+                array_values(array_unique($absoluteScanPaths)),
                 $this->excludedPaths($root, $analyseDirectories, $relativeFiles),
                 $this->resultCacheDirectory($root),
+                $projectPaths !== null,
+                array_values(array_unique($absoluteScanFiles)),
             );
             if (file_put_contents($overlayConfiguration, $overlay) === false) {
                 throw new RuntimeException('Unable to write PHPStan overlay configuration: ' . $overlayConfiguration);
@@ -230,6 +253,7 @@ final readonly class PhpStanSemanticAnalyzer implements SemanticAnalyzer
      * @param list<string> $absolutePaths
      * @param list<string> $absoluteScanPaths
      * @param list<string> $absoluteExcludePaths
+     * @param list<string> $absoluteScanFiles
      */
     private function overlayConfiguration(
         ?string $configurationFile,
@@ -237,6 +261,8 @@ final readonly class PhpStanSemanticAnalyzer implements SemanticAnalyzer
         array $absoluteScanPaths,
         array $absoluteExcludePaths,
         string $cacheDirectory,
+        bool $replaceProjectPaths = false,
+        array $absoluteScanFiles = [],
     ): string
     {
         $extension = dirname(__DIR__) . '/PhpStan/resources/extension.neon';
@@ -267,7 +293,8 @@ final readonly class PhpStanSemanticAnalyzer implements SemanticAnalyzer
         foreach (PhpFileFinder::EXTENSIONS as $extension) {
             $content .= '        - ' . ltrim($extension, '.') . "\n";
         }
-        $content .= "    paths:\n";
+        // `paths!` replaces the included project configuration's list instead of merging into it.
+        $content .= $replaceProjectPaths ? "    paths!:\n" : "    paths:\n";
         foreach ($absolutePaths as $absolutePath) {
             $content .= '        - ' . json_encode(FilesystemPath::normalize($absolutePath), JSON_THROW_ON_ERROR) . "\n";
         }
@@ -282,6 +309,12 @@ final readonly class PhpStanSemanticAnalyzer implements SemanticAnalyzer
             $content .= "    scanDirectories:\n";
             foreach ($absoluteScanPaths as $absoluteScanPath) {
                 $content .= '        - ' . json_encode(FilesystemPath::normalize($absoluteScanPath), JSON_THROW_ON_ERROR) . "\n";
+            }
+        }
+        if ($absoluteScanFiles !== []) {
+            $content .= "    scanFiles:\n";
+            foreach ($absoluteScanFiles as $absoluteScanFile) {
+                $content .= '        - ' . json_encode(FilesystemPath::normalize($absoluteScanFile), JSON_THROW_ON_ERROR) . "\n";
             }
         }
 
@@ -459,6 +492,52 @@ final readonly class PhpStanSemanticAnalyzer implements SemanticAnalyzer
         }
 
         return $absolute;
+    }
+
+    /**
+     * The project configuration's own analysed paths, absolute, as PHPStan resolves them (includes, parameters and
+     * relative paths). Null when PHPStan cannot report them.
+     *
+     * @return list<string>|null
+     */
+    private function projectPaths(string $phar, string $configurationFile, string $autoload, string $root): ?array
+    {
+        $command = [PHP_BINARY, $phar, 'dump-parameters', '--configuration=' . $configurationFile, '--autoload-file=' . $autoload, '--json'];
+        try {
+            [$exitCode, $stdout] = $this->run($command, $root, getenv());
+            if ($exitCode !== 0) {
+                return null;
+            }
+            $parameters = json_decode(trim($stdout), true, 512, JSON_THROW_ON_ERROR);
+        } catch (Throwable) {
+            return null;
+        }
+        if (!is_array($parameters) || !is_array($parameters['paths'] ?? null)) {
+            return null;
+        }
+        $paths = [];
+        foreach ($parameters['paths'] as $path) {
+            if (!is_string($path) || $path === '') {
+                return null;
+            }
+            $paths[] = rtrim(FilesystemPath::normalize($path), '/');
+        }
+
+        return $paths;
+    }
+
+    /** @param list<string> $absoluteAnalysePaths */
+    private function coveredBy(string $path, array $absoluteAnalysePaths): bool
+    {
+        $path = rtrim(FilesystemPath::normalize($path), '/');
+        foreach ($absoluteAnalysePaths as $analysed) {
+            $analysed = rtrim(FilesystemPath::normalize($analysed), '/');
+            if ($path === $analysed || str_starts_with($path, $analysed . '/')) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private function resultCacheDirectory(string $root): string

@@ -40,13 +40,32 @@ directory scope makes an unchanged rebuild close to free. `--exclude` stays exac
 that cache: agent-map derives PHPStan `excludePaths` from the files the map excludes and keeps
 PHPStan on the original directory scope.
 
-Use `--scan` when the analysed scope references classes that live outside it. Without it PHPStan
-cannot resolve those types and reports `Class X was not found ... discovering symbols is probably
-not configured properly`, which silently costs call edges:
+Code outside `--paths` is still needed to resolve types. Three sources provide it, and none of them is
+analysed:
+
+- classes Composer can autoload in the project PHPStan is installed in (normally your project) resolve
+  without any option;
+- the analysed `paths` of a selected `--phpstan-config` are scanned, see below;
+- anything else needs `--scan`.
+
+Use `--scan` when the analysed scope references classes that none of these covers, for example a
+directory missing from Composer's autoload. Without it PHPStan cannot resolve those types and
+reports `Class X was not found ... discovering symbols is probably not configured properly`. The
+call edges into them are lost, but not silently: the build reports the finding as a
+`phpstan_finding` diagnostic.
 
 ```bash
 vendor/bin/agent-map build --paths=src --scan=lib,vendor/acme
 ```
+
+With `--phpstan-config`, a narrowed build analyses only `--paths`. Before the build, agent-map asks
+PHPStan for the configuration's own `paths` (`phpstan dump-parameters`) and replaces them in the
+generated configuration (`paths!:`). It passes them to PHPStan as `scanDirectories` / `scanFiles`,
+so their types still resolve without PHPStan analysing them. On agent-loop, `build --paths=src/Edit
+--phpstan-config=phpstan.neon.dist` took 23.9–34.2 s cold and 4.2–4.9 s warm with a 625 MB PHPStan
+process before this change. It now takes 3.3–3.9 s cold and 1.7 s warm with 218 MB, and the map is
+identical. If PHPStan cannot report the configuration's paths, the build keeps the merged scope: it
+is slower, but no fact is lost.
 
 PHPStan configuration is executable project input: it can load bootstrap files and extensions. A build uses a generated level-0 configuration by default. Select a project configuration explicitly with `--phpstan-config` when you trust it:
 

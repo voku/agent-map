@@ -4,6 +4,22 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.26.7 - 2026-12-12
+
+### Changed
+
+- A narrowed semantic build with `--phpstan-config` analyses only `--paths`. Before the build, agent-map reads the configuration's own `paths` from PHPStan (`dump-parameters`) and replaces them with `paths!:`. It hands them to PHPStan as `scanDirectories` / `scanFiles`, so their types still resolve. On agent-loop, `build --paths=src/Edit --phpstan-config=phpstan.neon.dist`:
+  - cold: 23.9–34.2 s → 3.3–3.9 s;
+  - warm: 4.2–4.9 s → 1.7 s;
+  - largest process: 625 MB → 218 MB;
+  - the map is identical: 1,312 relations, 314 local bindings, 249 local exits.
+
+  If PHPStan cannot report the configuration's paths, the merged, slower scope stays. A class that resolves neither through Composer autoload, the configuration's paths nor `--scan` is reported as a `phpstan_finding` diagnostic, as before; `docs/building-a-map.md` describes when to pass `--scan`.
+
+### Added
+
+- The JSON output of `callers` and `callees` names the `limit` that applied next to `relations_omitted`. In the V2-07 run (voku/agent-loop docs/dogfood/2026-12-12-v2-07-native-vs-map) an agent reading JSON saw `relations_omitted: 71` with nothing naming the cap, had to find `--limit` through `--help`, and re-checked the result with grep. Text output already said `raise --limit`.
+
 ## 0.26.6 - 2026-12-12
 
 ### Fixed
