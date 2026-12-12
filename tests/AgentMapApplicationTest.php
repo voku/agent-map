@@ -136,6 +136,7 @@ PHP);
         $payload = json_decode($json['output'], true, 512, JSON_THROW_ON_ERROR);
         self::assertIsArray($payload);
         self::assertSame(1, $payload['relations_omitted']);
+        self::assertSame(2, $payload['limit'], 'a JSON reader learns which cap omitted the rest');
 
         $complete = $this->runApp(['agent-map', 'callers', 'Demo\Target::run', '--index=' . $this->root . '/map.json']);
         self::assertSame(3, substr_count($complete['output'], '--calls--> method:Demo\Target::run'));

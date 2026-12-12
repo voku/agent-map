@@ -1138,6 +1138,8 @@ final readonly class AgentMapApplication
             'target' => $method->id,
             'relations' => array_map(static fn ($relation): array => $relation->toArray(), $relations),
             'relations_omitted' => $total - count($relations),
+            // A JSON reader sees only the count; naming the cap tells it which option lists the rest.
+            'limit' => $options->limit,
             'call_edges' => $callEdgesUnknownReason === null,
             'call_edges_unknown_reason' => $callEdgesUnknownReason,
             'unresolved_receiver_calls' => array_map(static fn ($relation): array => $relation->toArray(), $unresolved),
