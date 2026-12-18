@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## Unreleased
+
+### Fixed
+
+- An incremental refresh publishes relations, diagnostics, local bindings and local exits in the order a full build gives them (by id). Before, it ordered them by file and line, so the first refresh after a full build reordered every relation. The graph's ordered relation digest then no longer matched, and `graph.sqlite` was replaced in full even when no relation had changed (Refs #257). No format change; a full build's output is unchanged.
+
+  On a structural map of agent-loop (857 PHP files), a refresh after a docblock edit of the same byte length wrote 39.3 MB on the first refresh after a build and now writes 14.2 MB. A refresh after a docblock edit that adds a line wrote 36.9–39.3 MB and now writes 34.7 MB. Wall-clock time (about 0.9 s) and peak memory (107 MB) did not change measurably. A PHPStan-backed map re-analyses its whole scope on refresh, and there neither bytes written nor time changed. Persisting less is tracked in #258.
+
 ## 0.26.9 - 2026-12-18
 
 ### Changed
