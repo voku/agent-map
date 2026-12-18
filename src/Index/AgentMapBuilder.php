@@ -433,11 +433,14 @@ final readonly class AgentMapBuilder
             $localExits[] = $exit;
         }
 
+        // The same order MapReconciler gives a full build (entries by id). A refresh that changes
+        // nothing a relation records then publishes the relations in the order they had, so the
+        // graph's ordered relation digest still matches and the graph is kept, not replaced.
         usort($files, static fn (FileEntry $left, FileEntry $right): int => strcmp($left->path, $right->path));
-        usort($relations, static fn (RelationEntry $left, RelationEntry $right): int => strcmp($left->file, $right->file) ?: $left->lineStart <=> $right->lineStart ?: strcmp($left->id, $right->id));
-        usort($diagnostics, static fn (DiagnosticEntry $left, DiagnosticEntry $right): int => strcmp($left->file ?? '', $right->file ?? '') ?: ($left->line ?? 0) <=> ($right->line ?? 0) ?: strcmp($left->id, $right->id));
-        usort($localBindings, static fn (LocalBindingEntry $left, LocalBindingEntry $right): int => strcmp($left->file, $right->file) ?: $left->lineStart <=> $right->lineStart ?: strcmp($left->id, $right->id));
-        usort($localExits, static fn (LocalExitEntry $left, LocalExitEntry $right): int => strcmp($left->file, $right->file) ?: $left->lineStart <=> $right->lineStart ?: strcmp($left->id, $right->id));
+        usort($relations, static fn (RelationEntry $left, RelationEntry $right): int => strcmp($left->id, $right->id));
+        usort($diagnostics, static fn (DiagnosticEntry $left, DiagnosticEntry $right): int => strcmp($left->id, $right->id));
+        usort($localBindings, static fn (LocalBindingEntry $left, LocalBindingEntry $right): int => strcmp($left->id, $right->id));
+        usort($localExits, static fn (LocalExitEntry $left, LocalExitEntry $right): int => strcmp($left->id, $right->id));
 
         return [
             'files' => $files,
