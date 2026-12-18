@@ -11,3 +11,16 @@
 /.gitignore export-ignore
 /.gitattributes export-ignore
 /.editorconfig export-ignore
+/.claude export-ignore
+/.release export-ignore
+/AGENTS.md export-ignore
+/CODE_OF_CONDUCT.md export-ignore
+/CONTRIBUTING.md export-ignore
+/SECURITY.md export-ignore
+/phpstan-stubs export-ignore
+/renovate.json export-ignore
+/tools export-ignore
+# docs/ stays in the repository; only the third-party notices (MIT text for adapted Rector code) ship.
+/docs/** export-ignore
+/docs/reference -export-ignore
+/docs/reference/third-party-notices.md -export-ignore

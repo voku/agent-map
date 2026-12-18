@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.26.9 - 2026-12-18
+
+### Changed
+
+- The Composer dist archive ships only what an installed package uses: `src/`, `bin/`, `resources/`, `scripts/install-bin-proxy.php` (named by `composer.json`), `docs/reference/third-party-notices.md` (the MIT notice for code adapted from Rector), `README.md`, `CHANGELOG.md`, `UPGRADING.md`, `LICENSE` and `composer.json`. Agent instructions (`AGENTS.md`, `.claude/`), contributor and security policies, the rest of `docs/`, `tools/`, `phpstan-stubs/`, `.release/` and `renovate.json` are no longer installed into `vendor/`.
+
 ## 0.26.8 - 2026-12-12
 
 ### Fixed
