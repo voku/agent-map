@@ -11,6 +11,8 @@ use voku\AgentMap\Store\CanonicalToonEncoder;
 
 final readonly class IndexWriter
 {
+    private const COMPARE_BYTES = 1048576;
+
     public function __construct(
         private CanonicalArrayNormalizer $normalizer = new CanonicalArrayNormalizer(),
         private CanonicalToonEncoder $toonEncoder = new CanonicalToonEncoder(),
@@ -46,6 +48,9 @@ final readonly class IndexWriter
             // Snapshot old provenance while canonical bytes still match it.
             // A stale/corrupt previous graph never qualifies for reuse.
             $previousGraphIdentity = $this->graphIndex->captureCurrentIdentity($file);
+            // The companion carries no analysis fingerprint: no reader uses it there, and its source
+            // digest changes with every source edit. Without it a refresh that leaves every relation
+            // as it was produces the same companion bytes, which publish() then keeps.
             $relationsPayload = [
                 'schema_version' => $index->schemaVersion,
                 'root' => $index->root,
@@ -54,9 +59,6 @@ final readonly class IndexWriter
                 'local_bindings' => $payload['local_bindings'] ?? [],
                 'local_exits' => $payload['local_exits'] ?? [],
             ];
-            if ($index->fingerprint !== null) {
-                $relationsPayload['fingerprint'] = $payload['fingerprint'] ?? null;
-            }
 
             $payload['relations'] = [];
             $payload['local_bindings'] = [];
@@ -69,13 +71,13 @@ final readonly class IndexWriter
             $this->writePayload($payload, $temporary, $format);
             $this->writePayload($relationsPayload, $temporaryRelations, $format);
 
-            if (!rename($temporary, $file)) {
+            if (!$this->publish($temporary, $file)) {
                 @unlink($temporary);
                 @unlink($temporaryRelations);
                 throw new RuntimeException('Unable to publish index: ' . $file);
             }
 
-            if (!rename($temporaryRelations, $relationsFile)) {
+            if (!$this->publish($temporaryRelations, $relationsFile)) {
                 @unlink($temporaryRelations);
                 throw new RuntimeException('Unable to publish relations index: ' . $relationsFile);
             }
@@ -101,6 +103,49 @@ final readonly class IndexWriter
         } finally {
             flock($lock, LOCK_UN);
             fclose($lock);
+        }
+    }
+
+    /**
+     * Moves the temporary artifact into place, unless the published one already has exactly its
+     * bytes: a refresh that changes one file's hash must not rewrite a companion of tens of
+     * megabytes that stayed the same. Keeping it leaves its mtime, and every byte, as it was.
+     */
+    private function publish(string $temporary, string $file): bool
+    {
+        if (self::sameBytes($temporary, $file)) {
+            return unlink($temporary);
+        }
+
+        return rename($temporary, $file);
+    }
+
+    private static function sameBytes(string $left, string $right): bool
+    {
+        clearstatcache(true, $right);
+        if (!is_file($right) || is_link($right) || filesize($left) !== filesize($right)) {
+            return false;
+        }
+        $leftHandle = fopen($left, 'rb');
+        $rightHandle = fopen($right, 'rb');
+        try {
+            if ($leftHandle === false || $rightHandle === false) {
+                return false;
+            }
+            while (!feof($leftHandle)) {
+                if (fread($leftHandle, self::COMPARE_BYTES) !== fread($rightHandle, self::COMPARE_BYTES)) {
+                    return false;
+                }
+            }
+
+            return feof($rightHandle) || fread($rightHandle, 1) === '';
+        } finally {
+            if (is_resource($leftHandle)) {
+                fclose($leftHandle);
+            }
+            if (is_resource($rightHandle)) {
+                fclose($rightHandle);
+            }
         }
     }
 
