@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+### Changed
+
+- PHPStan semantic collection writes its temporary export without indentation. Collected facts and published Map formats are unchanged.
+
 ### Fixed
 
 - An incremental refresh publishes relations, diagnostics, local bindings and local exits in the order a full build gives them (by id). Before, it ordered them by file and line, so the first refresh after a full build reordered every relation. The graph's ordered relation digest then no longer matched, and `graph.sqlite` was replaced in full even when no relation had changed (Refs #257). No format change; a full build's output is unchanged.

@@ -89,7 +89,8 @@ final readonly class CollectedMapExportRule implements Rule
 
         $records = CollectedRecordSorter::sort($records);
 
-        $json = json_encode(['schema_version' => '1.0', 'records' => $records], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
+        // This is a temporary machine-consumed file. Omit indentation to reduce export I/O.
+        $json = json_encode(['schema_version' => '1.0', 'records' => $records], JSON_UNESCAPED_SLASHES);
         if (!is_string($json) || file_put_contents($exportFile, $json . "\n") === false) {
             throw new RuntimeException('Unable to write PHPStan semantic export: ' . $exportFile);
         }
