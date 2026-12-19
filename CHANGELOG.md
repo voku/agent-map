@@ -12,6 +12,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
   On a structural map of agent-loop (857 PHP files), a refresh after a docblock edit of the same byte length wrote 39.3 MB on the first refresh after a build and now writes 14.2 MB. A refresh after a docblock edit that adds a line wrote 36.9–39.3 MB and now writes 34.7 MB. Wall-clock time (about 0.9 s) and peak memory (107 MB) did not change measurably. A PHPStan-backed map re-analyses its whole scope on refresh, and there neither bytes written nor time changed. Persisting less is tracked in #258.
 
+- An incremental refresh resolves an `extends`, `implements` or trait-use target declared in an unchanged file as a full build does: a parent class `B` in another file is `class:B`, not `type:B`. The refresh resolves against the symbols of the unchanged files it keeps and of the files it re-analyses, without deleted files, and derives the structural relations of the unchanged files again, so a child of a deleted or renamed parent no longer keeps a `class:B` target that no longer exists. A refresh that only drops deleted files still re-analyses no file, but derives these relations of the remaining files again the same way. A docblock-only edit of such a child now keeps the graph instead of replacing it (#260).
+
 ## 0.26.9 - 2026-12-18
 
 ### Changed

@@ -6,6 +6,7 @@ namespace voku\AgentMap\Index;
 
 use RuntimeException;
 use voku\AgentMap\Build\PhpStanSemanticAnalyzer;
+use voku\AgentMap\Build\SemanticAnalysisResult;
 use voku\AgentMap\Build\SemanticAnalyzer;
 use voku\AgentMap\Build\StructuralOnlySemanticAnalyzer;
 use voku\AgentMap\Extract\LanguageRoutingSymbolExtractor;
@@ -279,9 +280,20 @@ final readonly class AgentMapBuilder
             $this->analyseDirectories($realRoot, $paths),
             $scanPaths,
         );
-        $reconciled = $this->reconciler->reconcile($realRoot, $structuralFiles, $semantic);
+        // An incremental build keeps every previous file it did not re-analyse, minus files that have
+        // meanwhile disappeared. Relation targets resolve against those symbols too, as in a full build.
+        $carriedFiles = [];
         if ($previous !== null) {
-            $reconciled = $this->merge($realRoot, $previous, $reconciled, $relatives, $sourceHashes);
+            $rebuiltPaths = array_fill_keys($relatives, true);
+            foreach ($previous->files as $file) {
+                if (!isset($rebuiltPaths[$file->path]) && is_file($realRoot . '/' . $file->path)) {
+                    $carriedFiles[] = $file;
+                }
+            }
+        }
+        $reconciled = $this->reconciler->reconcile($realRoot, $structuralFiles, $semantic, $carriedFiles);
+        if ($previous !== null) {
+            $reconciled = $this->merge($previous, $reconciled, $carriedFiles, $sourceHashes);
         }
 
         ksort($sourceHashes, SORT_STRING);
@@ -350,45 +362,29 @@ final readonly class AgentMapBuilder
      *
      * A full semantic build of a large project costs minutes, so day-to-day refreshes rebuild only
      * the touched files. Everything the current scope did not cover is carried over verbatim, minus
-     * entries whose file has meanwhile disappeared. Relations are keyed by their *source* file, so
-     * carried-over edges pointing into a rebuilt file keep the shape they had at their own last
-     * analysis - a periodic full rebuild is still what makes incoming edges exact.
+     * entries whose file has meanwhile disappeared. The structural relations of carried files were
+     * derived again by the reconciler against the current symbol set and come with `$fresh`; their
+     * other relations are keyed by their *source* file, so carried-over semantic edges pointing into
+     * a rebuilt file keep the shape they had at their own last analysis - a periodic full rebuild is
+     * still what makes those exact.
      *
      * @param array{files: list<FileEntry>, relations: list<RelationEntry>, diagnostics: list<DiagnosticEntry>, local_bindings: list<LocalBindingEntry>, local_exits: list<LocalExitEntry>} $fresh
-     * @param list<string> $rebuilt
+     * @param list<FileEntry> $carriedFiles
      * @param array<string, string> $sourceHashes
      *
      * @return array{files: list<FileEntry>, relations: list<RelationEntry>, diagnostics: list<DiagnosticEntry>, local_bindings: list<LocalBindingEntry>, local_exits: list<LocalExitEntry>}
      */
-    private function merge(string $root, AgentMapIndex $previous, array $fresh, array $rebuilt, array &$sourceHashes): array
+    private function merge(AgentMapIndex $previous, array $fresh, array $carriedFiles, array &$sourceHashes): array
     {
-        $rebuiltPaths = array_fill_keys($rebuilt, true);
-
         $carriedPaths = [];
         $files = $fresh['files'];
-        foreach ($previous->files as $file) {
-            if (isset($rebuiltPaths[$file->path]) || !is_file($root . '/' . $file->path)) {
-                continue;
-            }
-
+        foreach ($carriedFiles as $file) {
             $carriedPaths[$file->path] = true;
             $files[] = $file;
             $sourceHashes[$file->path] = str_starts_with($file->sha256, 'sha256:') ? substr($file->sha256, 7) : $file->sha256;
         }
 
-        $relations = $fresh['relations'];
-        $relationIds = [];
-        foreach ($relations as $relation) {
-            $relationIds[$relation->id] = true;
-        }
-        foreach ($previous->relations as $relation) {
-            if (!isset($carriedPaths[$relation->file]) || isset($relationIds[$relation->id])) {
-                continue;
-            }
-
-            $relationIds[$relation->id] = true;
-            $relations[] = $relation;
-        }
+        $relations = self::mergeRelations($fresh['relations'], $previous->relations, $carriedPaths);
 
         $diagnostics = $fresh['diagnostics'];
         $diagnosticIds = [];
@@ -437,7 +433,6 @@ final readonly class AgentMapBuilder
         // nothing a relation records then publishes the relations in the order they had, so the
         // graph's ordered relation digest still matches and the graph is kept, not replaced.
         usort($files, static fn (FileEntry $left, FileEntry $right): int => strcmp($left->path, $right->path));
-        usort($relations, static fn (RelationEntry $left, RelationEntry $right): int => strcmp($left->id, $right->id));
         usort($diagnostics, static fn (DiagnosticEntry $left, DiagnosticEntry $right): int => strcmp($left->id, $right->id));
         usort($localBindings, static fn (LocalBindingEntry $left, LocalBindingEntry $right): int => strcmp($left->id, $right->id));
         usort($localExits, static fn (LocalExitEntry $left, LocalExitEntry $right): int => strcmp($left->id, $right->id));
@@ -449,6 +444,58 @@ final readonly class AgentMapBuilder
             'local_bindings' => $localBindings,
             'local_exits' => $localExits,
         ];
+    }
+
+    /**
+     * The relations of an index after files were removed from it, as a full build of the remaining
+     * files derives them: their structural relations are derived again by the reconciler against
+     * their symbols, as an incremental build does for the files it carries, so a target that was a
+     * symbol of a removed file resolves as it would without that file. Every other relation of a
+     * remaining file is kept; relations of removed files are dropped.
+     *
+     * @param list<FileEntry> $remainingFiles
+     * @param list<RelationEntry> $relations
+     * @return list<RelationEntry>
+     */
+    public function relationsOfRemainingFiles(string $root, array $remainingFiles, array $relations): array
+    {
+        $fresh = $this->reconciler->reconcile($root, [], new SemanticAnalysisResult([], [], 'none', 'sha256:none'), $remainingFiles);
+        $remainingPaths = [];
+        foreach ($remainingFiles as $file) {
+            $remainingPaths[$file->path] = true;
+        }
+
+        return self::mergeRelations($fresh['relations'], $relations, $remainingPaths);
+    }
+
+    /**
+     * Fresh relations plus the previous relations of carried files, in the order MapReconciler gives
+     * a full build (by id).
+     *
+     * @param list<RelationEntry> $fresh
+     * @param list<RelationEntry> $previous
+     * @param array<string, true> $carriedPaths
+     * @return list<RelationEntry>
+     */
+    private static function mergeRelations(array $fresh, array $previous, array $carriedPaths): array
+    {
+        $relations = $fresh;
+        $relationIds = [];
+        foreach ($relations as $relation) {
+            $relationIds[$relation->id] = true;
+        }
+        foreach ($previous as $relation) {
+            // `structural_only` relations of carried files are in `$fresh`, resolved again.
+            if (!isset($carriedPaths[$relation->file]) || isset($relationIds[$relation->id]) || $relation->resolution === 'structural_only') {
+                continue;
+            }
+
+            $relationIds[$relation->id] = true;
+            $relations[] = $relation;
+        }
+        usort($relations, static fn (RelationEntry $left, RelationEntry $right): int => strcmp($left->id, $right->id));
+
+        return $relations;
     }
 
     /**
