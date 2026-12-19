@@ -26,10 +26,14 @@ final class CollectedMapExportRuleTest extends TestCase
                 ['record_type' => 'symbol', 'file' => 'src/B.php', 'name' => 'B', 'line_start' => 3],
                 ['record_type' => 'symbol', 'file' => 'src/A.php', 'name' => 'A', 'line_start' => 2],
             ];
+            // Exercise the real PHPStan collector boundary; the test follows the supported dev dependency.
+            // @phpstan-ignore-next-line phpstanApi.constructor
             $node = new CollectedDataNode([
                 'src/B.php' => [ClassLikeCollector::class => [$records[0]]],
                 'src/A.php' => [ClassLikeCollector::class => [$records[1]]],
             ], false);
+            // The export rule does not use Scope; a test stub suffices here.
+            // @phpstan-ignore-next-line argument.type
             self::assertSame([], (new CollectedMapExportRule())->processNode($node, $this->createStub(Scope::class)));
             $json = file_get_contents($export);
             self::assertIsString($json);
