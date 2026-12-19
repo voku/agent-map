@@ -20,9 +20,14 @@ final readonly class MapReconciler
 {
     /**
      * @param list<FileEntry> $structuralFiles
+     * @param list<FileEntry> $carriedFiles already reconciled files an incremental build keeps unchanged. Their
+     *                                      symbols join the set relation targets resolve against, so a refresh
+     *                                      resolves a parent in an unchanged file as a full build does, and their
+     *                                      structural relations are derived again against that set. They are not
+     *                                      returned as files.
      * @return array{files: list<FileEntry>, relations: list<RelationEntry>, diagnostics: list<DiagnosticEntry>, local_bindings: list<LocalBindingEntry>, local_exits: list<LocalExitEntry>}
      */
-    public function reconcile(string $root, array $structuralFiles, SemanticAnalysisResult $semantic): array
+    public function reconcile(string $root, array $structuralFiles, SemanticAnalysisResult $semantic, array $carriedFiles = []): array
     {
         $semanticSymbols = [];
         $semanticMethods = [];
@@ -63,6 +68,15 @@ final readonly class MapReconciler
         $knownFqns = [];
         /** @var array<string, array<string, array<string, string>>> $otherLanguageIds language => FQN => kind => symbol id */
         $otherLanguageIds = [];
+        foreach ($carriedFiles as $file) {
+            foreach ($file->symbols as $symbol) {
+                if ($file->language === SourceLanguage::PHP) {
+                    $knownFqns[$symbol->fqn] = $symbol->id();
+                } else {
+                    $otherLanguageIds[$file->language][$symbol->fqn][$symbol->kind] = $symbol->id();
+                }
+            }
+        }
 
         foreach ($structuralFiles as $file) {
             if ($file->language !== SourceLanguage::PHP) {
@@ -314,6 +328,9 @@ final readonly class MapReconciler
         $relations = array_values(array_filter($relations, static fn (RelationEntry $relation): bool => !$outsideScope($relation->file)));
         $localBindings = array_values(array_filter($localBindings, static fn (LocalBindingEntry $binding): bool => !$outsideScope($binding->file)));
         $localExits = array_values(array_filter($localExits, static fn (LocalExitEntry $exit): bool => !$outsideScope($exit->file)));
+
+        // A carried file is not re-analysed, so only its structural relations can be derived again.
+        $relations = [...$relations, ...$this->structuralRelations($carriedFiles, $knownFqns, $otherLanguageIds)];
 
         $files = array_values($files);
         usort($files, static fn (FileEntry $left, FileEntry $right): int => $left->path <=> $right->path);

@@ -187,18 +187,17 @@ final readonly class MapPreparationService
                     $missing[$entry['path']] = true;
                 }
             }
+            $files = array_values(array_filter(
+                $fullIndex->files,
+                static fn ($file): bool => !isset($missing[$file->path]),
+            ));
             $pruned = new AgentMapIndex(
                 schemaVersion: $fullIndex->schemaVersion,
                 root: $fullIndex->root,
                 backend: $fullIndex->backend,
-                files: array_values(array_filter(
-                    $fullIndex->files,
-                    static fn ($file): bool => !isset($missing[$file->path]),
-                )),
-                relations: array_values(array_filter(
-                    $fullIndex->relations,
-                    static fn ($relation): bool => !isset($missing[$relation->file]),
-                )),
+                files: $files,
+                // A remaining file's relation can name a symbol of a removed file: resolve as a full build would.
+                relations: $this->builder($request)->relationsOfRemainingFiles($request->root, $files, $fullIndex->relations),
                 diagnostics: array_values(array_filter(
                     $fullIndex->diagnostics,
                     static fn ($diagnostic): bool => $diagnostic->file === null || !isset($missing[$diagnostic->file]),
