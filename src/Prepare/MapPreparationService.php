@@ -39,7 +39,13 @@ final readonly class MapPreparationService
         }
 
         try {
-            $index = $this->reader->readForRoot($request->indexPath, $request->root);
+            // Only the backend is needed here. Decoding the relations companion would cost what
+            // refresh() below saves, and the reader's cache would hold the old map during a rebuild.
+            $index = $this->reader->readForRoot(
+                $request->indexPath,
+                $request->root,
+                sections: ['files', 'fingerprint'],
+            );
         } catch (Throwable $exception) {
             throw new MapPreparationException(
                 reason: 'invalid_index',

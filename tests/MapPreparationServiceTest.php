@@ -114,6 +114,34 @@ final class MapPreparationServiceTest extends TestCase
         self::assertSame([], $result->index->relations);
     }
 
+    /** agent-loop enters through prepare(): reading the whole old map there undid the saving in refresh() (#258). */
+    public function testPrepareDoesNotDecodeTheRelationsCompanionOfTheExistingMap(): void
+    {
+        unlink(MapArtifactPaths::relationsFileFor($this->index));
+
+        $result = (new MapPreparationService())->prepare($this->requestWith(includeRelationsInResult: false));
+
+        self::assertFalse($result->mutated);
+        self::assertNotNull($result->index->file('src/Foo.php'));
+        self::assertSame([], $result->index->relations);
+    }
+
+    public function testPrepareRefusesAMissingRelationsCompanionWhenTheResultNeedsIt(): void
+    {
+        unlink(MapArtifactPaths::relationsFileFor($this->index));
+        $before = (string) file_get_contents($this->index);
+
+        try {
+            (new MapPreparationService())->prepare($this->requestWith(backend: 'auto'));
+            self::fail('Expected a refusal: the relations companion is gone.');
+        } catch (MapPreparationException $exception) {
+            self::assertStringContainsString('relations companion', $exception->getMessage());
+            self::assertStringContainsString('agent-map build', $exception->recoveryCommand);
+        }
+
+        self::assertSame($before, (string) file_get_contents($this->index));
+    }
+
     public function testChangedAndNewFilesConvergeThroughOwnerService(): void
     {
         file_put_contents($this->root . '/src/Foo.php', $this->source('Foo', 'changed'));
@@ -392,7 +420,7 @@ final class MapPreparationServiceTest extends TestCase
     }
 
     /** @param 'auto'|'phpstan'|'structural' $backend */
-    private function requestWith(string $backend = 'structural'): MapPreparationRequest
+    private function requestWith(string $backend = 'structural', bool $includeRelationsInResult = true): MapPreparationRequest
     {
         return new MapPreparationRequest(
             root: $this->root,
@@ -409,6 +437,7 @@ final class MapPreparationServiceTest extends TestCase
             phpStanConfig: null,
             phpStanMemoryLimit: null,
             artifacts: $this->artifacts,
+            includeRelationsInResult: $includeRelationsInResult,
         );
     }
 
