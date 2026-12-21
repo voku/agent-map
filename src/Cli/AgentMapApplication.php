@@ -808,11 +808,7 @@ final readonly class AgentMapApplication
             );
         }
 
-        return new SemanticScope(
-            paths: $stored->paths,
-            excludes: $stored->excludes,
-            scanDirectories: $stored->scanDirectories,
-        );
+        return str_ends_with($index->backend, '+structural-only') ? SemanticScope::ofMap($index) : $stored;
     }
 
     /**
@@ -860,11 +856,10 @@ final readonly class AgentMapApplication
         );
 
         try {
-            // Build against the scope the index recorded, never the list of files that
-            // happened to change: the builder writes the requested paths into the new
-            // fingerprint, so passing the changed files would shrink the recorded scope
-            // to whatever was edited last and a later refresh would stop looking
-            // anywhere else.
+            // Build against the scope the index recorded, never only the files that happened
+            // to change: a rebuild without a previous index records exactly the paths it gets,
+            // so a later refresh would stop looking anywhere else. A patched index names the
+            // changed files as well, because its recorded exclude rules may cover one of them.
             // Every observation input comes from the index, not from this command.
             // `$options->root` is the working directory the question was asked from, so
             // a stale read run from elsewhere would rebuild the index against the wrong
@@ -872,8 +867,8 @@ final readonly class AgentMapApplication
             // or add coverage the index recorded.
             $rebuilt = $builder->build(
                 $index->root,
-                $semanticScope->paths,
-                $semanticScope->excludes,
+                $phpStanRefresh ? $semanticScope->paths : [...$semanticScope->paths, ...array_keys($changed)],
+                $phpStanRefresh ? $semanticScope->excludes : [],
                 $structural ? null : $options->phpStanConfig,
                 $structural ? null : $options->phpStanMemoryLimit,
                 $phpStanRefresh ? null : $index,
@@ -940,6 +935,7 @@ final readonly class AgentMapApplication
                 . "\n  agent-map build"
                 . ' --root=' . self::shellArgument($index->root)
                 . ' --paths=' . self::shellArgument(implode(',', $semanticScope->paths))
+                . implode('', array_map(static fn (string $exclude): string => ' --exclude=' . self::shellArgument($exclude), $semanticScope->excludes))
                 . ' --out=' . self::shellArgument($options->index)
                 . AgentMapBuilder::languagesOptionForBackend($index->backend)
                 . ($structuralOnly ? ' --backend=structural' : '')

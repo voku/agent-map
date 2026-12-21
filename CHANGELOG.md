@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+### Fixed
+
+- A map that was patched keeps the scope of everything it holds. A structural `refresh` and `build --merge` recorded only the paths of that one run, although the map kept all its other files. Every rebuild that starts from the recorded scope then lost them:
+  - After `build --merge --paths=<one file>`, a PHPStan-backed `refresh` cut the map down to that one file, without an error.
+  - After a structural `refresh`, the full build that a refusal suggests named only the last changed files, and a read could not repair any other file and answered from the old content.
+  - A structural `refresh` forgot the recorded `--exclude` rules and added the excluded files to the map.
+
+  `build --merge` now applies the recorded exclude rules too. A file that `--paths` names itself is still indexed.
+
+  A structural refresh, a structural read repair or a merge also extends a scope that an earlier version recorded too narrowly. Lost exclude rules cannot be recovered: run a full `build` with `--exclude` once. A PHPStan-backed map whose scope an earlier `build --merge` narrowed needs a full `build` with its original paths. The suggested build commands now carry the exclude rules. The map format is unchanged.
+
 ## 0.26.11 - 2026-12-21
 
 ### Fixed

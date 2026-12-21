@@ -39,14 +39,17 @@ final readonly class PhpFileFinder
     /**
      * @param list<string> $paths
      * @param list<string> $excludes
+     * @param list<string> $directoryExcludes rules for files found in a directory; a file that `$paths` names itself is
+     *                                        exempt from them
      *
      * @return list<string>
      */
-    public function find(string $root, array $paths, array $excludes = []): array
+    public function find(string $root, array $paths, array $excludes = [], array $directoryExcludes = []): array
     {
         $root = $this->normalizeAbsoluteRoot($root);
         $patterns = [...self::DEFAULT_EXCLUDES, ...$excludes];
-        $this->validateRegexes($patterns);
+        $directoryPatterns = [...$patterns, ...$directoryExcludes];
+        $this->validateRegexes($directoryPatterns);
 
         $files = [];
         foreach ($paths === [] ? ['.'] : $paths as $path) {
@@ -95,7 +98,7 @@ final readonly class PhpFileFinder
                     continue;
                 }
 
-                $this->addPhpFile($files, $root, $item->getPathname(), $patterns, $skipCompiledOutput);
+                $this->addPhpFile($files, $root, $item->getPathname(), $directoryPatterns, $skipCompiledOutput);
             }
         }
 

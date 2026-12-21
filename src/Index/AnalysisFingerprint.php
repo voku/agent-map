@@ -23,6 +23,20 @@ final readonly class AnalysisFingerprint
         $this->phpStanReference = $phpStanReference ?? self::runtimePhpStanReference($phpStanVersion);
     }
 
+    public function withSemanticScope(SemanticScope $scope): self
+    {
+        return new self(
+            $this->phpStanVersion,
+            $this->phpStanConfigSha256,
+            $this->composerLockSha256,
+            $this->sourceDigest,
+            $this->phpStanReference,
+            $scope,
+            $this->typeScriptVersion,
+            $this->phpStanConfigPath,
+        );
+    }
+
     /**
      * @return array{phpstan_version: string, phpstan_reference: string, phpstan_config_sha256: string, composer_lock_sha256: string, source_digest: string, semantic_scope?: array{paths: list<string>, excludes: list<string>, scan_directories: list<string>, identity_sha256: string}, typescript_version?: string, phpstan_config_path?: string}
      */

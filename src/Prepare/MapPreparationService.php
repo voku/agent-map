@@ -120,7 +120,10 @@ final readonly class MapPreparationService
 
         $structural = $request->backend === 'structural';
         $phpStanRefresh = $this->isPhpStanRefresh($request, $index);
-        $semanticScope = $this->semanticScope($index, $request);
+        $semanticScope = $phpStanRefresh
+            ? $this->semanticScope($index, $request)
+            // A refresh that patches the map adds to its recorded scope and never replaces it.
+            : SemanticScope::ofMap($index)->patchedWith(new SemanticScope([], $request->excludes, $request->scanPaths), $request->root);
 
         $indexed = [];
         foreach ($index->files as $file) {
@@ -142,8 +145,9 @@ final readonly class MapPreparationService
         $searchPaths = $phpStanRefresh
             ? $semanticScope->paths
             : ($request->paths === ['.'] ? $this->indexedDirectories($index->files) : $request->paths);
+        // A patched map keeps its recorded exclude rules, but a file the caller names is indexed anyway.
         $searchExcludes = $phpStanRefresh ? $semanticScope->excludes : $request->excludes;
-        foreach ($this->finder->find($request->root, $searchPaths, $searchExcludes) as $relative) {
+        foreach ($this->finder->find($request->root, $searchPaths, $searchExcludes, $semanticScope->excludes) as $relative) {
             if (!isset($indexed[$relative])) {
                 $changed[$relative] = true;
             }
@@ -208,7 +212,7 @@ final readonly class MapPreparationService
                     $fullIndex->diagnostics,
                     static fn ($diagnostic): bool => $diagnostic->file === null || !isset($missing[$diagnostic->file]),
                 )),
-                fingerprint: $fullIndex->fingerprint,
+                fingerprint: $fullIndex->fingerprint?->withSemanticScope($semanticScope),
                 localBindings: array_values(array_filter(
                     $fullIndex->localBindings,
                     static fn ($binding): bool => !isset($missing[$binding->file]),
@@ -240,6 +244,7 @@ final readonly class MapPreparationService
                 . "\n  agent-map build"
                 . ' --root=' . self::shellArgument($request->root)
                 . ' --paths=' . self::shellArgument(implode(',', $semanticScope->paths))
+                . implode('', array_map(static fn (string $exclude): string => ' --exclude=' . self::shellArgument($exclude), $semanticScope->excludes))
                 . ' --out=' . self::shellArgument($request->outputPath)
                 . ($structuralOnly ? ' --backend=structural' : '')
                 . ($structuralOnly

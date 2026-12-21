@@ -31,7 +31,7 @@ There is one analysis path and one map model. JSON and TOON are serializers, not
 - `--phpstan-config`: explicit PHPStan configuration when the PHPStan backend is available;
 - `--phpstan-memory-limit`: explicit positive PHPStan memory limit, for example `512M` or `2G`;
 - `--scan`: comma-separated directories that only have to resolve symbols and are never indexed;
-- `--merge`: patch the existing `--out` map instead of replacing it;
+- `--merge`: patch the existing `--out` map instead of replacing it; its recorded scope grows by what the new `--paths` add;
 - `--exclude`: repeatable PHP regular expression applied to normalized paths.
 
 Keep `--paths` on directories when you can. PHPStan turns its result cache off as soon as it is
