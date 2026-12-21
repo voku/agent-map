@@ -126,9 +126,13 @@ jobs:
           }
           trap cleanup EXIT
 
+          # The structural diff needs a baseline with a changed class or function declaration. A tag
+          # that differs only inside method bodies has no structural difference to report. Git picks
+          # it, not agent-map, so a broken diff still fails below.
+          declaration='^[[:space:]]*(([a-z]+[[:space:]]+)*function[[:space:]]+&?[A-Za-z_]|((abstract|final|readonly)[[:space:]]+)*(class|interface|trait|enum)[[:space:]]+[A-Za-z_])'
           baseline=""
           while IFS= read -r tag; do
-            if ! git diff --quiet "$tag" HEAD -- src; then
+            if [[ -n "$(git diff --name-only -G"$declaration" "$tag" HEAD -- src)" ]]; then
               baseline="$tag"
               break
             fi
