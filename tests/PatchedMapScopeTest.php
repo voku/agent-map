@@ -96,6 +96,49 @@ final class PatchedMapScopeTest extends TestCase
         self::assertSame([self::GENERATED], $this->scope($this->read())->excludes);
     }
 
+    public function testADirectoryNamedLikeAPhpFileStaysUnderTheExcludeRules(): void
+    {
+        mkdir($this->root . '/src/Gen/X.php');
+        $this->writeClass('src/Gen/X.php/N.php', 'N');
+        $this->build(['src'], [self::GENERATED]);
+
+        (new MapPreparationService())->refresh($this->request(paths: ['src/Gen/X.php']));
+
+        self::assertSame(['src/A.php', 'src/B.php'], $this->files($this->read()));
+    }
+
+    public function testAMergeAppliesTheRecordedExcludeRules(): void
+    {
+        $this->build(['src'], [self::GENERATED]);
+
+        $merged = $this->structuralBuilder()->build($this->root, ['src', 'lib'], [], previous: $this->read());
+
+        self::assertSame(['src', 'lib'], $this->scope($merged)->paths);
+        self::assertSame(['lib/L.php', 'src/A.php', 'src/B.php'], $this->files($merged));
+    }
+
+    public function testAMergeRecordsARequestedDirectoryThatAddsNoFileYet(): void
+    {
+        unlink($this->root . '/src/B.php');
+        $this->build(['src/A.php']);
+
+        $merged = $this->structuralBuilder()->build($this->root, ['src'], [self::GENERATED], previous: $this->read());
+
+        self::assertSame(['src/A.php', 'src'], $this->scope($merged)->paths);
+        self::assertSame(['src/A.php'], $this->files($merged));
+    }
+
+    public function testARefreshThatOnlyRemovesFilesRepairsANarrowScope(): void
+    {
+        $this->build(['src', 'lib']);
+        $this->recordOnly('src/A.php');
+        unlink($this->root . '/src/B.php');
+
+        (new MapPreparationService())->refresh($this->request());
+
+        self::assertEqualsCanonicalizing(['src/A.php', 'lib', 'src'], $this->scope($this->read())->paths);
+    }
+
     public function testARefreshRepairsAMapThatRecordsOnlyItsLastChangedFile(): void
     {
         $this->build(['src', 'lib']);
@@ -139,9 +182,10 @@ final class PatchedMapScopeTest extends TestCase
     #[DataProvider('recordedPaths')]
     public function testPathNotationDoesNotWidenTheScope(array $recorded): void
     {
-        $scope = (new SemanticScope($recorded, [], []))->covering($this->root, ['src/A.php', 'src/Gen/G.php'], ['src/A.php']);
+        $scope = new SemanticScope($recorded, [], []);
 
-        self::assertSame($recorded, $scope->paths);
+        self::assertSame($recorded, $scope->covering($this->root, ['src/A.php', 'src/Gen/G.php'])->paths);
+        self::assertSame($recorded, $scope->patchedWith(new SemanticScope(['src/A.php'], [], []), $this->root)->paths);
     }
 
     /** @return iterable<string, array{list<string>}> */
@@ -177,8 +221,12 @@ final class PatchedMapScopeTest extends TestCase
      */
     private function build(array $paths, array $excludes = []): void
     {
-        $builder = new AgentMapBuilder(semanticAnalyzer: new StructuralOnlySemanticAnalyzer(), artifacts: $this->artifacts());
-        (new IndexWriter())->write($builder->build($this->root, $paths, $excludes), $this->index);
+        (new IndexWriter())->write($this->structuralBuilder()->build($this->root, $paths, $excludes), $this->index);
+    }
+
+    private function structuralBuilder(): AgentMapBuilder
+    {
+        return new AgentMapBuilder(semanticAnalyzer: new StructuralOnlySemanticAnalyzer(), artifacts: $this->artifacts());
     }
 
     /** The scope agent-map 0.26.11 and older left behind after a structural refresh. */

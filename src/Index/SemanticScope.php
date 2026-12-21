@@ -62,44 +62,45 @@ final readonly class SemanticScope
     }
 
     /**
-     * This scope, extended by the paths, exclude rules and scan directories of a build that patched its map.
+     * This scope, extended by the scope of a build that patched its map.
      *
      * A patched map still holds the files of its earlier builds. The scope of the last build alone would make a
      * later rebuild from the recorded scope drop all of them.
-     *
-     * @param list<string> $files every file of the patched map, relative to the root
      */
-    public function patchedWith(self $patch, string $root, array $files): self
+    public function patchedWith(self $patch, string $root): self
     {
+        $covered = self::byResolvedPath($root, $this->paths);
+        $added = array_filter(
+            self::byResolvedPath($root, $patch->paths),
+            static fn (int|string $resolved): bool => !self::covers($covered, (string) $resolved),
+            ARRAY_FILTER_USE_KEY,
+        );
+
         return new self(
-            paths: $this->covering($root, $files, $patch->paths)->paths,
+            paths: [...$this->paths, ...array_values($added)],
             excludes: array_values(array_unique([...$this->excludes, ...$patch->excludes])),
             scanDirectories: array_values(array_unique([...$this->scanDirectories, ...$patch->scanDirectories])),
         );
     }
 
     /**
-     * This scope, extended until it covers every given file.
-     *
-     * A file outside of it adds the closest of `$paths` that covers the file, otherwise the file's top-level directory.
+     * This scope, extended by the top-level directory of every given file it does not cover.
      *
      * @param list<string> $files relative to the root
-     * @param list<string> $paths
      */
-    public function covering(string $root, array $files, array $paths = []): self
+    public function covering(string $root, array $files): self
     {
         $scope = $this->paths;
         $covered = self::byResolvedPath($root, $scope);
-        $candidates = self::byResolvedPath($root, $paths);
         foreach ($files as $file) {
-            if (self::coveringPath($covered, $file) !== null) {
+            if (self::covers($covered, $file)) {
                 continue;
             }
 
             $separator = strpos($file, '/');
-            $addition = self::coveringPath($candidates, $file) ?? ($separator === false ? '.' : substr($file, 0, $separator));
-            $scope[] = $addition;
-            $covered += self::byResolvedPath($root, [$addition]);
+            $directory = $separator === false ? '.' : substr($file, 0, $separator);
+            $scope[] = $directory;
+            $covered += self::byResolvedPath($root, [$directory]);
         }
 
         return new self($scope, $this->excludes, $this->scanDirectories);
@@ -115,19 +116,19 @@ final readonly class SemanticScope
     }
 
     /**
-     * The given path that is the file or its closest parent directory.
+     * Whether one of the paths is the given path or a parent directory of it.
      *
      * @param array<array-key, string> $paths see byResolvedPath()
      */
-    private static function coveringPath(array $paths, string $file): ?string
+    private static function covers(array $paths, string $relative): bool
     {
-        for ($path = $file; $path !== ''; $path = substr($path, 0, (int) strrpos($path, '/'))) {
+        for ($path = $relative; $path !== ''; $path = substr($path, 0, (int) strrpos($path, '/'))) {
             if (isset($paths[$path])) {
-                return $paths[$path];
+                return true;
             }
         }
 
-        return $paths[''] ?? null;
+        return isset($paths['']);
     }
 
     /**

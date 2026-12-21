@@ -80,6 +80,21 @@ final class StaleIndexReadRepairTest extends TestCase
         self::assertStringContainsString('Demo\Foo::baz', $stdout);
     }
 
+    public function testAFileThatTheRecordedExcludeRulesCoverIsStillRepaired(): void
+    {
+        $this->build();
+        $index = $this->decodeIndex();
+        $index['fingerprint']['semantic_scope']['excludes'] = ['#Foo#'];
+        file_put_contents($this->root . '/map.json', json_encode($index, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES));
+        $this->write('src/Foo.php', "<?php\n\nnamespace Demo;\n\nclass Foo\n{\n    public function baz(): void\n    {\n    }\n}\n");
+
+        [$exit, $stdout] = $this->scope('Demo\Foo::baz');
+
+        self::assertSame(0, $exit);
+        self::assertStringContainsString('Demo\Foo::baz', $stdout);
+        self::assertSame(['src'], $this->decodeIndex()['fingerprint']['semantic_scope']['paths'] ?? null);
+    }
+
     public function testTheRepairDoesNotDropFilesItDidNotTouch(): void
     {
         $this->build();

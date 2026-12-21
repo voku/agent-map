@@ -856,11 +856,10 @@ final readonly class AgentMapApplication
         );
 
         try {
-            // Build against the scope the index recorded, never the list of files that
-            // happened to change: the builder writes the requested paths into the new
-            // fingerprint, so passing the changed files would shrink the recorded scope
-            // to whatever was edited last and a later refresh would stop looking
-            // anywhere else.
+            // Build against the scope the index recorded, never only the files that happened
+            // to change: a rebuild without a previous index records exactly the paths it gets,
+            // so a later refresh would stop looking anywhere else. A patched index names the
+            // changed files as well, because its recorded exclude rules may cover one of them.
             // Every observation input comes from the index, not from this command.
             // `$options->root` is the working directory the question was asked from, so
             // a stale read run from elsewhere would rebuild the index against the wrong
@@ -868,8 +867,8 @@ final readonly class AgentMapApplication
             // or add coverage the index recorded.
             $rebuilt = $builder->build(
                 $index->root,
-                $semanticScope->paths,
-                $semanticScope->excludes,
+                $phpStanRefresh ? $semanticScope->paths : [...$semanticScope->paths, ...array_keys($changed)],
+                $phpStanRefresh ? $semanticScope->excludes : [],
                 $structural ? null : $options->phpStanConfig,
                 $structural ? null : $options->phpStanMemoryLimit,
                 $phpStanRefresh ? null : $index,

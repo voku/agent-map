@@ -123,7 +123,7 @@ final readonly class MapPreparationService
         $semanticScope = $phpStanRefresh
             ? $this->semanticScope($index, $request)
             // A refresh that patches the map adds to its recorded scope and never replaces it.
-            : SemanticScope::ofMap($index)->patchedWith(new SemanticScope([], $request->excludes, $request->scanPaths), $request->root, []);
+            : SemanticScope::ofMap($index)->patchedWith(new SemanticScope([], $request->excludes, $request->scanPaths), $request->root);
 
         $indexed = [];
         foreach ($index->files as $file) {
@@ -145,13 +145,9 @@ final readonly class MapPreparationService
         $searchPaths = $phpStanRefresh
             ? $semanticScope->paths
             : ($request->paths === ['.'] ? $this->indexedDirectories($index->files) : $request->paths);
-        $found = $this->finder->find($request->root, $searchPaths, $semanticScope->excludes);
-        $namedFiles = $phpStanRefresh ? [] : array_values(array_filter($request->paths, PhpFileFinder::isPhpSource(...)));
-        if ($namedFiles !== []) {
-            // A recorded exclude rule keeps a file from being discovered, not from being asked for by name.
-            $found = [...$found, ...$this->finder->find($request->root, $namedFiles, $request->excludes)];
-        }
-        foreach ($found as $relative) {
+        // A patched map keeps its recorded exclude rules, but a file the caller names is indexed anyway.
+        $searchExcludes = $phpStanRefresh ? $semanticScope->excludes : $request->excludes;
+        foreach ($this->finder->find($request->root, $searchPaths, $searchExcludes, $semanticScope->excludes) as $relative) {
             if (!isset($indexed[$relative])) {
                 $changed[$relative] = true;
             }
@@ -216,7 +212,7 @@ final readonly class MapPreparationService
                     $fullIndex->diagnostics,
                     static fn ($diagnostic): bool => $diagnostic->file === null || !isset($missing[$diagnostic->file]),
                 )),
-                fingerprint: $fullIndex->fingerprint,
+                fingerprint: $fullIndex->fingerprint?->withSemanticScope($semanticScope),
                 localBindings: array_values(array_filter(
                     $fullIndex->localBindings,
                     static fn ($binding): bool => !isset($missing[$binding->file]),
