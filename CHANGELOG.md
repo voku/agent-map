@@ -8,6 +8,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- A readiness check hashes each indexed file once instead of twice (Refs #257). `MapReadinessInspector` checked every file and then `SearchReadinessInspector` checked them all again. `SearchReadinessInspector::inspect()` takes the caller's `staleEntries()` result as an optional fourth argument; without it, it still checks the files itself. In one of agent-loop's tests, a closing `finish` makes 12 such checks, so it hashed every file 24 times. On a map of agent-loop (864 files), one check now opens 864 files instead of 1,728 and takes about 65 ms instead of 88 ms.
+
 - `MapPreparationService::prepare()` no longer decodes the relations of the existing map before it refreshes it. It needs only the recorded backend, and `refresh()` already avoided that read, but `prepare()` did it first and the reader's cache then held the whole old map during the rebuild (Refs #258). On a PHPStan-backed map of agent-loop's `src` (416 files), peak memory of a refresh after a docblock edit fell from 388 MB to 329 MB. Published files are byte-identical, bytes written did not change, and no wall-clock gain is claimed: the saved read (about 0.3 s of about 5.8 s) is within the spread between runs.
 
   When the relations file of a JSON map is missing, a PHPStan-backed `prepare()` that rebuilds the map anyway now restores it instead of refusing. Where the old relations are needed, it still refuses with the full-build command; the exception's `reason` is then `refresh_failed` instead of `invalid_index`. A TOON map without its relations file is refused as before.
