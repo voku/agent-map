@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+## 0.26.11 - 2026-12-21
+
 ### Fixed
 
 - A readiness check hashes each indexed file once instead of twice (Refs #257). `MapReadinessInspector` checked every file and then `SearchReadinessInspector` checked them all again. `SearchReadinessInspector::inspect()` takes the caller's `staleEntries()` result as an optional fourth argument; without it, it still checks the files itself. In one of agent-loop's tests, a closing `finish` makes 12 such checks, so it hashed every file 24 times. On a map of agent-loop (864 files), one check now opens 864 files instead of 1,728 and takes about 65 ms instead of 88 ms.
