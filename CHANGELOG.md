@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+## 0.26.12 - 2026-12-21
+
 ### Fixed
 
 - A map that was patched keeps the scope of everything it holds. A structural `refresh` and `build --merge` recorded only the paths of that one run, although the map kept all its other files. Every rebuild that starts from the recorded scope then lost them:
