@@ -132,7 +132,10 @@ explicit `--paths`, new files are looked for in the directories the map already 
 
 An incremental build refuses to mix semantic backends. If PHPStan availability changed since the existing map was built, run a full `build` so every carried file and relation has one backend identity.
 
-The map records its PHPStan paths, exclude rules, and scan directories in the analysis fingerprint.
+The map records its paths, exclude rules, and scan directories in the analysis fingerprint. A
+structural refresh, a read repair and `build --merge` patch the map and only add to that scope: it
+always covers every file the map holds, and recorded exclude rules stay in force until a full `build`.
+A structural refresh indexes an excluded file only when `--paths` names that file itself.
 A normal PHPStan refresh reuses that recorded scope even when the caller omits flags; an explicit
 scope, PHPStan configuration, or `composer.lock` change triggers a full semantic refresh. This
 keeps call edges into a changed declaration exact without trusting source hashes alone.

@@ -120,7 +120,10 @@ final readonly class MapPreparationService
 
         $structural = $request->backend === 'structural';
         $phpStanRefresh = $this->isPhpStanRefresh($request, $index);
-        $semanticScope = $this->semanticScope($index, $request);
+        $semanticScope = $phpStanRefresh
+            ? $this->semanticScope($index, $request)
+            // A refresh that patches the map adds to its recorded scope and never replaces it.
+            : SemanticScope::ofMap($index)->patchedWith(new SemanticScope([], $request->excludes, $request->scanPaths), $request->root, []);
 
         $indexed = [];
         foreach ($index->files as $file) {
@@ -142,8 +145,13 @@ final readonly class MapPreparationService
         $searchPaths = $phpStanRefresh
             ? $semanticScope->paths
             : ($request->paths === ['.'] ? $this->indexedDirectories($index->files) : $request->paths);
-        $searchExcludes = $phpStanRefresh ? $semanticScope->excludes : $request->excludes;
-        foreach ($this->finder->find($request->root, $searchPaths, $searchExcludes) as $relative) {
+        $found = $this->finder->find($request->root, $searchPaths, $semanticScope->excludes);
+        $namedFiles = $phpStanRefresh ? [] : array_values(array_filter($request->paths, PhpFileFinder::isPhpSource(...)));
+        if ($namedFiles !== []) {
+            // A recorded exclude rule keeps a file from being discovered, not from being asked for by name.
+            $found = [...$found, ...$this->finder->find($request->root, $namedFiles, $request->excludes)];
+        }
+        foreach ($found as $relative) {
             if (!isset($indexed[$relative])) {
                 $changed[$relative] = true;
             }
@@ -240,6 +248,7 @@ final readonly class MapPreparationService
                 . "\n  agent-map build"
                 . ' --root=' . self::shellArgument($request->root)
                 . ' --paths=' . self::shellArgument(implode(',', $semanticScope->paths))
+                . implode('', array_map(static fn (string $exclude): string => ' --exclude=' . self::shellArgument($exclude), $semanticScope->excludes))
                 . ' --out=' . self::shellArgument($request->outputPath)
                 . ($structuralOnly ? ' --backend=structural' : '')
                 . ($structuralOnly

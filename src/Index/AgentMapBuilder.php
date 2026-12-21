@@ -301,6 +301,14 @@ final readonly class AgentMapBuilder
         foreach ($sourceHashes as $relative => $hash) {
             $sourceDigestParts[] = $relative . "\0" . $hash;
         }
+        $semanticScope = new SemanticScope($paths, $excludes, $scanPaths);
+        if ($previous !== null) {
+            $semanticScope = SemanticScope::ofMap($previous)->patchedWith(
+                $semanticScope,
+                $realRoot,
+                array_map(static fn (FileEntry $file): string => $file->path, $reconciled['files']),
+            );
+        }
         $composerLockHash = is_file($realRoot . '/composer.lock') ? hash_file('sha256', $realRoot . '/composer.lock') : false;
 
         return new AgentMapIndex(
@@ -320,7 +328,7 @@ final readonly class AgentMapBuilder
                 // The reference of the PHPStan that produced the records, captured when it was
                 // located, so it cannot drift from the version and records beside it.
                 phpStanReference: $semantic->phpStanReference,
-                semanticScope: new SemanticScope($paths, $excludes, $scanPaths),
+                semanticScope: $semanticScope,
                 typeScriptVersion: $typeScriptVersion,
                 phpStanConfigPath: $semantic->phpStanVersion === 'none'
                     ? null

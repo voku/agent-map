@@ -65,6 +65,21 @@ final class StaleIndexReadRepairTest extends TestCase
         );
     }
 
+    public function testAMapThatRecordsOnlyItsLastChangedFileIsStillRepaired(): void
+    {
+        $this->build();
+        // What a structural refresh of Other.php recorded up to agent-map 0.26.11.
+        $index = $this->decodeIndex();
+        $index['fingerprint']['semantic_scope']['paths'] = ['src/Other.php'];
+        file_put_contents($this->root . '/map.json', json_encode($index, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES));
+        $this->write('src/Foo.php', "<?php\n\nnamespace Demo;\n\nclass Foo\n{\n    public function baz(): void\n    {\n    }\n}\n");
+
+        [$exit, $stdout] = $this->scope('Demo\Foo::baz');
+
+        self::assertSame(0, $exit);
+        self::assertStringContainsString('Demo\Foo::baz', $stdout);
+    }
+
     public function testTheRepairDoesNotDropFilesItDidNotTouch(): void
     {
         $this->build();

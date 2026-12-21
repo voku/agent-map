@@ -808,11 +808,7 @@ final readonly class AgentMapApplication
             );
         }
 
-        return new SemanticScope(
-            paths: $stored->paths,
-            excludes: $stored->excludes,
-            scanDirectories: $stored->scanDirectories,
-        );
+        return str_ends_with($index->backend, '+structural-only') ? SemanticScope::ofMap($index) : $stored;
     }
 
     /**
@@ -940,6 +936,7 @@ final readonly class AgentMapApplication
                 . "\n  agent-map build"
                 . ' --root=' . self::shellArgument($index->root)
                 . ' --paths=' . self::shellArgument(implode(',', $semanticScope->paths))
+                . implode('', array_map(static fn (string $exclude): string => ' --exclude=' . self::shellArgument($exclude), $semanticScope->excludes))
                 . ' --out=' . self::shellArgument($options->index)
                 . AgentMapBuilder::languagesOptionForBackend($index->backend)
                 . ($structuralOnly ? ' --backend=structural' : '')
