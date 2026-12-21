@@ -74,6 +74,30 @@ final class MapReadinessInspectorTest extends TestCase
         self::assertStringStartsWith('agent-map search-index build ', (string) $readiness->searchRecoveryCommand);
     }
 
+    /** A closing `agent-loop finish` can ask for readiness twelve times; each one hashed every file twice (#257). */
+    public function testReadinessReadsEachIndexedFileOnce(): void
+    {
+        $bytesRead = static function (): ?int {
+            $io = @file_get_contents('/proc/self/io');
+
+            return is_string($io) && preg_match('/^rchar: (\d+)$/m', $io, $match) === 1 ? (int) $match[1] : null;
+        };
+        if ($bytesRead() === null) {
+            self::markTestSkipped('This host does not report how many bytes a process has read.');
+        }
+        $size = 2_000_000;
+        file_put_contents($this->root . '/src/Foo.php', "<?php\n// " . str_repeat('x', $size) . "\nfinal class Foo {}\n");
+        $this->writeMap('sha256:current');
+
+        $before = $bytesRead();
+        $readiness = (new MapReadinessInspector())->inspect($this->artifacts);
+        $read = $bytesRead() - $before;
+
+        self::assertSame('ready', $readiness->mapState);
+        self::assertGreaterThanOrEqual($size, $read);
+        self::assertLessThan(2 * $size, $read);
+    }
+
     public function testChangedAndMissingSourcesMakeTheMapStale(): void
     {
         $this->writeMap('sha256:current');

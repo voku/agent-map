@@ -12,17 +12,23 @@ use voku\AgentMap\Index\AgentMapIndex;
  */
 final readonly class SearchReadinessInspector
 {
+    /**
+     * @param list<array{path: string, reason: string}>|null $staleEntries what `$index->staleEntries()` just
+     *                                     returned to the caller, so the indexed files are not all hashed
+     *                                     again; null checks them here
+     */
     public function inspect(
         AgentMapIndex $index,
         string $indexPath,
         string $databasePath,
+        ?array $staleEntries = null,
     ): SearchReadiness {
         $mapSnapshot = $index->fingerprint?->sourceDigest;
         if ($mapSnapshot === '') {
             $mapSnapshot = null;
         }
 
-        if ($index->staleEntries() !== []) {
+        if (($staleEntries ?? $index->staleEntries()) !== []) {
             return new SearchReadiness(
                 state: 'unavailable',
                 databasePath: $databasePath,

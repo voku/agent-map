@@ -50,7 +50,7 @@ final readonly class MapReadinessInspector
         $searchFailure = null;
         $searchRecoveryCommand = null;
         if ($mapState === 'ready') {
-            $search = (new SearchReadinessInspector())->inspect($map, $mapPath, $searchPath);
+            $search = (new SearchReadinessInspector())->inspect($map, $mapPath, $searchPath, $staleEntries);
             $searchState = $search->state;
             $searchSnapshot = $search->searchSnapshot;
             if ($search->state === 'invalid') {

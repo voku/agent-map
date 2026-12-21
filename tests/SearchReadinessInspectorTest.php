@@ -74,6 +74,20 @@ final class SearchReadinessInspectorTest extends TestCase
         self::assertSame($before, hash_file('sha256', $this->searchPath));
     }
 
+    public function testStaleEntriesOfTheCallerDecideCurrentness(): void
+    {
+        $map = $this->writeMap('sha256:current');
+        $this->writeSearchDatabase('sha256:current');
+        $stale = [['path' => 'src/Foo.php', 'reason' => 'hash']];
+
+        $readiness = (new SearchReadinessInspector())->inspect($map, $this->mapPath, $this->searchPath, $stale);
+        self::assertSame('map_stale', $readiness->reason);
+
+        file_put_contents($this->root . '/src/Foo.php', "<?php\nfinal class ChangedFoo {}\n");
+        $readiness = (new SearchReadinessInspector())->inspect($map, $this->mapPath, $this->searchPath);
+        self::assertSame('map_stale', $readiness->reason, 'without them the indexed files are checked here');
+    }
+
     public function testSnapshotDriftReturnsExactRefreshCommand(): void
     {
         $map = $this->writeMap('sha256:current');
