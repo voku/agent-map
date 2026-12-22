@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+## 0.26.13 - 2026-12-22
+
 ### Changed
 
 - `related`, `search` and `search benchmark` no longer decode the relations file, which they never used. On a PHPStan-backed map of agent-loop (869 files, 132,542 relations, 86 MB relations file), `search` fell from 1.45 s and 528 MB to 0.12 s and 70 MB, and `related` from 1.75 s and 527 MB to 0.17 s and 69 MB. The output is byte-identical.
