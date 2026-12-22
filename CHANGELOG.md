@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+### Fixed
+
+- A build no longer indexes agent-map's own PHPStan cache. With the default `--paths`, every further PHPStan-backed `build` added the PHP files that PHPStan had written into `phpstan-cache` below the map folder: a project with one PHP file had 1, 3 and then 4 files in its map, and 4, 924 and 1,844 relations. A folder named `phpstan-cache` is now skipped like `vendor` and `var/cache`. The next full `build` removes such files from an existing map.
+
 ## 0.26.13 - 2026-12-22
 
 ### Changed
