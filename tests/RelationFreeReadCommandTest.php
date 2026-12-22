@@ -14,8 +14,10 @@ use RuntimeException;
 use voku\AgentMap\Cli\AgentMapApplication;
 use voku\AgentMap\Index\IndexReader;
 use voku\AgentMap\MapArtifactPaths;
+use voku\AgentMap\Search\ChunkExtractor;
 use voku\AgentMap\Search\HybridSearch;
 use voku\AgentMap\Search\SearchIndexStore;
+use voku\AgentMap\Search\SearchReadinessInspector;
 
 /**
  * `related` and `search` answer from the symbols file, and `search` only reads its database.
@@ -26,6 +28,8 @@ use voku\AgentMap\Search\SearchIndexStore;
 final class RelationFreeReadCommandTest extends TestCase
 {
     private string $root;
+
+    private string $mapFile = 'map.json';
 
     protected function setUp(): void
     {
@@ -179,8 +183,11 @@ final class RelationFreeReadCommandTest extends TestCase
         self::assertSame('structural+lexical+semantic', $result['effective_mode']);
     }
 
-    public function testTheSearchIndexIsBuiltWithoutTheRelationsFile(): void
+    #[DataProvider('mapFormats')]
+    public function testTheSearchIndexIsBuiltWithoutTheRelationsFile(string $format): void
     {
+        $this->mapFile = 'other-map.' . $format;
+        self::assertSame(0, $this->cli(['build', '--paths=src', '--out=' . $this->map(), '--format=' . $format, '--backend=structural'])[0]);
         $this->buildSearchIndex();
         $expected = SearchIndexStore::openReadOnly($this->database())->allChunkContents();
         self::assertNotSame([], $expected);
@@ -196,9 +203,52 @@ final class RelationFreeReadCommandTest extends TestCase
         self::assertSame(0, $this->cli(['search-index', 'doctor', '--index=' . $this->map(), '--database=' . $this->database()])[0]);
     }
 
+    /** @return iterable<string, array{string}> */
+    public static function mapFormats(): iterable
+    {
+        yield 'JSON' => ['json'];
+        yield 'TOON' => ['toon'];
+    }
+
+    public function testARefreshEmbedsTheChunksAnInterruptedOneLeftWithoutVectors(): void
+    {
+        $this->buildSearchIndex();
+        $store = new SearchIndexStore($this->database());
+        if (!$store->enableVectorSupport() || $store->vectorCount() === 0) {
+            self::markTestSkipped('This runtime has no usable sqlite-vec, so no vectors were written.');
+        }
+        // The process ends after it committed the new rows and before it embedded them.
+        $store->replaceChunks((new ChunkExtractor())->extract((new IndexReader())->read($this->map()), ['src/A.php']), ['src/A.php']);
+        self::assertSame(['src/A.php'], $store->pathsMissingVectors());
+
+        self::assertSame(0, $this->cli(['search-index', 'refresh', '--index=' . $this->map(), '--database=' . $this->database()])[0]);
+
+        self::assertSame([], $store->pathsMissingVectors());
+    }
+
+    public function testDoctorDoesNotCallTwoUnknownSnapshotsAMatch(): void
+    {
+        // A map without a fingerprint, as versions before the fingerprint wrote it.
+        $map = json_decode((string) file_get_contents($this->map()), true, flags: JSON_THROW_ON_ERROR);
+        self::assertIsArray($map);
+        unset($map['fingerprint']);
+        file_put_contents($this->map(), json_encode($map, JSON_THROW_ON_ERROR));
+        IndexReader::clearCache();
+        $this->buildSearchIndex();
+        $doctor = ['search-index', 'doctor', '--index=' . $this->map(), '--database=' . $this->database()];
+        self::assertSame(0, $this->cli($doctor)[0]);
+
+        // An interrupted prune changed the rows, and no snapshot was recorded for them.
+        (new SearchIndexStore($this->database()))->pruneMissingPaths(['src/A.php', 'src/B.php']);
+
+        [$exit, $output] = $this->cli($doctor);
+        self::assertSame(1, $exit);
+        self::assertStringContainsString('[FAIL] map snapshot differs from search index', $output);
+    }
+
     private function searchIndexCommand(string $operation, string $database): string
     {
-        return 'agent-map search-index ' . $operation . ' --root=' . $this->root . ' --index=' . $this->map() . ' --database=' . $database;
+        return SearchReadinessInspector::recoveryCommand($operation, (new IndexReader())->read($this->map()), $this->map(), $database);
     }
 
     /** @return list<string> */
@@ -230,7 +280,7 @@ final class RelationFreeReadCommandTest extends TestCase
 
     private function map(): string
     {
-        return $this->root . '/map.json';
+        return $this->root . '/' . $this->mapFile;
     }
 
     private function database(): string

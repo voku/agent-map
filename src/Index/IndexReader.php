@@ -318,7 +318,7 @@ final class IndexReader
         }
 
         if (str_ends_with(strtolower($file), '.toon')) {
-            return $this->read($file);
+            return $this->read($file, $needsRelations, $sections);
         }
 
         $handle = fopen($file, 'rb');

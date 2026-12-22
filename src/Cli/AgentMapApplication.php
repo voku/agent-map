@@ -406,6 +406,11 @@ final readonly class AgentMapApplication
                     $mapPaths[] = $file->path;
                 }
                 $pruned = $store->pruneMissingPaths($mapPaths);
+                // An interrupted refresh committed these chunks and stopped before it embedded them.
+                $unembedded = $store->enableVectorSupport() ? $store->pathsMissingVectors() : [];
+                if ($unembedded !== []) {
+                    $this->embedChunks($store, $unembedded);
+                }
                 $store->setMeta('map_snapshot', $index->fingerprint === null ? 'sha256:none' : $index->fingerprint->sourceDigest);
                 $store->setMeta('chunk_policy_version', (string)\voku\AgentMap\Search\ChunkPolicy::VERSION);
 
@@ -429,10 +434,10 @@ final readonly class AgentMapApplication
             $mapPaths[] = $file->path;
         }
         $pruned = $store->pruneMissingPaths($mapPaths);
+        // The snapshot goes last: a refresh that stops while embedding must not pass as current.
+        $vectorNote = $this->embedChunks($store, $changedPaths);
         $store->setMeta('map_snapshot', $index->fingerprint === null ? 'sha256:none' : $index->fingerprint->sourceDigest);
         $store->setMeta('chunk_policy_version', (string)\voku\AgentMap\Search\ChunkPolicy::VERSION);
-
-        $vectorNote = $this->embedChunks($store, $changedPaths);
 
         echo 'Indexed ' . (count($chunks) - $skipped) . ' chunk(s) from ' . count($index->files) . ' file(s) into ' . $options->database . "\n";
         echo '- ' . $vectorNote . "\n";
@@ -459,6 +464,10 @@ final readonly class AgentMapApplication
     private function embedChunks(SearchIndexStore $store, ?array $changedPaths): string
     {
         $provider = $changedPaths === null ? null : $this->corpusProvider($store);
+        if ($provider !== null) {
+            // Files that an interrupted refresh left without vectors no longer count as changed.
+            $changedPaths = array_values(array_unique([...$changedPaths, ...$store->pathsMissingVectors()]));
+        }
 
         return SearchVectorSync::sync($store, $provider, $changedPaths);
     }
@@ -478,7 +487,7 @@ final readonly class AgentMapApplication
     private function searchIndexDoctor(AgentMapIndex $index, SearchIndexStore $store): int
     {
         $mapSnapshot = $index->fingerprint === null ? 'sha256:none' : $index->fingerprint->sourceDigest;
-        $indexSnapshot = $store->meta('map_snapshot') ?? 'sha256:none';
+        $indexSnapshot = $store->meta('map_snapshot'); // null: the rows belong to no recorded snapshot
         $failures = $store->integrityFailures();
 
         echo "[OK] SQLite available\n";
