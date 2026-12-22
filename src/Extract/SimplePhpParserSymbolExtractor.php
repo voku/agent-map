@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace voku\AgentMap\Extract;
 
 use Composer\Autoload\ClassLoader;
+use PhpToken;
 use Throwable;
 use voku\AgentMap\Index\MethodEntry;
 use voku\AgentMap\Index\ParameterEntry;
@@ -238,11 +239,11 @@ final readonly class SimplePhpParserSymbolExtractor implements SymbolExtractor
     private function renderAttributeValue(mixed $value): string
     {
         if ($value instanceof PHPAttributeExpression) {
-            return $value->expression;
+            return $this->renderAttributeExpression($value->expression);
         }
 
         if (is_string($value)) {
-            return "'" . addslashes($value) . "'";
+            return PhpStringLiteral::isUtf8($value) ? "'" . addslashes($value) . "'" : PhpStringLiteral::escaped($value);
         }
 
         if (is_bool($value)) {
@@ -280,9 +281,32 @@ final readonly class SimplePhpParserSymbolExtractor implements SymbolExtractor
             return (string) $key;
         }
 
+        if (!PhpStringLiteral::isUtf8($key)) {
+            return PhpStringLiteral::escaped($key);
+        }
+
         $escaped = str_replace(['\\', "'"], ['\\\\', "\\'"], $key);
 
         return "'" . $escaped . "'";
+    }
+
+    /**
+     * The parser prints some strings with their raw bytes, for example every single-quoted string of a Latin-1 file.
+     */
+    private function renderAttributeExpression(string $expression): string
+    {
+        if (PhpStringLiteral::isUtf8($expression)) {
+            return $expression;
+        }
+
+        $rendered = '';
+        foreach (array_slice(PhpToken::tokenize('<?php ' . $expression), 1) as $token) {
+            $rendered .= $token->is(T_CONSTANT_ENCAPSED_STRING) && !PhpStringLiteral::isUtf8($token->text)
+                ? PhpStringLiteral::reescaped($token->text)
+                : $token->text;
+        }
+
+        return $rendered;
     }
 
     /**

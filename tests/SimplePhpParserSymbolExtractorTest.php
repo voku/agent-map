@@ -417,6 +417,46 @@ final class SimplePhpParserSymbolExtractorTest extends TestCase
         );
     }
 
+    public function testRendersAttributeTextOutsideUtf8AsPhpEscapes(): void
+    {
+        // Pure ASCII source: only the values hold bytes that JSON and TOON cannot carry.
+        $file = $this->write('EscapedBytes', <<<'PHP'
+        <?php
+
+        #[Rule(['single', "\x82\n"], ["\xFF" => "\$a \"\\ ö \xF6"], "ö\n")]
+        #[Rule("\xED\xA0\x80" . Example::NAME . 'plain')]
+        final class Example
+        {
+            public const string NAME = 'name';
+        }
+        PHP);
+
+        $result = (new SimplePhpParserSymbolExtractor())->extract($file);
+
+        self::assertTrue($result->ok);
+        self::assertSame(
+            [
+                'Rule([\'single\', "\x82\n"], ["\xFF" => "\$a \"\\\\ ö \xF6"], \'ö' . "\n" . '\')',
+                'Rule("\xED\xA0\x80" . \Example::NAME . \'plain\')',
+            ],
+            $result->symbols[0]->attributes,
+        );
+    }
+
+    public function testRendersAttributeTextOfALatin1FileAsPhpEscapes(): void
+    {
+        $file = $this->write('Latin1Attribute', "<?php\n#[Rule('Gr\xF6\xDFe', 'it\\'s \xF6' . Example::NAME . 'x')]\n"
+            . "final class Example { public const string NAME = 'name'; }\n");
+
+        $result = (new SimplePhpParserSymbolExtractor())->extract($file);
+
+        self::assertTrue($result->ok);
+        self::assertSame(
+            ['Rule("Gr\xF6\xDFe", "it\'s \xF6" . \Example::NAME . \'x\')'],
+            $result->symbols[0]->attributes,
+        );
+    }
+
     public function testExtractsAbstractFinalByReferenceAndVariadicMetadata(): void
     {
         $file = $this->write('Metadata', <<<'PHP'

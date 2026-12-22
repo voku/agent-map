@@ -72,6 +72,33 @@ final class AgentMapIndexTest extends TestCase
         );
     }
 
+    public function testNamesTheTextOutsideUtf8AndKeepsThePreviousMap(): void
+    {
+        $index = new AgentMapIndex('2.0', $this->root, 'test', [
+            new FileEntry('src/Size.php', 'sha256:size', '', [new SymbolEntry('class', "Gr\xF6sse", "Gr\xF6sse", 1, 1)]),
+        ]);
+
+        foreach (['json', 'toon'] as $format) {
+            $path = $this->root . '/map.' . $format;
+            (new IndexWriter())->write($this->index(), $path, $format);
+            $published = file_get_contents($path);
+
+            try {
+                (new IndexWriter())->write($index, $path, $format);
+                self::fail('A name outside UTF-8 must not be written as ' . $format . '.');
+            } catch (RuntimeException $exception) {
+                self::assertSame(
+                    'Unable to write the map: src/Size.php contains the name or type "Gr\xF6sse", which is not valid UTF-8.'
+                    . ' Convert the file to UTF-8, or leave it out with --exclude.',
+                    $exception->getMessage(),
+                );
+            }
+
+            self::assertSame($published, file_get_contents($path));
+            self::assertSame([], glob($this->root . '/*.tmp-*'));
+        }
+    }
+
     public function testReaderFallsBackToJsonWhenToonExtensionContainsJson(): void
     {
         $path = $this->root . '/map.toon';

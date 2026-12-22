@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace voku\AgentMap\Index;
 
 use RuntimeException;
+use Throwable;
+use voku\AgentMap\Extract\PhpStringLiteral;
 use voku\AgentMap\MapArtifactPaths;
 use voku\AgentMap\Store\CanonicalArrayNormalizer;
 use voku\AgentMap\Store\CanonicalToonEncoder;
@@ -66,8 +68,14 @@ final readonly class IndexWriter
             $temporary = $file . '.tmp-' . getmypid();
             $temporaryRelations = $relationsFile . '.tmp-' . getmypid();
 
-            $this->writePayload($payload, $temporary, $format);
-            $this->writePayload($relationsPayload, $temporaryRelations, $format);
+            try {
+                $this->writePayload($payload, $temporary, $format);
+                $this->writePayload($relationsPayload, $temporaryRelations, $format);
+            } catch (Throwable $exception) {
+                @unlink($temporary);
+                @unlink($temporaryRelations);
+                throw $exception;
+            }
 
             if (!rename($temporary, $file)) {
                 @unlink($temporary);
@@ -111,7 +119,7 @@ final readonly class IndexWriter
     {
         match ($format) {
             'json' => $this->writeJson($payload, $temporary),
-            'toon' => $this->writeString($this->toonEncoder->encode($payload), $temporary),
+            'toon' => $this->writeToon($payload, $temporary),
             default => throw new RuntimeException('Unsupported index format: ' . $format),
         };
     }
@@ -162,8 +170,16 @@ final readonly class IndexWriter
         }
     }
 
-    private function writeString(string $content, string $temporary): void
+    /**
+     * @param array<string, mixed> $payload
+     */
+    private function writeToon(array $payload, string $temporary): void
     {
+        $content = $this->toonEncoder->encode($payload);
+        // The TOON encoder accepts any bytes, but no reader could compute the digest of such a map.
+        if (!PhpStringLiteral::isUtf8($content)) {
+            throw new RuntimeException($this->invalidText($payload) ?? 'Unable to encode index TOON.');
+        }
         if (file_put_contents($temporary, $content) === false) {
             throw new RuntimeException('Unable to write temporary index: ' . $temporary);
         }
@@ -181,9 +197,45 @@ final readonly class IndexWriter
     {
         $json = json_encode($value, JSON_UNESCAPED_SLASHES);
         if (!is_string($json)) {
-            throw new RuntimeException('Unable to encode index JSON.');
+            $reason = json_last_error_msg();
+            throw new RuntimeException($this->invalidText($value) ?? 'Unable to encode index JSON: ' . $reason);
         }
 
         return $json;
+    }
+
+    /**
+     * Names the first text in the payload that is not UTF-8, and the file it belongs to.
+     */
+    private function invalidText(mixed $value, ?string $file = null): ?string
+    {
+        if (is_string($value)) {
+            if (PhpStringLiteral::isUtf8($value)) {
+                return null;
+            }
+
+            $text = PhpStringLiteral::escaped($value);
+
+            return $file === null
+                ? 'Unable to write the map: ' . $text . ' is not valid UTF-8.'
+                : 'Unable to write the map: ' . $file . ' contains the name or type ' . $text
+                    . ', which is not valid UTF-8. Convert the file to UTF-8, or leave it out with --exclude.';
+        }
+        if (!is_array($value)) {
+            return null;
+        }
+
+        $path = $value['path'] ?? $value['file'] ?? null;
+        if (is_string($path) && PhpStringLiteral::isUtf8($path)) {
+            $file = $path;
+        }
+        foreach ($value as $key => $item) {
+            $found = $this->invalidText($key, $file) ?? $this->invalidText($item, $file);
+            if ($found !== null) {
+                return $found;
+            }
+        }
+
+        return null;
     }
 }

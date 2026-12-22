@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## Unreleased
+
+### Fixed
+
+- An attribute with bytes that are not UTF-8 no longer stops the build with "Unable to encode index JSON." One such attribute, for example `#[TestWith(["\x82\n"])]` in the tests of `symfony/console`, was enough. The map now holds this text as a PHP string with escapes, `"\x82\n"`. All other attributes are written as before.
+
+- When a name, a type or a file name is not UTF-8, the build still stops, but the error now names the file and the text, and says what to do. Such a build no longer replaces an existing TOON map with a broken one, and no longer leaves a temporary file behind.
+
 ## 0.26.16 - 2026-12-22
 
 ### Changed

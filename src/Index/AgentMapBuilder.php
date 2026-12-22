@@ -10,6 +10,7 @@ use voku\AgentMap\Build\SemanticAnalysisResult;
 use voku\AgentMap\Build\SemanticAnalyzer;
 use voku\AgentMap\Build\StructuralOnlySemanticAnalyzer;
 use voku\AgentMap\Extract\LanguageRoutingSymbolExtractor;
+use voku\AgentMap\Extract\PhpStringLiteral;
 use voku\AgentMap\Extract\ProjectRootAware;
 use voku\AgentMap\Extract\SimplePhpParserSymbolExtractor;
 use voku\AgentMap\Extract\SymbolExtractor;
@@ -200,6 +201,13 @@ final readonly class AgentMapBuilder
         $uncachedAbsolutes = [];
 
         foreach ($relatives as $relative) {
+            if (!PhpStringLiteral::isUtf8($relative)) {
+                throw new RuntimeException(
+                    'Unable to map ' . PhpStringLiteral::escaped($relative)
+                    . ': the file name is not valid UTF-8. Rename the file, or leave it out with --exclude.',
+                );
+            }
+
             $absolute = $realRoot . '/' . $relative;
             $sha256 = hash_file('sha256', $absolute);
             if (!is_string($sha256)) {
