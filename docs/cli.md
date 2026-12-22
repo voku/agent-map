@@ -49,6 +49,8 @@ a stale map, `refresh` re-chunks only what moved, and `doctor` reports drift bet
 and the stored index. `--semantic` adds embedding-backed ranking when a corpus provider is available;
 without it the ranking stays lexical.
 
+`search` only reads the index. Without one it exits 1 and names the build command.
+
 Search is **conditional**: it needs a SQLite build with FTS5 and a configured search database, and it
 reports that plainly instead of returning an empty result that looks like an answer. Literal strings,
 configuration, templates and file-name questions stay native text-search shapes - see

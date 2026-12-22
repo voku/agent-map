@@ -511,8 +511,8 @@ final readonly class AgentMapApplication
             return 1;
         }
 
-        $index = $this->readIndex($options->index, $options->root);
-        $store = new SearchIndexStore($this->absolute($options->root, $options->database));
+        $index = $this->readIndex($options->index, $options->root, ['files']);
+        $store = SearchIndexStore::openReadOnly($this->absolute($options->root, $options->database));
         $result = (new HybridSearch(embeddings: $options->semantic ? $this->corpusProvider($store) : null))
             ->search($index, $store, (string)$options->argument, $options->limit);
 
@@ -558,8 +558,8 @@ final readonly class AgentMapApplication
             return 1;
         }
 
-        $index = $this->readIndex($options->index, $options->root);
-        $store = new SearchIndexStore($this->absolute($options->root, $options->database));
+        $index = $this->readIndex($options->index, $options->root, ['files']);
+        $store = SearchIndexStore::openReadOnly($this->absolute($options->root, $options->database));
         $provider = $options->semantic ? $this->corpusProvider($store) : null;
         $report = (new SearchBenchmark(new HybridSearch(embeddings: $provider), $provider))
             ->run($index, $store, $this->absolute($options->root, $options->cases));
@@ -738,7 +738,7 @@ final readonly class AgentMapApplication
 
     private function related(CliOptions $options): int
     {
-        $index = $this->currentIndexForRead($options);
+        $index = $this->currentIndexForRead($options, ['files']);
         $result = $index->query((string) $options->argument);
         $sourceMatches = array_values(array_filter($result->files, fn (FileEntry $file): bool => !$this->looksLikeTestPath($file->path)));
         if ($sourceMatches === []) {
@@ -882,9 +882,10 @@ final readonly class AgentMapApplication
         return [$rebuilt, null];
     }
 
-    private function currentIndexForRead(CliOptions $options): AgentMapIndex
+    /** @param list<string>|null $sections the sections the answer needs, or null for the whole map */
+    private function currentIndexForRead(CliOptions $options, ?array $sections = null): AgentMapIndex
     {
-        $index = $this->readIndex($options->index, $options->root);
+        $index = $this->readIndex($options->index, $options->root, $sections);
         $builder = $this->builder($options);
         $semanticScope = $this->recordedSemanticScope($index);
 
@@ -902,6 +903,10 @@ final readonly class AgentMapApplication
 
         if ($index->staleEntries() === [] && !$semanticInputsChanged) {
             return $index;
+        }
+        if ($sections !== null) {
+            // A repair patches the whole map.
+            return $this->currentIndexForRead($options);
         }
         // A repair without --phpstan-config would rebuild a map built on another configuration with
         // the default one. It refuses exactly as `refresh` does, before anything is written.

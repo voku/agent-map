@@ -44,19 +44,19 @@ final class SearchRefreshSnapshotReconcileTest extends TestCase
         $database = $this->root . '/search.sqlite';
 
         self::assertSame(0, $this->cli(['build', '--root=' . $this->root, '--paths=src', '--out=' . $index, '--backend=structural']));
-        self::assertSame(0, $this->cli(['search', 'build', '--index=' . $index, '--database=' . $database]));
-        self::assertSame(0, $this->cli(['search', 'doctor', '--index=' . $index, '--database=' . $database]));
+        self::assertSame(0, $this->cli(['search-index', 'build', '--index=' . $index, '--database=' . $database]));
+        self::assertSame(0, $this->cli(['search-index', 'doctor', '--index=' . $index, '--database=' . $database]));
 
         // Drop one file from the scope. No surviving file changes, but the map
         // identity does - exactly the case the early return used to skip.
         unlink($this->root . '/src/Dropped.php');
         self::assertSame(0, $this->cli(['build', '--root=' . $this->root, '--paths=src', '--out=' . $index, '--backend=structural']));
 
-        self::assertSame(0, $this->cli(['search', 'refresh', '--index=' . $index, '--database=' . $database]));
+        self::assertSame(0, $this->cli(['search-index', 'refresh', '--index=' . $index, '--database=' . $database]));
 
         self::assertSame(
             0,
-            $this->cli(['search', 'doctor', '--index=' . $index, '--database=' . $database]),
+            $this->cli(['search-index', 'doctor', '--index=' . $index, '--database=' . $database]),
             'a refresh that reports "up to date" must leave doctor satisfied, not permanently mismatched',
         );
     }
