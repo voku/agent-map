@@ -15,7 +15,6 @@ use voku\AgentMap\Cli\AgentMapApplication;
 use voku\AgentMap\Index\IndexReader;
 use voku\AgentMap\MapArtifactPaths;
 use voku\AgentMap\Search\HybridSearch;
-use voku\AgentMap\Search\SearchIndexRefreshRequiredException;
 use voku\AgentMap\Search\SearchIndexStore;
 
 /**
@@ -99,20 +98,11 @@ final class RelationFreeReadCommandTest extends TestCase
     {
         $this->requireFts5();
 
-        $process = proc_open(
-            [\PHP_BINARY, dirname(__DIR__) . '/bin/agent-map', 'search', 'retry', '--root=' . $this->root, '--index=' . $this->map(), '--database=' . $this->database()],
-            [1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
-            $pipes,
-        );
-        self::assertIsResource($process);
-        $output = (string) stream_get_contents($pipes[1]);
-        $error = (string) stream_get_contents($pipes[2]);
-        fclose($pipes[1]);
-        fclose($pipes[2]);
+        [$exit, $output, $error] = $this->process(['search', 'retry', '--index=' . $this->map(), '--database=' . $this->database()]);
 
-        self::assertSame(1, proc_close($process));
+        self::assertSame(1, $exit);
         self::assertSame('', $output);
-        self::assertStringContainsString('agent-map search-index build', $error);
+        self::assertStringContainsString($this->searchIndexCommand('build', $this->database()), $error);
         self::assertFileDoesNotExist($this->database());
     }
 
@@ -144,15 +134,15 @@ final class RelationFreeReadCommandTest extends TestCase
         copy($this->database() . '-journal', $copy . '-journal');
         $writer->exec('ROLLBACK');
 
-        try {
-            SearchIndexStore::openReadOnly($copy);
-            self::fail('An index with an unfinished write must not answer.');
-        } catch (SearchIndexRefreshRequiredException $exception) {
-            self::assertStringContainsString('agent-map search-index refresh', $exception->getMessage());
-        }
+        $search = ['search', 'retry upload', '--index=' . $this->map(), '--database=' . $copy];
+        [$exit, , $error] = $this->process($search);
+        self::assertSame(1, $exit);
+        self::assertStringContainsString('was interrupted', $error);
+        // The default database is another file: without its path the advice would repair the wrong index.
+        self::assertStringContainsString($this->searchIndexCommand('refresh', $copy), $error);
 
         self::assertSame(0, $this->cli(['search-index', 'refresh', '--index=' . $this->map(), '--database=' . $copy])[0]);
-        [$exit, $output] = $this->cli(['search', 'retry upload', '--index=' . $this->map(), '--database=' . $copy]);
+        [$exit, $output] = $this->cli($search);
         self::assertSame(0, $exit);
         self::assertStringContainsString('src/A.php', $output);
     }
@@ -187,6 +177,28 @@ final class RelationFreeReadCommandTest extends TestCase
 
         self::assertFalse($result['degraded']);
         self::assertSame('structural+lexical+semantic', $result['effective_mode']);
+    }
+
+    public function testTheSearchIndexIsBuiltWithoutTheRelationsFile(): void
+    {
+        $this->buildSearchIndex();
+        $expected = SearchIndexStore::openReadOnly($this->database())->allChunkContents();
+        self::assertNotSame([], $expected);
+
+        // A map whose relations file is broken must not block the refresh that `search` asks for.
+        unlink($this->database());
+        unlink(MapArtifactPaths::relationsFileFor($this->map()));
+        IndexReader::clearCache();
+        $this->buildSearchIndex();
+
+        self::assertSame($expected, SearchIndexStore::openReadOnly($this->database())->allChunkContents());
+        self::assertSame(0, $this->cli(['search-index', 'refresh', '--index=' . $this->map(), '--database=' . $this->database()])[0]);
+        self::assertSame(0, $this->cli(['search-index', 'doctor', '--index=' . $this->map(), '--database=' . $this->database()])[0]);
+    }
+
+    private function searchIndexCommand(string $operation, string $database): string
+    {
+        return 'agent-map search-index ' . $operation . ' --root=' . $this->root . ' --index=' . $this->map() . ' --database=' . $database;
     }
 
     /** @return list<string> */
@@ -224,6 +236,27 @@ final class RelationFreeReadCommandTest extends TestCase
     private function database(): string
     {
         return $this->root . '/search.sqlite';
+    }
+
+    /**
+     * @param list<string> $arguments
+     *
+     * @return array{int, string, string} exit code, output, errors
+     */
+    private function process(array $arguments): array
+    {
+        $process = proc_open(
+            [\PHP_BINARY, dirname(__DIR__) . '/bin/agent-map', ...$arguments, '--root=' . $this->root],
+            [1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+            $pipes,
+        );
+        self::assertIsResource($process);
+        $output = (string) stream_get_contents($pipes[1]);
+        $error = (string) stream_get_contents($pipes[2]);
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+
+        return [proc_close($process), $output, $error];
     }
 
     /**

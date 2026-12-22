@@ -19,6 +19,9 @@ final class IndexReader
     /** Maximum number of decoded index instances to keep in memory. */
     public const MAX_CACHE_ENTRIES = 4;
 
+    /** Far longer than the two consecutive renames that publish a map. */
+    private const PUBLISH_GRACE_MICROSECONDS = 50_000;
+
     /** @var array<string, AgentMapIndex> */
     private static array $indexCache = [];
 
@@ -168,11 +171,15 @@ final class IndexReader
                     ));
                 }
                 if ($this->fromDifferentBuilds($data, $relData)) {
-                    if (file_get_contents($file) !== $content) {
-                        // A build published between the two reads above: read the pair it published.
-                        unset($data, $relData, $content, $relationsContent, $relationsBytes);
+                    // A build may have published during the reads above. It replaces the relations file right after
+                    // the symbols file, so a second look shortly afterwards finds the complete pair.
+                    foreach ([0, self::PUBLISH_GRACE_MICROSECONDS] as $wait) {
+                        usleep($wait);
+                        if (file_get_contents($file) !== $content || file_get_contents($relationsFile) !== $relationsContent) {
+                            unset($data, $relData, $content, $relationsContent, $relationsBytes);
 
-                        return $this->readUncollected($file, $loadRelations, $sections);
+                            return $this->readUncollected($file, $loadRelations, $sections);
+                        }
                     }
                     throw new RuntimeException(sprintf(
                         'Index %s and its relations companion %s come from different builds. Rebuild the map with agent-map build.',

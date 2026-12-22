@@ -29,9 +29,11 @@ use voku\AgentMap\Search\ChunkExtractor;
 use voku\AgentMap\Search\HybridSearch;
 use voku\AgentMap\Search\Embedding\CorpusEmbeddingProvider;
 use voku\AgentMap\Search\SearchBenchmark;
+use voku\AgentMap\Search\SearchIndexRefreshRequiredException;
 use voku\AgentMap\Search\SearchIndexStore;
 use voku\AgentMap\Search\SearchMaintenanceRequest;
 use voku\AgentMap\Search\SearchMaintenanceService;
+use voku\AgentMap\Search\SearchReadinessInspector;
 use voku\AgentMap\Search\SearchVectorSync;
 use voku\AgentMap\Inspect\ScopeInspector;
 use voku\AgentMap\Inspect\ScopeSelector;
@@ -372,7 +374,7 @@ final readonly class AgentMapApplication
             return 1;
         }
 
-        $index = $this->readIndex($options->index, $options->root);
+        $index = $this->readIndex($options->index, $options->root, ['files']);
         $store = new SearchIndexStore($this->absolute($options->root, $options->database));
 
         if ($subcommand === 'doctor') {
@@ -512,7 +514,7 @@ final readonly class AgentMapApplication
         }
 
         $index = $this->readIndex($options->index, $options->root, ['files']);
-        $store = SearchIndexStore::openReadOnly($this->absolute($options->root, $options->database));
+        $store = $this->openSearchIndex($options, $index);
         $result = (new HybridSearch(embeddings: $options->semantic ? $this->corpusProvider($store) : null))
             ->search($index, $store, (string)$options->argument, $options->limit);
 
@@ -545,6 +547,27 @@ final readonly class AgentMapApplication
         return 0;
     }
 
+    /** Opens the index for a query. A refusal names the command that repairs exactly this index. */
+    private function openSearchIndex(CliOptions $options, AgentMapIndex $index): SearchIndexStore
+    {
+        $database = $this->absolute($options->root, $options->database);
+        try {
+            return SearchIndexStore::openReadOnly($database);
+        } catch (RuntimeException $exception) {
+            $operation = match (true) {
+                !is_file($database) => 'build',
+                $exception instanceof SearchIndexRefreshRequiredException => 'refresh',
+                default => throw $exception,
+            };
+
+            throw new RuntimeException(
+                $exception->getMessage() . "\n  "
+                . SearchReadinessInspector::recoveryCommand($operation, $index, $options->index, $database),
+                previous: $exception,
+            );
+        }
+    }
+
     /**
      * `search benchmark` - the gate for every later ranking change. It reports each channel
      * separately, because an aggregate number would hide a hybrid ranking that wins on conceptual
@@ -559,7 +582,7 @@ final readonly class AgentMapApplication
         }
 
         $index = $this->readIndex($options->index, $options->root, ['files']);
-        $store = SearchIndexStore::openReadOnly($this->absolute($options->root, $options->database));
+        $store = $this->openSearchIndex($options, $index);
         $provider = $options->semantic ? $this->corpusProvider($store) : null;
         $report = (new SearchBenchmark(new HybridSearch(embeddings: $provider), $provider))
             ->run($index, $store, $this->absolute($options->root, $options->cases));

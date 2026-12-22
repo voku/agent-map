@@ -5,9 +5,9 @@ declare(strict_types=1);
 namespace voku\AgentMap\Tests;
 
 /**
- * Serves one map directory and switches to another when the relations file is first opened.
+ * Serves one map directory and switches to another when the relations file is opened for the nth time.
  *
- * That is what a reader sees when a build publishes after the reader decoded the symbols file.
+ * That is what a reader sees when a build publishes between its reads.
  */
 final class PublishDuringReadStream
 {
@@ -20,11 +20,14 @@ final class PublishDuringReadStream
 
     private static string $next = '';
 
+    private static int $opensUntilPublish = 0;
+
     /** @var resource */
     private $handle;
 
-    public static function register(string $published, string $next): void
+    public static function register(string $published, string $next, int $publishOnOpen = 1): void
     {
+        self::$opensUntilPublish = $publishOnOpen;
         self::$published = $published;
         self::$next = $next;
         stream_wrapper_register(self::SCHEME, self::class);
@@ -37,7 +40,7 @@ final class PublishDuringReadStream
 
     public function stream_open(string $path, string $mode): bool
     {
-        if (basename($path) === 'php-relations.json') {
+        if (basename($path) === 'php-relations.json' && --self::$opensUntilPublish === 0) {
             self::$published = self::$next;
         }
         $handle = is_file(self::real($path)) ? fopen(self::real($path), $mode) : false;

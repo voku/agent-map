@@ -6,6 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+### Changed
+
+- `search-index build`, `refresh` and `doctor` no longer decode the relations file, which they never used. A broken or missing relations file therefore no longer blocks the refresh that `search` asks for.
+
+### Fixed
+
+- An interrupted `search-index refresh` no longer passes as current. It committed the new rows first and recorded their map snapshot later. If it stopped in between and the source went back to the old state, every later refresh answered "up to date" while `search` returned wrong line numbers. The recorded snapshot is now dropped in the same transaction that changes the rows. An index that an earlier version left in this state needs one `search-index build`.
+
+- `search` reads its hits and their map snapshot from one state of the index. Before, a refresh could commit between the two reads, and the result then named the new snapshot for old line numbers. `SearchIndexStore::readConsistently()` does the same for other callers.
+
+- A map read that meets a build between the publication of its two files reads again. Before, it could be refused with the advice to rebuild, although the build had just finished.
+
+- When `search` refuses a missing, interrupted or WAL-mode index, it prints the complete command for that index, with `--root`, `--index` and `--database`.
+
 ## 0.26.14 - 2026-12-22
 
 ### Fixed

@@ -60,6 +60,15 @@ final readonly class HybridSearch
      */
     public function search(AgentMapIndex $index, SearchIndexStore $store, string $query, int $limit = 10): array
     {
+        // The result names the snapshot of its rows, so both have to come from one state of the index.
+        return $store->readConsistently(fn (): array => $this->fuse($index, $store, $query, $limit));
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function fuse(AgentMapIndex $index, SearchIndexStore $store, string $query, int $limit): array
+    {
         $plan = $this->planner->plan($query);
 
         $semanticRows = [];
