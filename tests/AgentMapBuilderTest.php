@@ -48,6 +48,26 @@ final class AgentMapBuilderTest extends TestCase
         self::assertSame(['Alpha.php', 'Beta.php', 'Gamma.php'], $this->relativeCalls($extractor->extractCalls));
     }
 
+    public function testBuildDoesNotReuseCachedSymbolsOfAnOlderCacheVersion(): void
+    {
+        $build = function (): array {
+            $extractor = new RecordingExtractor();
+            (new AgentMapBuilder(extractor: $extractor, semanticAnalyzer: new StructuralOnlySemanticAnalyzer()))->build($this->root, ['src'], []);
+
+            return $this->relativeCalls($extractor->extractCalls);
+        };
+        $build();
+        self::assertSame([], $build(), 'Fixture precondition: an unchanged tree is served from the cache.');
+
+        $file = MapArtifactPaths::forProject($this->root)->structuralCache();
+        $cache = json_decode((string) file_get_contents($file), true, 512, JSON_THROW_ON_ERROR);
+        self::assertIsArray($cache);
+        $cache['cache_version'] = 1;
+        file_put_contents($file, json_encode($cache, JSON_THROW_ON_ERROR));
+
+        self::assertSame(['Alpha.php', 'Beta.php', 'Gamma.php'], $build());
+    }
+
     public function testBuildProducesSchemaTwoHashesStatusesAndFingerprint(): void
     {
         $index = (new AgentMapBuilder(semanticAnalyzer: new StructuralOnlySemanticAnalyzer()))->build($this->root, ['src'], []);

@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+### Changed
+
+- Require `voku/simple-php-code-parser ^0.22.17`. **A PHP file with a syntax error now always fails the build**, as documented. Older parsers hid errors that they could recover from, such as `$value = ;`: the file was indexed as if it were complete. Fix the file, or leave it out with `--exclude`; see [UPGRADING.md](UPGRADING.md). Maps of code without syntax errors are unchanged. The first build after the update reads every PHP file again, because results cached with an older parser are not reused.
+
 ## 0.26.15 - 2026-12-22
 
 ### Changed

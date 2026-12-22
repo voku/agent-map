@@ -1,5 +1,12 @@
 # Upgrading
 
+## PHP files with syntax errors fail the build
+
+agent-map now requires `voku/simple-php-code-parser ^0.22.17`, which reports every syntax error. Before, some errors
+went unnoticed and the broken file was indexed as if it were complete. `build` and `refresh` now stop with
+`Parsing failed for <file>` and exit 1. Fix the file, or leave out files that are broken on purpose, such as test
+fixtures, with `--exclude`, for example `--exclude='~/fixtures/broken/~'`.
+
 ## `.phtml` templates are indexed
 
 The map now includes `.phtml` files under `--paths` (default `.`). A project with plain PHP templates gets more files,

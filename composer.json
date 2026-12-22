@@ -54,7 +54,7 @@
     "helgesverre/toon": "^3.1",
     "nikic/php-parser": "^5.0",
     "voku/agent-graph": "^0.3.3",
-    "voku/simple-php-code-parser": "^0.22.15",
+    "voku/simple-php-code-parser": "^0.22.17",
     "voku/stop-words": "^2.0"
   },
   "require-dev": {

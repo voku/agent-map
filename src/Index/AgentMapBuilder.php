@@ -32,8 +32,11 @@ final readonly class AgentMapBuilder
         SourceLanguage::TYPESCRIPT => 'typescript-compiler',
     ];
 
-    /** Raise this whenever the cached structural payload changes shape. */
-    private const STRUCTURAL_CACHE_VERSION = 1;
+    /**
+     * Raise this whenever the cached structural payload changes shape, or a newly required parser
+     * version returns something else for an unchanged file: entries are keyed by source hash only.
+     */
+    private const STRUCTURAL_CACHE_VERSION = 2;
 
     private SemanticAnalyzer $semanticAnalyzer;
 

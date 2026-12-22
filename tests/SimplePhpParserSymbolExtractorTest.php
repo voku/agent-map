@@ -461,6 +461,29 @@ final class SimplePhpParserSymbolExtractorTest extends TestCase
         self::assertNotNull($result->error);
     }
 
+    public function testReportsFailureForASyntaxErrorThatTheParserRecoversFrom(): void
+    {
+        // php-parser skips the broken statement and still returns the class, so without the error
+        // the file would look complete.
+        $file = $this->write('Recovered', <<<'PHP'
+        <?php
+
+        class Recovered
+        {
+            public function run(): void
+            {
+                $value = ;
+            }
+        }
+        PHP);
+
+        $result = (new SimplePhpParserSymbolExtractor())->extract($file);
+
+        self::assertFalse($result->ok);
+        self::assertSame([], $result->symbols);
+        self::assertStringContainsString('Syntax error', (string) $result->error);
+    }
+
     private function write(string $className, string $code): string
     {
         $file = $this->root . '/' . $className . '.php';
