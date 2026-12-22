@@ -6,9 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+## 0.26.15 - 2026-12-22
+
 ### Changed
 
-- `search-index build`, `refresh` and `doctor` no longer decode the relations file, which they never used. A broken or missing relations file therefore no longer blocks the refresh that `search` asks for.
+- `search-index build`, `refresh` and `doctor` no longer decode the relations file, which they never used. A broken or missing relations file therefore no longer blocks the refresh that `search` asks for, for JSON and TOON maps.
 
 ### Fixed
 
@@ -19,6 +21,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A map read that meets a build between the publication of its two files reads again. Before, it could be refused with the advice to rebuild, although the build had just finished.
 
 - When `search` refuses a missing, interrupted or WAL-mode index, it prints the complete command for that index, with `--root`, `--index` and `--database`.
+
+- `search-index refresh` also embeds chunks that an interrupted refresh left without vectors. Before, it answered "up to date", and semantic search did not find these chunks until their file changed again.
 
 ## 0.26.14 - 2026-12-22
 
