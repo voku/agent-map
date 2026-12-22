@@ -1,0 +1,247 @@
+<?php
+
+declare(strict_types=1);
+
+namespace voku\AgentMap\Tests;
+
+use FilesystemIterator;
+use PDO;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\TestCase;
+use RecursiveDirectoryIterator;
+use RecursiveIteratorIterator;
+use RuntimeException;
+use voku\AgentMap\Cli\AgentMapApplication;
+use voku\AgentMap\Index\IndexReader;
+use voku\AgentMap\MapArtifactPaths;
+use voku\AgentMap\Search\HybridSearch;
+use voku\AgentMap\Search\SearchIndexRefreshRequiredException;
+use voku\AgentMap\Search\SearchIndexStore;
+
+/**
+ * `related` and `search` answer from the symbols file, and `search` only reads its database.
+ *
+ * Decoding the relations is most of the time and memory of a read on a large map. Taking the
+ * relations file away is the check: it does not depend on how fast the machine is.
+ */
+final class RelationFreeReadCommandTest extends TestCase
+{
+    private string $root;
+
+    protected function setUp(): void
+    {
+        $this->root = sys_get_temp_dir() . '/agent-map-relation-free-' . bin2hex(random_bytes(6));
+        mkdir($this->root . '/src', 0o775, true);
+        foreach (['A', 'B', 'C'] as $name) {
+            $this->writeClass($name);
+        }
+        file_put_contents($this->root . '/cases.json', json_encode(['cases' => [
+            ['id' => 'one', 'category' => 'exact', 'query' => 'retry upload', 'expected' => ['method:Demo\\A::attempt']],
+        ]], JSON_THROW_ON_ERROR));
+        [$exit] = $this->cli(['build', '--paths=src', '--out=' . $this->map(), '--backend=structural']);
+        self::assertSame(0, $exit);
+    }
+
+    protected function tearDown(): void
+    {
+        IndexReader::clearCache();
+        $files = new RecursiveIteratorIterator(
+            new RecursiveDirectoryIterator($this->root, FilesystemIterator::SKIP_DOTS),
+            RecursiveIteratorIterator::CHILD_FIRST,
+        );
+        /** @var \SplFileInfo $file */
+        foreach ($files as $file) {
+            $file->isDir() ? rmdir($file->getPathname()) : unlink($file->getPathname());
+        }
+        rmdir($this->root);
+    }
+
+    /** @return iterable<string, array{list<string>}> */
+    public static function relationFreeCommands(): iterable
+    {
+        yield 'related' => [['related', 'Demo\\A']];
+        yield 'search' => [['search', 'retry upload', '--format=json']];
+        yield 'search benchmark' => [['search', 'benchmark', '--format=json', '--cases=cases.json']];
+    }
+
+    /** @param list<string> $command */
+    #[DataProvider('relationFreeCommands')]
+    public function testTheAnswerNeedsNoRelationsFile(array $command): void
+    {
+        if ($command[0] === 'search') {
+            $this->buildSearchIndex();
+            $command[] = '--database=' . $this->database();
+        }
+        $command[] = '--index=' . $this->map();
+        [$exit, $expected] = $this->cli($command);
+        self::assertSame(0, $exit);
+        self::assertNotSame('', $expected);
+
+        unlink(MapArtifactPaths::relationsFileFor($this->map()));
+        IndexReader::clearCache();
+
+        self::assertSame([0, $expected], $this->cli($command));
+    }
+
+    public function testRelatedStillRepairsAStaleMap(): void
+    {
+        $this->writeClass('A', 'added');
+
+        [$exit, $output] = $this->cli(['related', 'Demo\\A', '--index=' . $this->map(), '--backend=structural']);
+
+        self::assertSame(0, $exit);
+        self::assertStringContainsString('added', $output);
+        // The repair publishes the whole map, relations included.
+        self::assertSame([], (new IndexReader())->read($this->map())->staleEntries());
+    }
+
+    public function testSearchRefusesAMissingIndexInsteadOfCreatingAnEmptyOne(): void
+    {
+        $this->requireFts5();
+
+        $process = proc_open(
+            [\PHP_BINARY, dirname(__DIR__) . '/bin/agent-map', 'search', 'retry', '--root=' . $this->root, '--index=' . $this->map(), '--database=' . $this->database()],
+            [1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+            $pipes,
+        );
+        self::assertIsResource($process);
+        $output = (string) stream_get_contents($pipes[1]);
+        $error = (string) stream_get_contents($pipes[2]);
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+
+        self::assertSame(1, proc_close($process));
+        self::assertSame('', $output);
+        self::assertStringContainsString('agent-map search-index build', $error);
+        self::assertFileDoesNotExist($this->database());
+    }
+
+    public function testSearchAnswersWhileAnotherProcessWritesTheIndex(): void
+    {
+        $this->buildSearchIndex();
+        $writer = new PDO('sqlite:' . $this->database(), null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+        $writer->exec('BEGIN IMMEDIATE');
+        try {
+            [$exit, $output] = $this->cli(['search', 'retry upload', '--index=' . $this->map(), '--database=' . $this->database()]);
+        } finally {
+            $writer->exec('ROLLBACK');
+        }
+
+        self::assertSame(0, $exit);
+        self::assertStringContainsString('src/A.php', $output);
+    }
+
+    public function testAnInterruptedWriteAsksForARefreshThatRepairsTheIndex(): void
+    {
+        $this->buildSearchIndex();
+        // Copying the files in the middle of a large transaction gives what a killed writer leaves.
+        $copy = $this->root . '/interrupted.sqlite';
+        $writer = new PDO('sqlite:' . $this->database(), null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+        $writer->exec('PRAGMA cache_size = 1');
+        $writer->exec('BEGIN IMMEDIATE');
+        $writer->exec("INSERT INTO search_meta VALUES ('filler', hex(zeroblob(500000)))");
+        copy($this->database(), $copy);
+        copy($this->database() . '-journal', $copy . '-journal');
+        $writer->exec('ROLLBACK');
+
+        try {
+            SearchIndexStore::openReadOnly($copy);
+            self::fail('An index with an unfinished write must not answer.');
+        } catch (SearchIndexRefreshRequiredException $exception) {
+            self::assertStringContainsString('agent-map search-index refresh', $exception->getMessage());
+        }
+
+        self::assertSame(0, $this->cli(['search-index', 'refresh', '--index=' . $this->map(), '--database=' . $copy])[0]);
+        [$exit, $output] = $this->cli(['search', 'retry upload', '--index=' . $this->map(), '--database=' . $copy]);
+        self::assertSame(0, $exit);
+        self::assertStringContainsString('src/A.php', $output);
+    }
+
+    public function testEqualRankedHitsKeepTheirOrderAfterARefresh(): void
+    {
+        $this->buildSearchIndex();
+        $before = $this->rankedFiles();
+        self::assertSame(['src/A.php', 'src/B.php', 'src/C.php'], $before);
+
+        // The refresh replaces the chunks of A, which moves them behind B and C in the table.
+        $this->writeClass('A', 'other');
+        self::assertSame(0, $this->cli(['build', '--paths=src', '--out=' . $this->map(), '--backend=structural'])[0]);
+        self::assertSame(0, $this->cli(['search-index', 'refresh', '--index=' . $this->map(), '--database=' . $this->database()])[0]);
+        $this->writeClass('A');
+        self::assertSame(0, $this->cli(['build', '--paths=src', '--out=' . $this->map(), '--backend=structural'])[0]);
+        self::assertSame(0, $this->cli(['search-index', 'refresh', '--index=' . $this->map(), '--database=' . $this->database()])[0]);
+
+        self::assertSame($before, $this->rankedFiles());
+    }
+
+    public function testAReadOnlyIndexStillAnswersSemanticSearch(): void
+    {
+        $this->buildSearchIndex();
+        $store = SearchIndexStore::openReadOnly($this->database());
+        if (!$store->enableVectorSupport() || $store->vectorCount() === 0) {
+            self::markTestSkipped('This runtime has no usable sqlite-vec, so no vectors were written.');
+        }
+
+        $result = (new HybridSearch(embeddings: $store->semanticProvider()))
+            ->search((new IndexReader())->readSections($this->map(), ['files']), $store, 'retry upload', 3);
+
+        self::assertFalse($result['degraded']);
+        self::assertSame('structural+lexical+semantic', $result['effective_mode']);
+    }
+
+    /** @return list<string> */
+    private function rankedFiles(): array
+    {
+        return array_column(SearchIndexStore::openReadOnly($this->database())->searchLexical('retry upload', 3), 'file_path');
+    }
+
+    private function buildSearchIndex(): void
+    {
+        $this->requireFts5();
+        self::assertSame(0, $this->cli(['search-index', 'build', '--index=' . $this->map(), '--database=' . $this->database()])[0]);
+    }
+
+    private function requireFts5(): void
+    {
+        if (!SearchIndexStore::supportsFts5()) {
+            self::markTestSkipped('This PHP build has no SQLite FTS5; the derived index is optional by design.');
+        }
+    }
+
+    private function writeClass(string $name, string $method = 'attempt'): void
+    {
+        file_put_contents(
+            $this->root . '/src/' . $name . '.php',
+            "<?php\n\nnamespace Demo;\n\nfinal class {$name}\n{\n    public function {$method}(): void\n    {\n        // retry the upload\n    }\n}\n",
+        );
+    }
+
+    private function map(): string
+    {
+        return $this->root . '/map.json';
+    }
+
+    private function database(): string
+    {
+        return $this->root . '/search.sqlite';
+    }
+
+    /**
+     * @param list<string> $arguments
+     *
+     * @return array{int, string}
+     */
+    private function cli(array $arguments): array
+    {
+        ob_start();
+        try {
+            $exit = (new AgentMapApplication())->run(['agent-map', ...$arguments, '--root=' . $this->root]);
+        } catch (RuntimeException $exception) {
+            return [1, $exception->getMessage()];
+        } finally {
+            $output = (string) ob_get_clean();
+        }
+
+        return [$exit, $output];
+    }
+}

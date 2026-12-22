@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace voku\AgentMap\Search;
 
 use PDO;
+use PDOException;
 use RuntimeException;
 use voku\AgentMap\Search\Embedding\CorpusEmbeddingProvider;
 use voku\AgentMap\Search\Embedding\EmbeddingModel;
@@ -32,6 +33,9 @@ final class SearchIndexStore
     /** The model identity those vectors belong to. */
     private const META_EMBEDDING_FINGERPRINT = 'embedding_fingerprint';
 
+    /** SQLite's result code for a write that a read-only connection would need. */
+    private const SQLITE_READONLY = 8;
+
     private PDO $pdo;
 
     private ?bool $vectorReady = null;
@@ -44,7 +48,10 @@ final class SearchIndexStore
     ) {
         if ($this->readOnly) {
             if (!is_file($this->databaseFile)) {
-                throw new RuntimeException('Search index does not exist for read-only access: ' . $this->databaseFile);
+                throw new RuntimeException(
+                    'Search index does not exist for read-only access: ' . $this->databaseFile
+                    . '. Create it with agent-map search-index build.',
+                );
             }
         } else {
             $directory = dirname($this->databaseFile);
@@ -59,6 +66,8 @@ final class SearchIndexStore
 
         $this->pdo = $this->openConnection($this->readOnly);
         if ($this->readOnly) {
+            $this->assertNoInterruptedWrite();
+
             return;
         }
 
@@ -145,6 +154,25 @@ final class SearchIndexStore
                     $readVersion,
                     $this->databaseFile,
                 ),
+            );
+        }
+    }
+
+    /**
+     * A writer that was killed leaves a journal that only a writable open can roll back.
+     */
+    private function assertNoInterruptedWrite(): void
+    {
+        try {
+            $this->pdo->query('SELECT 1 FROM sqlite_master LIMIT 1');
+        } catch (PDOException $exception) {
+            if (($exception->errorInfo[1] ?? null) !== self::SQLITE_READONLY) {
+                throw $exception;
+            }
+            throw new SearchIndexRefreshRequiredException(
+                'The last write to the Search index was interrupted; refresh it once with agent-map search-index refresh: '
+                . $this->databaseFile,
+                previous: $exception,
             );
         }
     }
@@ -817,7 +845,7 @@ final class SearchIndexStore
              FROM code_chunks_fts
              JOIN code_chunks c ON c.rowid = code_chunks_fts.rowid
              WHERE code_chunks_fts MATCH :match
-             ORDER BY rank
+             ORDER BY rank, c.chunk_id
              LIMIT :limit',
         );
         $statement->bindValue('match', $match);

@@ -6,6 +6,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+### Changed
+
+- `related`, `search` and `search benchmark` no longer decode the relations file, which they never used. On a PHPStan-backed map of agent-loop (869 files, 132,542 relations, 86 MB relations file), `search` fell from 1.45 s and 528 MB to 0.12 s and 70 MB, and `related` from 1.75 s and 527 MB to 0.17 s and 69 MB. The output is byte-identical.
+
+- The reader pauses PHP's cycle collection while it loads a map. On the same map, `callers`, `callees`, `scope` and `context` take 34–51 % less time (for example `callers`: 1.98 s, now 1.31 s). Peak memory and output did not change.
+
+### Fixed
+
+- A symbols file and a relations file from two builds are refused, with exit 1 and the advice to rebuild. A partial copy or restore could leave such a pair while every source hash still matched: `callers` then missed real callers, and `rename-plan` returned `safe` without the edit for them. The reader compares the backend and the fingerprint that both files record; the recorded scope may differ, because it only says how to rebuild. A build that publishes while a map is being read is not an error: the reader then reads the new pair.
+
+  Commands that need no relations, such as `query`, `file`, `stale` and a `refresh` without changes, do not read the relations file and still answer. Run a full `build` to repair the map.
+
+- A relations file that cannot be decoded is refused. Before, a truncated file counted as a map without relations, and `callers` answered "No matches".
+
+- `search` and `search benchmark` open the search index read-only. Before, they waited for a process that was writing the index and then failed with "database is locked". Without an index, `search` created an empty one and answered "no matching chunk" with exit 0; it now names `agent-map search-index build` and exits 1. A search no longer converts an index in SQLite's WAL mode from an early version, or repairs one whose last write was killed: it exits 1 and asks for one `search-index refresh`.
+
+- Search hits with the same rank keep a fixed order. Before, a refresh moved the hits of a changed file behind equal hits of other files, so one could drop out of the first `--limit` results.
+
 ## 0.26.12 - 2026-12-21
 
 ### Fixed

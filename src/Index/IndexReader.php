@@ -84,6 +84,21 @@ final class IndexReader
      */
     public function read(string $file, bool $loadRelations = true, ?array $sections = null): AgentMapIndex
     {
+        // Decoding and hydrating builds a large, acyclic object graph; cycle collection only rescans it.
+        $collect = gc_enabled();
+        gc_disable();
+        try {
+            return $this->readUncollected($file, $loadRelations, $sections);
+        } finally {
+            if ($collect) {
+                gc_enable();
+            }
+        }
+    }
+
+    /** @param list<string>|null $sections */
+    private function readUncollected(string $file, bool $loadRelations, ?array $sections): AgentMapIndex
+    {
         if (!is_file($file)) {
             throw new RuntimeException('Index file not found: ' . $file);
         }
@@ -136,6 +151,7 @@ final class IndexReader
             }
             if (is_file($relationsFile)) {
                 $relationsContent = file_get_contents($relationsFile);
+                $relData = null;
                 if (is_string($relationsContent)) {
                     $relationsBytes = $relationsContent;
                     $relToon = str_ends_with(strtolower($relationsFile), '.toon');
@@ -143,17 +159,33 @@ final class IndexReader
                     if ($relData === null) {
                         $relData = $relToon ? $this->decodeJson($relationsContent) : $this->decodeToon($relationsContent);
                     }
-                    if (is_array($relData)) {
-                        if (isset($relData['relations']) && is_array($relData['relations'])) {
-                            $data['relations'] = $relData['relations'];
-                        }
-                        if (isset($relData['local_bindings']) && is_array($relData['local_bindings'])) {
-                            $data['local_bindings'] = $relData['local_bindings'];
-                        }
-                        if (isset($relData['local_exits']) && is_array($relData['local_exits'])) {
-                            $data['local_exits'] = $relData['local_exits'];
-                        }
+                }
+                if (!is_array($relData) || !is_array($relData['relations'] ?? null)) {
+                    throw new RuntimeException(sprintf(
+                        'Relations companion %s of index %s cannot be read. Rebuild the map with agent-map build.',
+                        $relationsFile,
+                        $file,
+                    ));
+                }
+                if ($this->fromDifferentBuilds($data, $relData)) {
+                    if (file_get_contents($file) !== $content) {
+                        // A build published between the two reads above: read the pair it published.
+                        unset($data, $relData, $content, $relationsContent, $relationsBytes);
+
+                        return $this->readUncollected($file, $loadRelations, $sections);
                     }
+                    throw new RuntimeException(sprintf(
+                        'Index %s and its relations companion %s come from different builds. Rebuild the map with agent-map build.',
+                        $file,
+                        basename($relationsFile),
+                    ));
+                }
+                $data['relations'] = $relData['relations'];
+                if (isset($relData['local_bindings']) && is_array($relData['local_bindings'])) {
+                    $data['local_bindings'] = $relData['local_bindings'];
+                }
+                if (isset($relData['local_exits']) && is_array($relData['local_exits'])) {
+                    $data['local_exits'] = $relData['local_exits'];
                 }
             }
         } else {
@@ -188,6 +220,33 @@ final class IndexReader
         self::cacheIndex($cacheKey, $index);
 
         return $index;
+    }
+
+    /**
+     * The writer records the same backend and fingerprint in both files of one build.
+     *
+     * A pair from two builds would answer with missing or foreign relations while every source
+     * hash still matches. The source digest alone is not enough: a structural and a PHPStan build
+     * of the same sources share it. The recorded scope only says how to rebuild, so it may differ,
+     * and a key that one file does not have proves nothing.
+     *
+     * @param array<string, mixed> $symbols
+     * @param array<string, mixed> $relations
+     */
+    private function fromDifferentBuilds(array $symbols, array $relations): bool
+    {
+        foreach (['backend', 'fingerprint'] as $key) {
+            $left = $symbols[$key] ?? null;
+            $right = $relations[$key] ?? null;
+            if (is_array($left) && is_array($right)) {
+                unset($left['semantic_scope'], $right['semantic_scope']);
+            }
+            if ($left !== null && $right !== null && $left !== $right) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
