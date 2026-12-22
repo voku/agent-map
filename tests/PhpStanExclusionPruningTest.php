@@ -22,6 +22,7 @@ final class PhpStanExclusionPruningTest extends TestCase
         mkdir($this->root . '/src/var/cache/temporary', 0775, true);
         mkdir($this->root . '/src/ignored/custom', 0775, true);
         mkdir($this->root . '/src/.git/hooks', 0775, true);
+        mkdir($this->root . '/.agent-map/phpstan-cache', 0775, true);
         file_put_contents($this->root . '/src/Module/Included.php', "<?php\nnamespace Fixture;\nclass Included {}\n");
         file_put_contents($this->root . '/src/Module/vendor/dependency/Skip.php', "<?php\nnamespace Fixture;\nclass SkipVendor {}\n");
         file_put_contents($this->root . '/src/node_modules/lib/Skip.php', "<?php\nnamespace Fixture;\nclass SkipNode {}\n");
@@ -71,6 +72,7 @@ final class PhpStanExclusionPruningTest extends TestCase
         self::assertContains($this->root . '/src/Module/vendor', $excludes);
         self::assertContains($this->root . '/src/node_modules', $excludes);
         self::assertContains($this->root . '/src/var', $excludes);
+        self::assertContains($this->root . '/.agent-map', $excludes, 'PHPStan fills its cache while it runs, so it is excluded while still empty.');
         self::assertNotContains($this->root . '/src/ignored', $excludes, 'Caller regex must not be pruned without an explicit regex.');
     }
 
