@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## Unreleased
+
+### Fixed
+
+- A heredoc or nowdoc with bytes that are not UTF-8 no longer stops the build when an attribute combines it with something else, for example `#[Rule(<<<'TEXT' … TEXT . Example::NAME)]` in a Latin-1 file. The map holds it as a double-quoted PHP string with escapes, like every other such text since 0.26.17.
+
 ## 0.26.17 - 2026-12-22
 
 ### Fixed

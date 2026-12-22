@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace voku\AgentMap\Extract;
 
 use Composer\Autoload\ClassLoader;
-use PhpToken;
+use PhpParser\Node\Scalar\String_;
+use PhpParser\NodeFinder;
+use PhpParser\ParserFactory;
 use Throwable;
 use voku\AgentMap\Index\MethodEntry;
 use voku\AgentMap\Index\ParameterEntry;
@@ -291,7 +293,8 @@ final readonly class SimplePhpParserSymbolExtractor implements SymbolExtractor
     }
 
     /**
-     * The parser prints some strings with their raw bytes, for example every single-quoted string of a Latin-1 file.
+     * The parser prints some strings with their raw bytes, for example every single-quoted string and every nowdoc of a
+     * Latin-1 file. Only these are written anew.
      */
     private function renderAttributeExpression(string $expression): string
     {
@@ -299,14 +302,23 @@ final readonly class SimplePhpParserSymbolExtractor implements SymbolExtractor
             return $expression;
         }
 
-        $rendered = '';
-        foreach (array_slice(PhpToken::tokenize('<?php ' . $expression), 1) as $token) {
-            $rendered .= $token->is(T_CONSTANT_ENCAPSED_STRING) && !PhpStringLiteral::isUtf8($token->text)
-                ? PhpStringLiteral::reescaped($token->text)
-                : $token->text;
+        $code = '<?php ' . $expression . ';';
+        $strings = [];
+        $statements = (new ParserFactory())->createForNewestSupportedVersion()->parse($code) ?? [];
+        foreach ((new NodeFinder())->findInstanceOf($statements, String_::class) as $string) {
+            $strings[$string->getStartFilePos()] = $string;
         }
 
-        return $rendered;
+        // From the last to the first, so the positions of the others stay valid.
+        krsort($strings);
+        foreach ($strings as $start => $string) {
+            $length = $string->getEndFilePos() + 1 - $start;
+            if (!PhpStringLiteral::isUtf8(substr($code, $start, $length))) {
+                $code = substr_replace($code, PhpStringLiteral::escaped($string->value), $start, $length);
+            }
+        }
+
+        return substr($code, strlen('<?php '), -1);
     }
 
     /**
