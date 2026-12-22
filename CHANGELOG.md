@@ -10,6 +10,30 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - Require `voku/simple-php-code-parser ^0.22.17`. **A PHP file with a syntax error now always fails the build**, as documented. Older parsers hid errors that they could recover from, such as `$value = ;`: the file was indexed as if it were complete. Fix the file, or leave it out with `--exclude`; see [UPGRADING.md](UPGRADING.md). Maps of code without syntax errors are unchanged. The first build after the update reads every PHP file again, because results cached with an older parser are not reused.
 
+## 0.26.15 - 2026-12-22
+
+### Changed
+
+- `search-index build`, `refresh` and `doctor` no longer decode the relations file, which they never used. A broken or missing relations file therefore no longer blocks the refresh that `search` asks for, for JSON and TOON maps.
+
+### Fixed
+
+- An interrupted `search-index refresh` no longer passes as current. It committed the new rows first and recorded their map snapshot later. If it stopped in between and the source went back to the old state, every later refresh answered "up to date" while `search` returned wrong line numbers. The recorded snapshot is now dropped in the same transaction that changes the rows. An index that an earlier version left in this state needs one `search-index build`.
+
+- `search` reads its hits and their map snapshot from one state of the index. Before, a refresh could commit between the two reads, and the result then named the new snapshot for old line numbers. `SearchIndexStore::readConsistently()` does the same for other callers.
+
+- A map read that meets a build between the publication of its two files reads again. Before, it could be refused with the advice to rebuild, although the build had just finished.
+
+- When `search` refuses a missing, interrupted or WAL-mode index, it prints the complete command for that index, with `--root`, `--index` and `--database`.
+
+- `search-index refresh` also embeds chunks that an interrupted refresh left without vectors. Before, it answered "up to date", and semantic search did not find these chunks until their file changed again.
+
+## 0.26.14 - 2026-12-22
+
+### Fixed
+
+- A build no longer indexes agent-map's own PHPStan cache. With the default `--paths`, every further PHPStan-backed `build` added the PHP files that PHPStan had written into `phpstan-cache` below the map folder: a project with one PHP file had 1, 3 and then 4 files in its map, and 4, 924 and 1,844 relations. A folder named `phpstan-cache` is now skipped like `vendor` and `var/cache`. The next full `build` removes such files from an existing map.
+
 ## 0.26.13 - 2026-12-22
 
 ### Changed

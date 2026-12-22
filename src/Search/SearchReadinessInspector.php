@@ -73,7 +73,7 @@ final readonly class SearchReadinessInspector
                 searchSnapshot: null,
                 reason: 'search_index_missing',
                 message: 'Search index is absent: ' . $databasePath,
-                recoveryCommand: $this->recoveryCommand('build', $index, $indexPath, $databasePath),
+                recoveryCommand: self::recoveryCommand('build', $index, $indexPath, $databasePath),
             );
         }
 
@@ -87,7 +87,7 @@ final readonly class SearchReadinessInspector
                 searchSnapshot: null,
                 reason: 'search_index_refresh_required',
                 message: $exception->getMessage(),
-                recoveryCommand: $this->recoveryCommand('refresh', $index, $indexPath, $databasePath),
+                recoveryCommand: self::recoveryCommand('refresh', $index, $indexPath, $databasePath),
             );
         } catch (RuntimeException $exception) {
             return new SearchReadiness(
@@ -111,7 +111,7 @@ final readonly class SearchReadinessInspector
                 searchSnapshot: null,
                 reason: 'search_snapshot_missing',
                 message: 'Search index does not record the Map snapshot it was built from.',
-                recoveryCommand: $this->recoveryCommand('refresh', $index, $indexPath, $databasePath),
+                recoveryCommand: self::recoveryCommand('refresh', $index, $indexPath, $databasePath),
             );
         }
 
@@ -123,7 +123,7 @@ final readonly class SearchReadinessInspector
                 searchSnapshot: $searchSnapshot,
                 reason: 'chunk_policy_stale',
                 message: 'Search index was built with another chunk policy.',
-                recoveryCommand: $this->recoveryCommand('refresh', $index, $indexPath, $databasePath),
+                recoveryCommand: self::recoveryCommand('refresh', $index, $indexPath, $databasePath),
             );
         }
 
@@ -135,7 +135,7 @@ final readonly class SearchReadinessInspector
                 searchSnapshot: $searchSnapshot,
                 reason: 'map_snapshot_mismatch',
                 message: 'Search index was built from another Map snapshot.',
-                recoveryCommand: $this->recoveryCommand('refresh', $index, $indexPath, $databasePath),
+                recoveryCommand: self::recoveryCommand('refresh', $index, $indexPath, $databasePath),
             );
         }
 
@@ -147,7 +147,7 @@ final readonly class SearchReadinessInspector
                 searchSnapshot: $searchSnapshot,
                 reason: 'search_index_empty',
                 message: 'Search index contains no chunks for a non-empty Map.',
-                recoveryCommand: $this->recoveryCommand('refresh', $index, $indexPath, $databasePath),
+                recoveryCommand: self::recoveryCommand('refresh', $index, $indexPath, $databasePath),
             );
         }
 
@@ -177,7 +177,8 @@ final readonly class SearchReadinessInspector
         ];
     }
 
-    private function recoveryCommand(
+    /** The command that repairs exactly this index, with every path a caller may have chosen. */
+    public static function recoveryCommand(
         string $operation,
         AgentMapIndex $index,
         string $indexPath,

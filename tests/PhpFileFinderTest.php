@@ -12,6 +12,7 @@ use RecursiveIteratorIterator;
 use ReflectionMethod;
 use SplFileInfo;
 use voku\AgentMap\IO\PhpFileFinder;
+use voku\AgentMap\MapArtifactPaths;
 
 final class PhpFileFinderTest extends TestCase
 {
@@ -89,7 +90,7 @@ final class PhpFileFinderTest extends TestCase
 
     public function testNestedDefaultExclusionsArePrunedWithoutSkippingSimilarNames(): void
     {
-        foreach (['vendor', '.git', 'node_modules', 'var/cache'] as $ignored) {
+        foreach (['vendor', '.git', 'node_modules', 'var/cache', 'phpstan-cache'] as $ignored) {
             mkdir($this->root . '/src/packages/' . $ignored, 0o775, true);
             file_put_contents($this->root . '/src/packages/' . $ignored . '/Skip.php', '<?php');
         }
@@ -109,6 +110,22 @@ final class PhpFileFinderTest extends TestCase
         ], $files);
     }
 
+    /** PHPStan writes PHP files into its cache, and that cache lies in the folder agent-map writes its map to. */
+    public function testAgentMapsOwnPhpStanCacheIsNeverIndexed(): void
+    {
+        foreach ([null, '.agent-loop/map', 'build', '.'] as $artifactRoot) {
+            $cache = MapArtifactPaths::forProject($this->root, $artifactRoot)->phpStanCache();
+            mkdir($cache . '/cache/nette.configurator', 0o775, true);
+            file_put_contents($cache . '/resultCache.php', '<?php');
+            file_put_contents($cache . '/cache/nette.configurator/Container_1.php', '<?php');
+        }
+
+        self::assertSame(
+            ['src/GeneratedProxy.php', 'src/Keep.php', 'tests/KeepTest.php'],
+            (new PhpFileFinder())->find($this->root, ['.']),
+        );
+    }
+
     public function testDefaultExcludedDirectoriesAreRecognisedForPruningBeforeDescending(): void
     {
         // The file list alone cannot prove pruning: the DEFAULT_EXCLUDES regex also
@@ -117,6 +134,7 @@ final class PhpFileFinderTest extends TestCase
         mkdir($this->root . '/src/var/cache/deep', 0o775, true);
         mkdir($this->root . '/src/var/cache-like', 0o775, true);
         mkdir($this->root . '/src/cache', 0o775, true);
+        mkdir($this->root . '/src/phpstan-cache', 0o775, true);
         $isExcluded = new ReflectionMethod(PhpFileFinder::class, 'isDefaultExcludedDirectory');
 
         $entries = [];
@@ -131,6 +149,7 @@ final class PhpFileFinderTest extends TestCase
         ksort($entries);
 
         self::assertTrue($entries['src/var/cache']);
+        self::assertTrue($entries['src/phpstan-cache']);
         self::assertFalse($entries['src/var/cache-like']);
         self::assertFalse($entries['src/cache']);
         self::assertFalse($entries['src/var']);
