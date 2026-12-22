@@ -452,6 +452,7 @@ final readonly class PhpStanSemanticAnalyzer implements SemanticAnalyzer
         return $name === 'vendor'
             || $name === '.git'
             || $name === 'node_modules'
+            || $name === 'phpstan-cache'
             || ($name === 'cache' && basename(dirname($relative)) === 'var');
     }
 

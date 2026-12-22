@@ -27,6 +27,8 @@ final readonly class PhpFileFinder
         '~(^|/)\.git(/|$)~',
         '~(^|/)node_modules(/|$)~',
         '~(^|/)var/cache(/|$)~',
+        // MapArtifactPaths::phpStanCache(): agent-map's own cache, below whichever folder holds the map.
+        '~(^|/)phpstan-cache(/|$)~',
     ];
 
     /**
@@ -171,7 +173,7 @@ final readonly class PhpFileFinder
     private static function isDefaultExcludedDirectory(SplFileInfo $directory): bool
     {
         $name = $directory->getFilename();
-        if ($name === 'vendor' || $name === '.git' || $name === 'node_modules') {
+        if ($name === 'vendor' || $name === '.git' || $name === 'node_modules' || $name === 'phpstan-cache') {
             return true;
         }
 
