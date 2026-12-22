@@ -246,6 +246,34 @@ final class AgentMapBuilderTest extends TestCase
         (new AgentMapBuilder(extractor: $extractor, semanticAnalyzer: new StructuralOnlySemanticAnalyzer()))->build($this->root, ['src'], []);
     }
 
+    public function testMapsAttributeTextOutsideUtf8InBothFormats(): void
+    {
+        file_put_contents($this->root . '/src/Beta.php', "<?php\n#[Demo\\With('multi', \"\\x82\\n\")]\nfinal class Beta {}\n");
+        $index = (new AgentMapBuilder(semanticAnalyzer: new StructuralOnlySemanticAnalyzer()))->build($this->root, ['src'], []);
+
+        foreach (['json', 'toon'] as $format) {
+            $file = $this->root . '/map.' . $format;
+            (new IndexWriter())->write($index, $file);
+
+            self::assertSame(
+                ['Demo\With(\'multi\', "\x82\n")'],
+                (new IndexReader())->read($file)->files[1]->symbols[0]->attributes,
+            );
+        }
+    }
+
+    public function testRefusesAFileNameOutsideUtf8(): void
+    {
+        if (@file_put_contents($this->root . "/src/Gr\xF6sse.php", "<?php\n") === false) {
+            self::markTestSkipped('This file system only accepts UTF-8 file names.');
+        }
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('Unable to map "src/Gr\xF6sse.php": the file name is not valid UTF-8.');
+
+        (new AgentMapBuilder(semanticAnalyzer: new StructuralOnlySemanticAnalyzer()))->build($this->root, ['src'], []);
+    }
+
     public function testBuildingManyFilesStaysWithinAModestMemoryBudget(): void
     {
         $manyRoot = sys_get_temp_dir() . '/agent-map-builder-many-' . bin2hex(random_bytes(6));
