@@ -20,23 +20,25 @@ final readonly class GitChangeHistory
             '-n',
             (string) max(1, $limit),
             '--name-only',
+            '-z',
+            // With log.showSignature Git would print the check of a signed commit before the marker.
+            '--no-show-signature',
             '--pretty=format:__AGENT_MAP_COMMIT__%H',
         ]);
 
         $commits = [];
         $revision = null;
         $files = [];
-        // Not \R: without /u it also matches the byte 0x85 inside a UTF-8 file name such as Å.php.
-        foreach (explode("\n", $stdout) as $line) {
-            $line = trim($line);
-            if (str_starts_with($line, '__AGENT_MAP_COMMIT__')) {
+        // With -z every file name ends in a NUL byte and is written as it is. The first one stands on the line after the
+        // revision, and an empty entry separates two commits.
+        foreach (explode("\0", $stdout) as $entry) {
+            if (str_starts_with($entry, '__AGENT_MAP_COMMIT__')) {
                 $this->append($commits, $revision, $files);
-                $revision = substr($line, strlen('__AGENT_MAP_COMMIT__'));
+                [$revision, $entry] = [...explode("\n", substr($entry, strlen('__AGENT_MAP_COMMIT__')), 2), ''];
                 $files = [];
-                continue;
             }
-            if ($line !== '') {
-                $files[] = str_replace('\\', '/', $line);
+            if ($entry !== '') {
+                $files[] = str_replace('\\', '/', $entry);
             }
         }
         $this->append($commits, $revision, $files);

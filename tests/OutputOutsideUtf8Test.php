@@ -16,6 +16,7 @@ use voku\AgentMap\Build\StructuralOnlySemanticAnalyzer;
 use voku\AgentMap\Cli\JsonOutput;
 use voku\AgentMap\Index\AgentMapBuilder;
 use voku\AgentMap\Index\IndexWriter;
+use voku\AgentMap\Search\SearchIndexStore;
 
 /**
  * Source text can have any bytes, JSON only UTF-8. An edit or a hash needs the exact bytes, so no output replaces them.
@@ -135,5 +136,20 @@ final class OutputOutsideUtf8Test extends TestCase
         fclose($pipes[2]);
 
         return [proc_close($process), $output, $error];
+    }
+
+    public function testJsonNamesTheFormatThatTheCommandHas(): void
+    {
+        if (!SearchIndexStore::supportsFts5()) {
+            self::markTestSkipped('This PHP build has no SQLite FTS5.');
+        }
+        $this->buildMap(false);
+        [$exit, , $error] = $this->agentMap(['search-index', 'build']);
+        self::assertSame(0, $exit, $error);
+
+        // `search` prints text for every format but JSON.
+        [$exit, $output, $error] = $this->agentMap(['search', "stra\xDFe", '--format=json']);
+        self::assertSame([1, ''], [$exit, $output]);
+        self::assertStringContainsString('Unable to print JSON: "stra\\xDFe" is not valid UTF-8. Use --format=text, ', $error);
     }
 }

@@ -262,7 +262,7 @@ final readonly class AgentMapIndex
     }
 
     /**
-     * The indexed files that changed or are gone. A file added since the build is no entry: only a refresh looks for it.
+     * The indexed files that changed or are gone. A file added since the build is no entry.
      *
      * @return list<array{path: string, reason: string}>
      */

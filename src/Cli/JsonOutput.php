@@ -15,8 +15,9 @@ final readonly class JsonOutput
 {
     /**
      * @param array<string, mixed> $payload
+     * @param string $byteFormat the format of the command that prints the bytes unchanged
      */
-    public static function encode(array $payload): string
+    public static function encode(array $payload, string $byteFormat = 'toon'): string
     {
         $json = json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
         if (is_string($json)) {
@@ -32,7 +33,7 @@ final readonly class JsonOutput
         throw new RuntimeException(
             'Unable to print JSON: '
             . ($invalid['file'] === null ? PhpStringLiteral::escaped($invalid['text']) : 'the text for ' . $invalid['file'])
-            . ' is not valid UTF-8. Use --format=toon, which prints the bytes unchanged, or convert the text to UTF-8.',
+            . ' is not valid UTF-8. Use --format=' . $byteFormat . ', which prints the bytes unchanged, or convert the text to UTF-8.',
         );
     }
 }

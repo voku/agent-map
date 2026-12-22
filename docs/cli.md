@@ -158,7 +158,8 @@ vendor/bin/agent-map stats
 
 `stale` compares the SHA-256 hashes of the indexed files with the map and names each file that changed or
 is gone. It does not look for new files: `OK` says nothing about a PHP file added since the build, whose
-symbols and calls are still missing from every answer. `refresh` adds such files, and `changed` marks the
+symbols and calls are still missing from every answer. A full `build` with the original `--paths` adds
+such files, and so does `refresh` in the places where it looks for new ones (see above). `changed` marks the
 ones that Git reports with `not indexed`.
 
 `related`, `scope`, `callers`, `callees` and `context` first repair a stale map, or refuse it when the repair
@@ -183,5 +184,6 @@ into a report.
 JSON holds only UTF-8. If a command would print source text with other bytes, for example from a Latin-1
 file, `--format=json` exits 1 and names the file. A plan names the file that it would edit, so
 `method-copy-plan` names the destination although the bytes come from the copied method. The text is never
-converted, because an edit or a hash needs the exact bytes. The other formats print them unchanged; read
-such TOON output as bytes, as `agent-edit` does with a plan.
+converted, because an edit or a hash needs the exact bytes. `--format=toon` prints them unchanged; read such
+output as bytes, as `agent-edit` does with a plan. `text` and `markdown` do not always include the source: the
+text of a removal, move, copy or scaffold plan names only the places of its edits. `search` has no TOON output, so there the error names `text`.

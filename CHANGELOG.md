@@ -12,7 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - `scope` and `workflow` no longer cut the label of a long inline template inside a UTF-8 character. `--format=json` failed for such a method although its file was valid UTF-8.
 
-- `changed` lists PHP files whose names are not plain ASCII, for example `src/Größe.php`. It left them out without a warning. `history coupling` and `history claims` now find the commits of such files as well. A name with a double quote or a control character is still left out. A changed PHP file whose name is not UTF-8 is listed too, so `changed --format=json` exits 1 and names it; it was left out before.
+- `changed` lists PHP files whose names are not plain ASCII, for example `src/Größe.php`. It left them out without a warning. `history coupling` and `history claims` now find the commits of such files as well. The same holds for names with a double quote or a control character, and for a path that starts with a space. A changed PHP file whose name is not UTF-8 is listed too, so `changed --format=json` exits 1 and names it; it was left out before.
 
 - The documentation of `stale` says that it covers the indexed files only: `OK` does not mean that the map holds a PHP file added since the build. It also says where `refresh` looks for new files.
 
