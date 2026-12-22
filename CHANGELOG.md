@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+### Fixed
+
+- A build no longer indexes agent-map's own PHPStan cache. With the default `--paths`, every further PHPStan-backed `build` added the PHP files that PHPStan had written into `phpstan-cache` below the map folder: a project with one PHP file had 1, 3 and then 4 files in its map, and 4, 924 and 1,844 relations. A folder named `phpstan-cache` is now skipped like `vendor` and `var/cache`. The next full `build` removes such files from an existing map.
+
+## 0.26.13 - 2026-12-22
+
 ### Changed
 
 - `related`, `search` and `search benchmark` no longer decode the relations file, which they never used. On a PHPStan-backed map of agent-loop (869 files, 132,542 relations, 86 MB relations file), `search` fell from 1.45 s and 528 MB to 0.12 s and 70 MB, and `related` from 1.75 s and 527 MB to 0.17 s and 69 MB. The output is byte-identical.
@@ -23,8 +29,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `search` and `search benchmark` open the search index read-only. Before, they waited for a process that was writing the index and then failed with "database is locked". Without an index, `search` created an empty one and answered "no matching chunk" with exit 0; it now names `agent-map search-index build` and exits 1. A search no longer converts an index in SQLite's WAL mode from an early version, or repairs one whose last write was killed: it exits 1 and asks for one `search-index refresh`.
 
 - Search hits with the same rank keep a fixed order. Before, a refresh moved the hits of a changed file behind equal hits of other files, so one could drop out of the first `--limit` results.
-
-- A build no longer indexes agent-map's own PHPStan cache. With the default `--paths`, every further PHPStan-backed `build` added the PHP files that PHPStan had written into `phpstan-cache` below the map folder: a project with one PHP file had 1, 3 and then 4 files in its map, and 4, 924 and 1,844 relations. A folder named `phpstan-cache` is now skipped like `vendor` and `var/cache`. The next full `build` removes such files from an existing map.
 
 ## 0.26.12 - 2026-12-21
 
