@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+## 0.26.15 - 2026-12-22
+
 ### Changed
 
 - `search-index build`, `refresh` and `doctor` no longer decode the relations file, which they never used. A broken or missing relations file therefore no longer blocks the refresh that `search` asks for, for JSON and TOON maps.
