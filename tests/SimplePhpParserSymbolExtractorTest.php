@@ -457,6 +457,27 @@ final class SimplePhpParserSymbolExtractorTest extends TestCase
         );
     }
 
+    public function testRendersHeredocAndNowdocAttributeTextOutsideUtf8AsPhpEscapes(): void
+    {
+        $file = $this->write('Latin1Nowdoc', "<?php\n"
+            . "#[Rule(<<<'TEXT'\n  Gr\xF6\xDFe \$a \\n\n  \"b\"\n  TEXT . Example::NAME . <<<'TEXT'\nplain\nTEXT)]\n"
+            . "#[Rule(<<<TEXT\n\\xED\\xA0\\x80 \\\$a\nTEXT . Example::NAME)]\n"
+            . "#[Rule(<<<GR\xD6SSE\nplain\nGR\xD6SSE . Example::NAME)]\n"
+            . "final class Example { public const string NAME = 'name'; }\n");
+
+        $result = (new SimplePhpParserSymbolExtractor())->extract($file);
+
+        self::assertTrue($result->ok);
+        self::assertSame(
+            [
+                'Rule("Gr\xF6\xDFe \$a \\\\n\n\"b\"" . \Example::NAME . <<<\'TEXT\'' . "\nplain\nTEXT)",
+                'Rule("\xED\xA0\x80 \$a" . \Example::NAME)',
+                'Rule("plain" . \Example::NAME)',
+            ],
+            $result->symbols[0]->attributes,
+        );
+    }
+
     public function testExtractsAbstractFinalByReferenceAndVariadicMetadata(): void
     {
         $file = $this->write('Metadata', <<<'PHP'

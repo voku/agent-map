@@ -25,25 +25,10 @@ final readonly class PhpStringLiteral
      */
     public static function escaped(string $value): string
     {
-        return '"' . self::escape($value, '\x00-\x1F"$\x5C\x7F-\xFF') . '"';
-    }
-
-    /**
-     * The same quoted literal, written without bytes outside UTF-8.
-     */
-    public static function reescaped(string $literal): string
-    {
-        return $literal[0] === "'"
-            ? self::escaped(strtr(substr($literal, 1, -1), ['\\\\' => '\\', "\\'" => "'"]))
-            : self::escape($literal, '\x80-\xFF');
-    }
-
-    private static function escape(string $text, string $bytes): string
-    {
-        return (string) preg_replace_callback(
-            '~(?:' . self::UTF8_SEQUENCE . ')(*SKIP)(*FAIL)|[' . $bytes . ']~',
+        return '"' . preg_replace_callback(
+            '~(?:' . self::UTF8_SEQUENCE . ')(*SKIP)(*FAIL)|[\x00-\x1F"$\x5C\x7F-\xFF]~',
             static fn (array $match): string => self::ESCAPES[$match[0]] ?? sprintf('\x%02X', ord($match[0])),
-            $text,
-        );
+            $value,
+        ) . '"';
     }
 }
