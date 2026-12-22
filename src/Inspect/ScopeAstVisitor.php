@@ -308,7 +308,14 @@ final class ScopeAstVisitor extends NodeVisitorAbstract
         if (str_starts_with($val, 'string:') || str_contains($val, '<fieldset') || str_contains($val, '<table') || str_contains($val, '<div')) {
             $kind = 'inline';
             $cleaned = trim((string) preg_replace('/\s+/', ' ', $val));
-            $path = 'inline: ' . (strlen($cleaned) > 50 ? substr($cleaned, 0, 47) . '...' : $cleaned);
+            if (strlen($cleaned) > 50) {
+                $length = 47;
+                while ($length > 0 && (ord($cleaned[$length]) & 0xC0) === 0x80) {
+                    --$length; // A cut inside a UTF-8 character would leave text that JSON output refuses.
+                }
+                $cleaned = substr($cleaned, 0, $length) . '...';
+            }
+            $path = 'inline: ' . $cleaned;
         } else {
             $path = $val;
         }

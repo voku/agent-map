@@ -528,7 +528,7 @@ final readonly class AgentMapApplication
             ->search($index, $store, (string)$options->argument, $options->limit);
 
         if ($options->format === 'json') {
-            echo json_encode($result, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR), "\n";
+            echo JsonOutput::encode($result, 'text');
 
             return 0;
         }
@@ -1262,10 +1262,10 @@ final readonly class AgentMapApplication
         $this->assertGitWorkTreeRoot($root);
 
         $files = [
-            ...$this->gitChangedPhpFiles($root, ['diff', '--name-only', $base . '...HEAD', '--', ...self::phpPathspecs()], true),
-            ...$this->gitChangedPhpFiles($root, ['diff', '--name-only', '--', ...self::phpPathspecs()]),
-            ...$this->gitChangedPhpFiles($root, ['diff', '--cached', '--name-only', '--', ...self::phpPathspecs()]),
-            ...$this->gitChangedPhpFiles($root, ['ls-files', '--others', '--exclude-standard', '--', ...self::phpPathspecs()]),
+            ...$this->gitChangedPhpFiles($root, ['diff', '-z', '--name-only', $base . '...HEAD', '--', ...self::phpPathspecs()], true),
+            ...$this->gitChangedPhpFiles($root, ['diff', '-z', '--name-only', '--', ...self::phpPathspecs()]),
+            ...$this->gitChangedPhpFiles($root, ['diff', '-z', '--cached', '--name-only', '--', ...self::phpPathspecs()]),
+            ...$this->gitChangedPhpFiles($root, ['ls-files', '-z', '--others', '--exclude-standard', '--', ...self::phpPathspecs()]),
         ];
 
         $files = array_values(array_unique($files));
@@ -1359,10 +1359,9 @@ final readonly class AgentMapApplication
         }
 
         $files = [];
-        foreach (explode("\n", trim((string) $stdout)) as $line) {
-            $line = trim($line);
-            if ($line !== '' && PhpFileFinder::isPhpSource($line)) {
-                $files[] = str_replace('\\', '/', $line);
+        foreach (explode("\0", (string) $stdout) as $file) {
+            if (PhpFileFinder::isPhpSource($file)) {
+                $files[] = str_replace('\\', '/', $file);
             }
         }
 

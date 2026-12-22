@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace voku\AgentMap\Cli;
 
 use HelgeSverre\Toon\Toon;
-use RuntimeException;
 use voku\AgentMap\Index\FileEntry;
 use voku\AgentMap\Index\MethodEntry;
 use voku\AgentMap\Index\SymbolEntry;
@@ -18,7 +17,7 @@ final readonly class OutputFormatter
     public function render(array $payload, string $format): string
     {
         return match ($format) {
-            'json' => $this->json($payload),
+            'json' => JsonOutput::encode($payload),
             'markdown' => $this->markdown($payload),
             'toon' => Toon::encode($payload) . "\n",
             default => $this->text($payload),
@@ -89,19 +88,6 @@ final readonly class OutputFormatter
             ], $methods),
             'methods_omitted' => max(0, count($symbol->methods) - count($methods)),
         ];
-    }
-
-    /**
-     * @param array<string, mixed> $payload
-     */
-    private function json(array $payload): string
-    {
-        $json = json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
-        if (!is_string($json)) {
-            throw new RuntimeException('Unable to encode output JSON.');
-        }
-
-        return $json . "\n";
     }
 
     /**

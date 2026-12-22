@@ -154,7 +154,7 @@ TEXT;
     private function render(MethodMovePlan $plan, string $format): string
     {
         if ($format === 'json') {
-            return json_encode($plan->toArray(), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n";
+            return JsonOutput::encode($plan->toArray());
         }
         if ($format === 'toon') {
             return Toon::encode($plan->toArray()) . "\n";

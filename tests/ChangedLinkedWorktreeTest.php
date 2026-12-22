@@ -6,6 +6,7 @@ namespace voku\AgentMap\Tests;
 
 use PHPUnit\Framework\TestCase;
 use voku\AgentMap\Cli\AgentMapApplication;
+use voku\AgentMap\Temporal\GitChangeHistory;
 
 /**
  * GH-223: `changed` must work in a linked worktree, where `.git` is a file, not a directory.
@@ -43,6 +44,78 @@ final class ChangedLinkedWorktreeTest extends TestCase
 
         self::assertSame(0, $exit, $stderr);
         self::assertStringContainsString('src/Foo.php', $stdout);
+    }
+
+    public function testChangedAndHistoryKeepUnusualFileNames(): void
+    {
+        $main = $this->base . '/main';
+        // "Å" ends in the byte 0x85, which is a line break only outside UTF-8. The name after it must not be one of its own.
+        $names = ['src/Größe.php', 'src/Åland.php', 'src/quo"te.php', "src/tab\there.php", ' lead/Größe.php', "src/two\nland.php"];
+        mkdir($main . '/ lead');
+        mkdir($main . '/lead');
+        file_put_contents($main . '/lead/Größe.php', "<?php\nfinal class Other {}\n");
+        $this->git($main, 'add', '.');
+        $this->git($main, 'commit', '-qm', 'other');
+        foreach ($names as $number => $name) {
+            file_put_contents($main . '/' . $name, "<?php\nfinal class Name{$number} {}\n");
+        }
+        $this->git($main, 'add', '.');
+        $this->git($main, 'commit', '-qm', 'names');
+        $this->git($main, 'commit', '-q', '--allow-empty', '-m', 'empty');
+        $this->cli(['build', '--root=' . $main, '--paths=src', '--out=' . $main . '/map.json', '--backend=structural']);
+        foreach ($names as $name) {
+            file_put_contents($main . '/' . $name, "// changed\n", FILE_APPEND);
+        }
+        file_put_contents($main . '/src/Übersicht.php', "<?php\nfinal class Uebersicht {}\n");
+
+        $this->assertChanged($main, 'main', $names);
+
+        sort($names, SORT_STRING);
+        $commits = (new GitChangeHistory())->commits($main, 3);
+        self::assertSame([$names, ['lead/Größe.php']], array_column($commits, 'files'));
+        self::assertMatchesRegularExpression('/\A[0-9a-f]{40}\z/', $commits[0]['revision']);
+
+        $this->git($main, 'add', 'src', ' lead');
+        $this->assertChanged($main, 'main', $names);
+        $this->git($main, 'commit', '-qm', 'changed');
+        $this->assertChanged($main, 'main~1', $names);
+    }
+
+    public function testHistoryReadsSignedCommits(): void
+    {
+        $main = $this->base . '/main';
+        // Stands in for gpg: it signs everything and accepts every signature.
+        file_put_contents($this->base . '/gpg', <<<'SH'
+            #!/bin/sh
+            case "$*" in
+                *--verify*) echo 'gpg: Good signature' >&2; echo '[GNUPG:] GOODSIG 0 Demo' ;;
+                *) cat > /dev/null; printf '\n[GNUPG:] SIG_CREATED \n' >&2; printf -- '-----BEGIN PGP SIGNATURE-----\n\nx\n-----END PGP SIGNATURE-----\n' ;;
+            esac
+            SH);
+        chmod($this->base . '/gpg', 0o755);
+        $this->git($main, 'config', 'gpg.format', 'openpgp');
+        $this->git($main, 'config', 'gpg.program', $this->base . '/gpg');
+        $this->git($main, 'config', 'log.showSignature', 'true');
+        foreach (['One', 'Two'] as $name) {
+            file_put_contents($main . '/src/' . $name . '.php', "<?php\nfinal class {$name} {}\n");
+            $this->git($main, 'add', 'src/' . $name . '.php');
+            $this->git($main, 'commit', '-qSdemo', '-m', $name);
+        }
+
+        self::assertSame([['src/Two.php'], ['src/One.php']], array_column((new GitChangeHistory())->commits($main, 2), 'files'));
+    }
+
+    /** @param list<string> $names */
+    private function assertChanged(string $root, string $base, array $names): void
+    {
+        [$exit, $stdout, $stderr] = $this->cli(['changed', '--root=' . $root, '--index=' . $root . '/map.json', '--base=' . $base, '--format=json']);
+
+        self::assertSame(0, $exit, $stderr);
+        $payload = json_decode($stdout, true, 512, JSON_THROW_ON_ERROR);
+        self::assertIsArray($payload);
+        self::assertIsArray($payload['files'] ?? null);
+        self::assertEqualsCanonicalizing(array_values(array_diff($names, [' lead/Größe.php'])), array_column($payload['files'], 'path'));
+        self::assertSame([' lead/Größe.php', 'src/Übersicht.php'], $payload['unindexed'] ?? null);
     }
 
     public function testADirectoryThatIsNotAWorkTreeRootIsStillRefused(): void

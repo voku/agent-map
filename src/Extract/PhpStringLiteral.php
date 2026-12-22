@@ -21,6 +21,35 @@ final readonly class PhpStringLiteral
     }
 
     /**
+     * The first text in a payload that is not UTF-8, and the file it belongs to when the payload names one.
+     *
+     * @return array{text: string, file: ?string}|null
+     */
+    public static function firstInvalid(mixed $value, ?string $file = null): ?array
+    {
+        if (is_string($value)) {
+            return self::isUtf8($value) ? null : ['text' => $value, 'file' => $file];
+        }
+        if (!is_array($value)) {
+            return null;
+        }
+
+        $target = $value['target'] ?? null;
+        $path = $value['path'] ?? $value['file'] ?? (is_array($target) ? $target['file'] ?? null : null);
+        if (is_string($path) && self::isUtf8($path)) {
+            $file = $path;
+        }
+        foreach ($value as $key => $item) {
+            $found = self::firstInvalid($key, $file) ?? self::firstInvalid($item, $file);
+            if ($found !== null) {
+                return $found;
+            }
+        }
+
+        return null;
+    }
+
+    /**
      * The value in double quotes. Bytes outside UTF-8 become `\xNN`, so PHP reads the literal back as the same value.
      */
     public static function escaped(string $value): string
