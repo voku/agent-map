@@ -93,6 +93,7 @@ final class ChangedLinkedWorktreeTest extends TestCase
             esac
             SH);
         chmod($this->base . '/gpg', 0o755);
+        $this->git($main, 'config', 'gpg.format', 'openpgp');
         $this->git($main, 'config', 'gpg.program', $this->base . '/gpg');
         $this->git($main, 'config', 'log.showSignature', 'true');
         foreach (['One', 'Two'] as $name) {
