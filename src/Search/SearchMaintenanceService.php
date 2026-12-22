@@ -100,7 +100,7 @@ final readonly class SearchMaintenanceService
                     state: 'stale',
                     databasePath: $databasePath,
                     mapSnapshot: $mapSnapshot,
-                    searchSnapshot: $searchSnapshot,
+                    searchSnapshot: null, // the changed rows belong to no recorded snapshot
                     indexedChunks: $store->chunkCount(),
                     prunedFiles: $prunedFiles,
                     skippedChunks: $skippedChunks,

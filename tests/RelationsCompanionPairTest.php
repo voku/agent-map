@@ -95,12 +95,36 @@ final class RelationsCompanionPairTest extends TestCase
         (new IndexReader())->read($file);
     }
 
-    public function testABuildThatPublishesDuringTheReadIsReadAgain(): void
+    public function testABuildThatPublishesAfterTheSymbolsWereReadIsReadAgain(): void
     {
         $before = dirname($this->publish('before', self::map(sourceDigest: 'sha256:older')));
         $after = dirname($this->publish('after', self::map()));
 
-        PublishDuringReadStream::register($before, $after);
+        $this->assertReadsTheNewMap($before, $after, publishOnOpen: 1);
+    }
+
+    /** @return iterable<string, array{int}> */
+    public static function lateRelations(): iterable
+    {
+        // The first open is the read itself, the second one the check before the reader refuses the pair.
+        yield 'published before the check' => [2];
+        yield 'published shortly after the check' => [3];
+    }
+
+    #[DataProvider('lateRelations')]
+    public function testABuildThatHasPublishedOnlyTheSymbolsIsReadAgain(int $publishOnOpen): void
+    {
+        // The writer replaces the symbols file first, so a reader can meet the new symbols and the old relations.
+        $before = dirname($this->publish('before', self::map(sourceDigest: 'sha256:older')));
+        $after = dirname($this->publish('after', self::map()));
+        copy($after . '/php-symbols.json', $before . '/php-symbols.json');
+
+        $this->assertReadsTheNewMap($before, $after, $publishOnOpen);
+    }
+
+    private function assertReadsTheNewMap(string $before, string $after, int $publishOnOpen): void
+    {
+        PublishDuringReadStream::register($before, $after, $publishOnOpen);
         try {
             $index = (new IndexReader())->read(PublishDuringReadStream::SCHEME . '://map/php-symbols.json');
         } finally {

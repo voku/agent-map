@@ -48,10 +48,7 @@ final class SearchIndexStore
     ) {
         if ($this->readOnly) {
             if (!is_file($this->databaseFile)) {
-                throw new RuntimeException(
-                    'Search index does not exist for read-only access: ' . $this->databaseFile
-                    . '. Create it with agent-map search-index build.',
-                );
+                throw new RuntimeException('Search index does not exist for read-only access: ' . $this->databaseFile);
             }
         } else {
             $directory = dirname($this->databaseFile);
@@ -170,7 +167,7 @@ final class SearchIndexStore
                 throw $exception;
             }
             throw new SearchIndexRefreshRequiredException(
-                'The last write to the Search index was interrupted; refresh it once with agent-map search-index refresh: '
+                'The last write to the Search index was interrupted; refresh it once: '
                 . $this->databaseFile,
                 previous: $exception,
             );
@@ -423,6 +420,31 @@ final class SearchIndexStore
         }
     }
 
+    /**
+     * Runs several reads against one state of the index, so rows and the snapshot marker belong together.
+     *
+     * A writer waits with its commit until the reads are done.
+     *
+     * @template T
+     *
+     * @param callable(): T $read
+     *
+     * @return T
+     */
+    public function readConsistently(callable $read): mixed
+    {
+        if ($this->pdo->inTransaction()) {
+            return $read();
+        }
+
+        $this->pdo->beginTransaction();
+        try {
+            return $read();
+        } finally {
+            $this->pdo->rollBack();
+        }
+    }
+
     public function meta(string $key): ?string
     {
         $statement = $this->pdo->prepare('SELECT value FROM search_meta WHERE key = :key');
@@ -473,8 +495,9 @@ final class SearchIndexStore
     /**
      * Reconciles removed paths and replacement chunks in one derived-index transaction.
      *
-     * The Map snapshot is written by the caller only after this operation succeeds, so a failed
-     * reconciliation remains retryable and cannot advertise a partial Search projection as current.
+     * A change drops the recorded Map snapshot in the same transaction, and the caller writes the new
+     * one only after this operation succeeds. A failed reconciliation therefore remains retryable and
+     * cannot advertise a partial Search projection as current.
      *
      * @param list<CodeChunk> $chunks
      * @param list<string>|null $replacedPaths
@@ -508,6 +531,9 @@ final class SearchIndexStore
      */
     private function replaceChunksWithinTransaction(array $chunks, ?array $replacedPaths): int
     {
+        if ($replacedPaths !== []) {
+            $this->forgetMapSnapshot();
+        }
         if ($replacedPaths === null) {
             $this->deleteWhere('1 = 1', []);
         } else {
@@ -809,8 +835,22 @@ final class SearchIndexStore
             $this->deleteWhere('file_path = :path', ['path' => $path]);
             ++$removed;
         }
+        if ($removed > 0) {
+            $this->forgetMapSnapshot();
+        }
 
         return $removed;
+    }
+
+    /**
+     * The rows no longer belong to the recorded snapshot from here until the caller records the new one.
+     *
+     * Dropping the marker in the transaction that changes the rows keeps an interrupted refresh from
+     * passing as current, both for a query and for the next refresh.
+     */
+    private function forgetMapSnapshot(): void
+    {
+        $this->pdo->exec("DELETE FROM search_meta WHERE key = 'map_snapshot'");
     }
 
     /**
