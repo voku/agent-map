@@ -26,7 +26,8 @@ final readonly class GitChangeHistory
         $commits = [];
         $revision = null;
         $files = [];
-        foreach (preg_split('/\R/', $stdout) ?: [] as $line) {
+        // Not \R: without /u it also matches the byte 0x85 inside a UTF-8 file name such as Å.php.
+        foreach (explode("\n", $stdout) as $line) {
             $line = trim($line);
             if (str_starts_with($line, '__AGENT_MAP_COMMIT__')) {
                 $this->append($commits, $revision, $files);

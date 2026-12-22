@@ -129,8 +129,11 @@ with `XDEBUG_MODE=off`: Xdebug alone makes parsing about four times slower.
 XDEBUG_MODE=off vendor/bin/agent-map watch --root=. --paths=src,tests --interval=500 --with-search
 ```
 
-`refresh` reports `Index is up to date` and skips the analysis entirely when nothing changed. Without an
-explicit `--paths`, new files are looked for in the directories the map already covers.
+`refresh` reports `Index is up to date` and skips the analysis entirely when nothing changed. It also
+looks for new files. Without an explicit `--paths`, a PHPStan-backed refresh looks in the recorded paths,
+and a structural one in every top-level directory that holds an indexed file, or in the whole project when
+a file at its root is indexed. A structural map of `--paths=src/Module` therefore grows to all of `src`,
+unless the refresh gets the same `--paths`.
 
 An incremental build refuses to mix semantic backends. If PHPStan availability changed since the existing map was built, run a full `build` so every carried file and relation has one backend identity.
 
@@ -153,7 +156,13 @@ vendor/bin/agent-map summary
 vendor/bin/agent-map stats
 ```
 
-`stale` compares current SHA-256 hashes with the map. `context` refuses to materialize source from a stale map.
+`stale` compares the SHA-256 hashes of the indexed files with the map and names each file that changed or
+is gone. It does not look for new files: `OK` says nothing about a PHP file added since the build, whose
+symbols and calls are still missing from every answer. `refresh` adds such files, and `changed` marks the
+ones that Git reports with `not indexed`.
+
+`related`, `scope`, `callers`, `callees` and `context` first repair a stale map, or refuse it when the repair
+is not safe. `context` never prints source from a stale map.
 
 ## Output formats
 
@@ -170,3 +179,9 @@ toon
 serializers of one model, never two semantic implementations. Governed plans therefore emit `text`,
 `json` and `toon` and deliberately not `markdown`: a plan is consumed by a mutation host, not pasted
 into a report.
+
+JSON holds only UTF-8. If a command would print source text with other bytes, for example from a Latin-1
+file, `--format=json` exits 1 and names the file. A plan names the file that it would edit, so
+`method-copy-plan` names the destination although the bytes come from the copied method. The text is never
+converted, because an edit or a hash needs the exact bytes. The other formats print them unchanged; read
+such TOON output as bytes, as `agent-edit` does with a plan.

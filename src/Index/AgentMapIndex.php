@@ -261,7 +261,11 @@ final readonly class AgentMapIndex
         return AgentMapIndexLookup::for($this)->file($this, $path);
     }
 
-    /** @return list<array{path: string, reason: string}> */
+    /**
+     * The indexed files that changed or are gone. A file added since the build is no entry: only a refresh looks for it.
+     *
+     * @return list<array{path: string, reason: string}>
+     */
     public function staleEntries(): array
     {
         $stale = [];

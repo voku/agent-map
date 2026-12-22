@@ -4,6 +4,18 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## Unreleased
+
+### Fixed
+
+- `--format=json` names the file when the text for it is not UTF-8, for example `src/Customer.php` in Latin-1; a plan names the file that it would edit. JSON cannot hold such text, and it is not converted, because an edit or a hash needs the exact bytes. Before, `context` and `scope` said only "Unable to encode output JSON.", the removal, move, copy and scaffold plans "Malformed UTF-8 characters", and `workflow` printed an empty line with exit 0. `--format=toon` prints the bytes unchanged, as before.
+
+- `scope` and `workflow` no longer cut the label of a long inline template inside a UTF-8 character. `--format=json` failed for such a method although its file was valid UTF-8.
+
+- `changed` lists PHP files whose names are not plain ASCII, for example `src/Größe.php`. It left them out without a warning. `history coupling` and `history claims` now find the commits of such files as well. A name with a double quote or a control character is still left out. A changed PHP file whose name is not UTF-8 is listed too, so `changed --format=json` exits 1 and names it; it was left out before.
+
+- The documentation of `stale` says that it covers the indexed files only: `OK` does not mean that the map holds a PHP file added since the build. It also says where `refresh` looks for new files.
+
 ## 0.26.18 - 2026-12-22
 
 ### Fixed

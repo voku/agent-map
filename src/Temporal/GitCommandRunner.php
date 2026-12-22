@@ -11,7 +11,8 @@ final readonly class GitCommandRunner
     /** @param list<string> $arguments */
     public function run(string $root, array $arguments): string
     {
-        $command = ['git', '-C', $root, ...$arguments];
+        // Without quotePath=false, Git writes a name such as "Größe.php" in quotes with octal escapes.
+        $command = ['git', '-C', $root, '-c', 'core.quotePath=false', ...$arguments];
         $process = proc_open(
             $command,
             [1 => ['pipe', 'w'], 2 => ['pipe', 'w']],

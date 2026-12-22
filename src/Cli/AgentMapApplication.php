@@ -528,7 +528,7 @@ final readonly class AgentMapApplication
             ->search($index, $store, (string)$options->argument, $options->limit);
 
         if ($options->format === 'json') {
-            echo json_encode($result, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR), "\n";
+            echo JsonOutput::encode($result);
 
             return 0;
         }
@@ -1332,7 +1332,8 @@ final readonly class AgentMapApplication
     private function gitChangedPhpFiles(string $root, array $args, bool $allowFailure = false): array
     {
         $process = proc_open(
-            ['git', ...$args],
+            // Git writes a name such as "Größe.php" in quotes with octal escapes unless told otherwise.
+            ['git', '-c', 'core.quotePath=false', ...$args],
             [1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
             $pipes,
             $root,

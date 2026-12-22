@@ -6,6 +6,7 @@ namespace voku\AgentMap\Tests;
 
 use PHPUnit\Framework\TestCase;
 use voku\AgentMap\Cli\AgentMapApplication;
+use voku\AgentMap\Temporal\GitChangeHistory;
 
 /**
  * GH-223: `changed` must work in a linked worktree, where `.git` is a file, not a directory.
@@ -43,6 +44,28 @@ final class ChangedLinkedWorktreeTest extends TestCase
 
         self::assertSame(0, $exit, $stderr);
         self::assertStringContainsString('src/Foo.php', $stdout);
+    }
+
+    public function testChangedListsFilesWhoseNamesAreNotAscii(): void
+    {
+        $main = $this->base . '/main';
+        file_put_contents($main . '/src/Größe.php', "<?php\nfinal class Groesse {}\n");
+        // "Å" ends in the byte 0x85, which is a line break only outside UTF-8.
+        file_put_contents($main . '/src/Åland.php', "<?php\nfinal class Aland {}\n");
+        $this->git($main, 'add', '.');
+        $this->git($main, 'commit', '-qm', 'size');
+        $this->cli(['build', '--root=' . $main, '--paths=src', '--out=' . $main . '/map.json', '--backend=structural']);
+        file_put_contents($main . '/src/Größe.php', "<?php\nfinal class Groesse { public int \$cm = 1; }\n");
+        file_put_contents($main . '/src/Übersicht.php', "<?php\nfinal class Uebersicht {}\n");
+
+        [$exit, $stdout, $stderr] = $this->cli(['changed', '--root=' . $main, '--index=' . $main . '/map.json', '--base=main']);
+
+        self::assertSame(0, $exit, $stderr);
+        self::assertStringContainsString('src/Größe.php', $stdout);
+        self::assertStringContainsString("src/Übersicht.php\n  not indexed\n", $stdout);
+
+        $commits = (new GitChangeHistory())->commits($main, 1);
+        self::assertSame([['src/Größe.php', 'src/Åland.php']], array_column($commits, 'files'));
     }
 
     public function testADirectoryThatIsNotAWorkTreeRootIsStillRefused(): void

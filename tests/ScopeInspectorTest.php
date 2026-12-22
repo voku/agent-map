@@ -9,6 +9,7 @@ use voku\AgentMap\Inspect\CallHint;
 use voku\AgentMap\Inspect\ScopeInspection;
 use voku\AgentMap\Inspect\ScopeInspector;
 use voku\AgentMap\Inspect\ScopeSelector;
+use voku\AgentMap\Inspect\ScopeTarget;
 use voku\AgentMap\Inspect\TableHint;
 use voku\AgentMap\Inspect\TemplateHint;
 
@@ -108,6 +109,23 @@ final class ScopeInspectorTest extends TestCase
         $paths = array_map(static fn (TemplateHint $template): string => $template->path, $inspection->templates);
         self::assertCount(1, $paths);
         self::assertStringStartsWith('inline: string:<fieldset>', $paths[0]);
+    }
+
+    public function testALongInlineTemplateIsNotCutInsideACharacter(): void
+    {
+        $expected = [];
+        $code = "<?php\n";
+        // The label holds 47 bytes of the template: the "ü" of the first one ends there, that of the second one byte later.
+        foreach ([32 => 'ü', 33 => ''] as $length => $kept) {
+            $template = 'string:<div> ' . str_repeat('a', $length);
+            $code .= '$view->display(\'' . $template . "ü und mehr</div>');\n";
+            $expected[] = 'inline: ' . $template . $kept . '...';
+        }
+        file_put_contents($this->scopeRoot . '/src/inline.php', $code);
+
+        $inspection = (new ScopeInspector())->inspect($this->buildScopeIndex(), new ScopeTarget('file', 'inline', 'src/inline.php', 2, 3), 10);
+
+        self::assertSame($expected, array_map(static fn (TemplateHint $template): string => $template->path, $inspection->templates));
     }
 
     public function testLimitCapsEachSectionAndReportsOmittedCounts(): void

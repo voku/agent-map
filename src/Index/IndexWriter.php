@@ -207,35 +207,18 @@ final readonly class IndexWriter
     /**
      * Names the first text in the payload that is not UTF-8, and the file it belongs to.
      */
-    private function invalidText(mixed $value, ?string $file = null): ?string
+    private function invalidText(mixed $value): ?string
     {
-        if (is_string($value)) {
-            if (PhpStringLiteral::isUtf8($value)) {
-                return null;
-            }
-
-            $text = PhpStringLiteral::escaped($value);
-
-            return $file === null
-                ? 'Unable to write the map: ' . $text . ' is not valid UTF-8.'
-                : 'Unable to write the map: ' . $file . ' contains the name or type ' . $text
-                    . ', which is not valid UTF-8. Convert the file to UTF-8, or leave it out with --exclude.';
-        }
-        if (!is_array($value)) {
+        $invalid = PhpStringLiteral::firstInvalid($value);
+        if ($invalid === null) {
             return null;
         }
 
-        $path = $value['path'] ?? $value['file'] ?? null;
-        if (is_string($path) && PhpStringLiteral::isUtf8($path)) {
-            $file = $path;
-        }
-        foreach ($value as $key => $item) {
-            $found = $this->invalidText($key, $file) ?? $this->invalidText($item, $file);
-            if ($found !== null) {
-                return $found;
-            }
-        }
+        $text = PhpStringLiteral::escaped($invalid['text']);
 
-        return null;
+        return $invalid['file'] === null
+            ? 'Unable to write the map: ' . $text . ' is not valid UTF-8.'
+            : 'Unable to write the map: ' . $invalid['file'] . ' contains the name or type ' . $text
+                . ', which is not valid UTF-8. Convert the file to UTF-8, or leave it out with --exclude.';
     }
 }

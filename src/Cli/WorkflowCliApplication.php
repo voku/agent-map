@@ -96,7 +96,7 @@ TEXT;
     private function render(WorkflowReport $report, string $format): string
     {
         return match ($format) {
-            'json' => json_encode($report->toArray(), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . "\n",
+            'json' => JsonOutput::encode($report->toArray()),
             'toon' => Toon::encode($report->toArray()) . "\n",
             'markdown' => $this->renderMarkdown($report),
             default => $this->renderText($report),
