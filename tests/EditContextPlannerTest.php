@@ -293,6 +293,23 @@ PHP);
         self::assertStringNotContainsString('?Node $parent', implode('', array_map(static fn ($slice): string => $slice->content, $plan->slices)), 'The focus still limits the target.');
     }
 
+    public function testTheCommentOfAConstructorIsChargedOnce(): void
+    {
+        file_put_contents($this->root . '/src/Options.php', "<?php\n\nnamespace Demo;\n\nfinal class Options\n{\n    /**\n"
+            . str_repeat("     * A line that explains a parameter of the constructor.\n", 12)
+            . "     */\n    public function __construct(public string \$name)\n    {\n    }\n}\n\n"
+            . "final class OptionsUser\n{\n    public function name(Options \$options): string\n    {\n        return \$options->name;\n    }\n}\n");
+        $index = (new AgentMapBuilder())->build($this->root, ['src'], []);
+        $bytes = static fn (array $slices): int => array_sum(array_map(static fn ($slice): int => strlen($slice->content), $slices));
+
+        $all = (new EditContextPlanner())->plan($index, 'Demo\OptionsUser::name', new EditContextPolicy());
+        self::assertStringContainsString('public string $name', implode('', array_map(static fn ($slice): string => $slice->content, $all->slices)));
+
+        $limited = (new EditContextPlanner())->plan($index, 'Demo\OptionsUser::name', new EditContextPolicy(maximumSourceBytes: $bytes($all->slices)));
+        self::assertSame([], $limited->omitted);
+        self::assertSame($bytes($all->slices), $bytes($limited->slices));
+    }
+
     public function testADefinitionThatIsShownInFullIsNotCalledShortened(): void
     {
         $constants = static fn (int $count): string => implode('', array_map(static fn (int $i): string => "    public const C{$i} = {$i};\n", range(1, $count)));

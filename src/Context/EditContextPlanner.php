@@ -195,6 +195,10 @@ final readonly class EditContextPlanner
             $file = $candidate['file'];
             $source = $this->materializer->materialize($map->root, $file, $candidate['line_start'], $candidate['line_end']);
             $bytes = strlen($source['content']);
+            if ($constructorOf !== null && $source['start'] <= $selectedSymbols[$constructorOf]) {
+                // The excerpt of the type already holds the comment and the attributes of a constructor that follows it.
+                $bytes = strlen($this->materializer->materialize($map->root, $file, $selectedSymbols[$constructorOf] + 1, $source['end'], false)['content']);
+            }
             $newFile = !isset($selectedFiles[$file->path]);
             $budgetExceeded = $sourceBytes + $bytes > $policy->maximumSourceBytes || ($newFile && count($selectedFiles) + 1 > $policy->maximumFiles);
             if ($budgetExceeded) {
@@ -217,7 +221,7 @@ final readonly class EditContextPlanner
             ];
             $sourceBytes += $bytes;
             $selectedFiles[$file->path] = true;
-            $selectedSymbols[$candidate['symbol_id']] = true;
+            $selectedSymbols[$candidate['symbol_id']] = $source['end'];
             if ($constructorOf === null && isset($roleCounts[$candidate['role']])) {
                 ++$roleCounts[$candidate['role']];
             }
