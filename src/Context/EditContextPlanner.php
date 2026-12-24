@@ -14,6 +14,9 @@ use voku\AgentMap\Inspect\ScopeTarget;
 
 final readonly class EditContextPlanner
 {
+    /** Longest excerpt of a type definition, without its constructor. */
+    private const MAXIMUM_DEFINITION_LINES = 31;
+
     public function __construct(private SourceMaterializer $materializer = new SourceMaterializer())
     {
     }
@@ -109,10 +112,10 @@ final readonly class EditContextPlanner
                     continue;
                 }
                 $symbol = $symbolMatch['symbol'];
-                $end = min($symbol->lineEnd, $symbol->lineStart + 30);
-                if ($symbol->methods !== []) {
-                    $end = min($end, max($symbol->lineStart, $symbol->methods[0]->lineStart - 1));
-                }
+                $definitionEnd = $symbol->methods === []
+                    ? $symbol->lineEnd
+                    : max($symbol->lineStart, $symbol->methods[0]->lineStart - 1);
+                $end = min($definitionEnd, $symbol->lineStart + self::MAXIMUM_DEFINITION_LINES - 1);
                 $candidates[] = [
                     'symbol_id' => $symbol->id(),
                     'file' => $symbolMatch['file'],
@@ -123,7 +126,26 @@ final readonly class EditContextPlanner
                     'evidence_ids' => [$relation->id],
                     'priority' => 40,
                     'mandatory' => false,
+                    'definition' => $symbol,
                 ];
+                foreach ($symbol->methods as $method) {
+                    if (strtolower($method->name) !== '__construct') {
+                        continue;
+                    }
+                    // Promoted properties are part of the definition. The constructor belongs to its type: it does not
+                    // count towards the maximum, and it is left out together with the type.
+                    $candidates[] = [
+                        ...$this->methodCandidate(
+                            new ResolvedMethod($symbol->methodId($method), $symbolMatch['file'], $symbol, $method),
+                            ContextRole::TYPE_DEFINITION,
+                            'constructor of a type referenced by the target signature',
+                            [$relation->id],
+                            41,
+                            false,
+                        ),
+                        'constructor_of' => $symbol->id(),
+                    ];
+                }
             }
         }
 
@@ -157,8 +179,13 @@ final readonly class EditContextPlanner
         $sourceBytes = 0;
         $roleCounts = [ContextRole::CHANGE_CANDIDATE => 0, ContextRole::DEPENDENCY => 0, ContextRole::VERIFICATION => 0, ContextRole::TYPE_DEFINITION => 0];
 
+        $selectedSymbols = [];
         foreach ($candidates as $candidate) {
-            $capReason = $this->capReason($candidate['role'], $roleCounts, $policy);
+            $constructorOf = $candidate['constructor_of'] ?? null;
+            if ($constructorOf !== null && (!isset($selectedSymbols[$constructorOf]) || isset($selectedSymbols[$candidate['symbol_id']]))) {
+                continue;
+            }
+            $capReason = $constructorOf === null ? $this->capReason($candidate['role'], $roleCounts, $policy) : null;
             if ($capReason !== null && !$candidate['mandatory']) {
                 $omitted[] = new OmittedContext($candidate['symbol_id'], $candidate['role'], $capReason);
                 continue;
@@ -185,10 +212,13 @@ final readonly class EditContextPlanner
                 'role' => $candidate['role'],
                 'reason' => $candidate['reason'],
                 'evidence_ids' => $candidate['evidence_ids'],
+                'definition' => $candidate['definition'] ?? null,
+                'constructor' => $constructorOf !== null,
             ];
             $sourceBytes += $bytes;
             $selectedFiles[$file->path] = true;
-            if (isset($roleCounts[$candidate['role']])) {
+            $selectedSymbols[$candidate['symbol_id']] = true;
+            if ($constructorOf === null && isset($roleCounts[$candidate['role']])) {
                 ++$roleCounts[$candidate['role']];
             }
         }
@@ -297,37 +327,47 @@ final readonly class EditContextPlanner
     }
 
     /**
-     * @param list<array<string, mixed>> $selected
+     * @param list<array{file: FileEntry, line_start: int, line_end: int, role: string, reason: string, evidence_ids: list<string>, definition: SymbolEntry|null, constructor: bool}> $selected
      * @return list<CodeSlice>
      */
     private function mergeAndMaterialize(AgentMapIndex $map, array $selected): array
     {
         usort($selected, static fn (array $left, array $right): int => $left['file']->path <=> $right['file']->path ?: $left['line_start'] <=> $right['line_start']);
         $merged = [];
+        $last = null;
         foreach ($selected as $candidate) {
-            $lastIndex = count($merged) - 1;
-            if ($lastIndex >= 0 && $merged[$lastIndex]['file']->path === $candidate['file']->path && $candidate['line_start'] <= $merged[$lastIndex]['line_end']) {
-                $merged[$lastIndex]['line_end'] = max($merged[$lastIndex]['line_end'], $candidate['line_end']);
-                $merged[$lastIndex]['roles'][] = $candidate['role'];
-                $merged[$lastIndex]['reasons'][] = $candidate['reason'];
-                $merged[$lastIndex]['evidence_ids'] = [...$merged[$lastIndex]['evidence_ids'], ...$candidate['evidence_ids']];
-                continue;
-            }
-            $merged[] = [
+            $entry = [
                 'file' => $candidate['file'],
                 'line_start' => $candidate['line_start'],
                 'line_end' => $candidate['line_end'],
                 'roles' => [$candidate['role']],
-                'reasons' => [$candidate['reason']],
+                'reasons' => [[$candidate['reason'], $candidate['definition']]],
                 'evidence_ids' => $candidate['evidence_ids'],
             ];
+            // A constructor that directly follows the definition of its type is one excerpt with it.
+            $reach = $candidate['constructor'] ? 1 : 0;
+            if ($last !== null && $last['file']->path === $entry['file']->path && $entry['line_start'] <= $last['line_end'] + $reach) {
+                array_pop($merged);
+                $entry = [
+                    'file' => $last['file'],
+                    'line_start' => $last['line_start'],
+                    'line_end' => max($last['line_end'], $entry['line_end']),
+                    'roles' => [...$last['roles'], ...$entry['roles']],
+                    'reasons' => [...$last['reasons'], ...$entry['reasons']],
+                    'evidence_ids' => [...$last['evidence_ids'], ...$entry['evidence_ids']],
+                ];
+            }
+            $merged[] = $last = $entry;
         }
 
         $slices = [];
         foreach ($merged as $entry) {
             $source = $this->materializer->materialize($map->root, $entry['file'], $entry['line_start'], $entry['line_end'], false);
             $roles = array_values(array_unique($entry['roles']));
-            $reasons = array_values(array_unique($entry['reasons']));
+            $reasons = array_values(array_unique(array_map(
+                fn (array $reason): string => $reason[0] . ($reason[1] === null ? '' : $this->shortenedNote($map, $entry['file'], $reason[1], $source['end'])),
+                $entry['reasons'],
+            )));
             $evidenceIds = array_values(array_unique($entry['evidence_ids']));
             sort($roles, SORT_STRING);
             sort($reasons, SORT_STRING);
@@ -336,6 +376,24 @@ final readonly class EditContextPlanner
         }
 
         return $slices;
+    }
+
+    /** Says how much of a definition an excerpt shows that ends before the definition does. */
+    private function shortenedNote(AgentMapIndex $map, FileEntry $file, SymbolEntry $symbol, int $shownTo): string
+    {
+        $end = $symbol->lineEnd;
+        if ($symbol->methods !== []) {
+            // The comment and the attributes of the first method are not part of the definition.
+            $firstMethod = $symbol->methods[0]->lineStart;
+            $end = max($symbol->lineStart, $this->materializer->materialize($map->root, $file, $firstMethod, $firstMethod)['start'] - 1);
+        }
+
+        return $shownTo >= $end ? '' : sprintf(
+            '; only the first %d of %d lines%s',
+            $shownTo - $symbol->lineStart + 1,
+            $end - $symbol->lineStart + 1,
+            $symbol->methods === [] ? '' : ' before its first method',
+        );
     }
 
     /**

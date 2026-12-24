@@ -132,6 +132,219 @@ PHP);
         self::assertNotSame('', $plan->mapDigest);
     }
 
+    public function testTypeDefinitionIncludesTheWholeConstructorAndSaysWhenItIsShortened(): void
+    {
+        $properties = '';
+        for ($i = 0; $i < 20; ++$i) {
+            $properties .= "    /** Property {$i}. */\n    private string \$p{$i} = 'x';\n\n";
+        }
+        file_put_contents($this->root . '/src/Large.php', <<<PHP
+            <?php
+
+            declare(strict_types=1);
+
+            namespace Demo;
+
+            final class Large
+            {
+            {$properties}
+                public function first(): void {}
+
+                /** @param list<string> \$names */
+                public function __construct(
+                    private readonly array \$names,
+                ) {
+                    \$this->p0 = 'y';
+                }
+
+                public function names(): array
+                {
+                    return \$this->names;
+                }
+            }
+
+            enum Status: string
+            {
+                case OPEN = 'open';
+            }
+
+            final class LargeUser
+            {
+                public function count(Large \$large, Status \$status): int
+                {
+                    return 1;
+                }
+            }
+            PHP);
+
+        $index = (new AgentMapBuilder())->build($this->root, ['src'], []);
+        $plan = (new EditContextPlanner())->plan($index, 'Demo\LargeUser::count');
+
+        $types = array_values(array_filter($plan->slices, static fn ($slice): bool => in_array(ContextRole::TYPE_DEFINITION, $slice->roles, true)));
+        $source = implode('', array_map(static fn ($slice): string => $slice->content, $types));
+        self::assertStringContainsString('final class Large', $source);
+        self::assertStringContainsString("/** @param list<string> \$names */\n    public function __construct(\n        private readonly array \$names,\n    ) {\n        \$this->p0 = 'y';\n    }", $source);
+        self::assertStringContainsString("case OPEN = 'open';", $source);
+        self::assertStringNotContainsString('function names()', $source);
+        self::assertSame(
+            [
+                ['type referenced by the target signature; only the first 31 of 61 lines before its first method'],
+                ['constructor of a type referenced by the target signature'],
+                ['type referenced by the target signature'],
+            ],
+            array_map(static fn ($slice): array => $slice->reasons, $types),
+        );
+        self::assertSame([], $plan->omitted);
+    }
+
+    public function testConstructorsOfTypesDoNotTakeThePlaceOfOtherTypes(): void
+    {
+        file_put_contents($this->root . '/src/Pair.php', <<<'PHP'
+            <?php
+
+            declare(strict_types=1);
+
+            namespace Demo;
+
+            final class Left
+            {
+                public function __construct(public readonly int $left) {}
+            }
+
+            final class Right
+            {
+                public function __construct(public readonly int $right) {}
+            }
+
+            final class PairUser
+            {
+                public function add(Left $left, Right $right): int
+                {
+                    return 1;
+                }
+            }
+            PHP);
+
+        $index = (new AgentMapBuilder())->build($this->root, ['src'], []);
+        $plan = (new EditContextPlanner())->plan($index, 'Demo\PairUser::add', new EditContextPolicy(maximumTypeDefinitions: 2));
+
+        self::assertSame(
+            [
+                ['constructor of a type referenced by the target signature', 'type referenced by the target signature'],
+                ['constructor of a type referenced by the target signature', 'type referenced by the target signature'],
+                ['requested edit target'],
+            ],
+            array_map(static fn ($slice): array => $slice->reasons, $plan->slices),
+            'A type and the constructor that follows it are one excerpt.',
+        );
+        $source = implode('', array_map(static fn ($slice): string => $slice->content, $plan->slices));
+        foreach (['final class Left', 'final class Right', 'int $left) {}', 'int $right) {}'] as $expected) {
+            self::assertStringContainsString($expected, $source);
+        }
+        self::assertSame([], $plan->omitted);
+
+        $plan = (new EditContextPlanner())->plan($index, 'Demo\PairUser::add', new EditContextPolicy(maximumTypeDefinitions: 1));
+        $source = implode('', array_map(static fn ($slice): string => $slice->content, $plan->slices));
+        self::assertStringContainsString('int $left) {}', $source);
+        self::assertStringNotContainsString('int $right) {}', $source);
+        self::assertSame(['class:Demo\Right'], array_map(static fn ($omitted): string => $omitted->symbolId, $plan->omitted));
+    }
+
+    public function testAConstructorThatIsShownAnywayIsNotAddedOrChargedAgain(): void
+    {
+        $body = str_repeat("        // Long comment to use the source budget.\n", 10);
+        file_put_contents($this->root . '/src/Node.php', <<<PHP
+            <?php
+
+            declare(strict_types=1);
+
+            namespace Demo;
+
+            interface Logger {}
+
+            class Node
+            {
+                private int \$depth = 0;
+
+                public function __construct(private ?Node \$parent)
+                {
+            {$body}        \$this->depth = 1;
+                }
+            }
+
+            final class Decorator extends Node implements Logger
+            {
+                public function __construct(private Node \$inner)
+                {
+                    parent::__construct(\$inner);
+                }
+            }
+            PHP);
+        $index = (new AgentMapBuilder())->build($this->root, ['src'], []);
+
+        foreach (['Demo\Node::__construct', 'Demo\Decorator::__construct'] as $target) {
+            $plan = (new EditContextPlanner())->plan($index, $target, new EditContextPolicy(maximumSourceBytes: 1000));
+            self::assertSame([], $plan->omitted, $target);
+            self::assertStringNotContainsString('constructor of a type', implode("\n", array_merge(...array_map(static fn ($slice): array => $slice->reasons, $plan->slices))));
+            self::assertSame(1, substr_count(implode('', array_map(static fn ($slice): string => $slice->content, $plan->slices)), '$this->depth = 1;'), $target);
+        }
+
+        $plan = (new EditContextPlanner())->plan($index, 'Demo\Node::__construct', new EditContextPolicy(focusTerms: ['$this->depth = 1;'], focusContextLines: 1));
+        self::assertStringNotContainsString('?Node $parent', implode('', array_map(static fn ($slice): string => $slice->content, $plan->slices)), 'The focus still limits the target.');
+    }
+
+    public function testADefinitionThatIsShownInFullIsNotCalledShortened(): void
+    {
+        $constants = static fn (int $count): string => implode('', array_map(static fn (int $i): string => "    public const C{$i} = {$i};\n", range(1, $count)));
+        file_put_contents($this->root . '/src/Doc.php', "<?php\n\ndeclare(strict_types=1);\n\nnamespace Demo;\n\nfinal class Doc\n{\n" . $constants(27) . <<<'PHP'
+
+                /**
+                 * Adds.
+                 *
+                 * All of them.
+                 */
+                public function __construct(public readonly int $sum) {}
+            }
+
+            final class Full
+            {
+
+            PHP . $constants(28) . <<<'PHP'
+
+                /**
+                 * Adds.
+                 */
+                public function sum(): int { return 1; }
+            }
+
+            final class Cut
+            {
+
+            PHP . $constants(30) . <<<'PHP'
+
+                public function __construct(public readonly int $cut) {}
+            }
+
+            final class DocUser
+            {
+                public function use(Doc $doc, Full $full, Cut $cut): int
+                {
+                    return 1;
+                }
+            }
+            PHP);
+        $index = (new AgentMapBuilder())->build($this->root, ['src'], []);
+
+        $plan = (new EditContextPlanner())->plan($index, 'Demo\DocUser::use');
+
+        $constructor = 'constructor of a type referenced by the target signature';
+        $type = 'type referenced by the target signature';
+        self::assertSame(
+            [[$constructor, $type], [$type], [$type . '; only the first 31 of 32 lines before its first method'], [$constructor], ['requested edit target']],
+            array_map(static fn ($slice): array => $slice->reasons, $plan->slices),
+        );
+    }
+
     public function testRejectsZeroMaximumFiles(): void
     {
         $this->expectException(InvalidArgumentException::class);

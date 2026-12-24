@@ -281,7 +281,7 @@ final class AgentMapIndexTest extends TestCase
         (new IndexWriter())->write($index, $indexPath, 'json');
 
         $this->expectException(RuntimeException::class);
-        $this->expectExceptionMessage('does not match the selected project root');
+        $this->expectExceptionMessage('Select the root that the index was built for, or rebuild this index for the selected root.');
         (new IndexReader())->readForRoot($indexPath, $this->root);
     }
 
