@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## Unreleased
+
+### Fixed
+
+- `query` without a match on a map that does not cover the whole root, and `tests` without a found test on a structural-only map, now name the limit of the map. `query` adds the covered paths to "No matches". `tests` prints "Tested: Unknown" with the reason, because such a map holds no calls. Before, both answered as if nothing existed. Only the text and Markdown output change: JSON, TOON and the exit codes stay the same.
+
 ## 0.26.20 - 2026-12-25
 
 ### Fixed
