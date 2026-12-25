@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## Unreleased
+
+### Fixed
+
+- `tests` suggests `--filter` only for methods that every supported PHPUnit version runs as tests: public methods that start with `test` or have `#[Test]`, also from a trait in the map. Before, it also suggested data providers and helpers that call the target, for example `vendor/bin/phpunit tests/ArrayyTest.php --filter lazyArrayyProvider`. PHPUnit then ran no test, and up to version 11 it still exited 0. For such callers `suggested_test_commands` now holds only the command for the test file. The same holds for a method that is a test only through an `@test` comment, because PHPUnit 12 ignores this comment.
+
 ## 0.26.20 - 2026-12-25
 
 ### Fixed
