@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- `tests` suggests `--filter` only for methods that every supported PHPUnit version runs as tests: public methods that start with `test` or have `#[Test]`, also from a trait in the map. Before, it also suggested data providers and helpers that call the target, for example `vendor/bin/phpunit tests/ArrayyTest.php --filter lazyArrayyProvider`. PHPUnit then ran no test, and up to version 11 it still exited 0. For such callers `suggested_test_commands` now holds only the command for the test file. The same holds for a method that is a test only through an `@test` comment, because PHPUnit 12 ignores this comment.
 - `query` without a match on a map that does not cover the whole root, and `tests` without a found test on a structural-only map, now name the limit of the map. `query` adds the covered paths to "No matches". `tests` prints "Tested: Unknown" with the reason, because such a map holds no calls. Before, both answered as if nothing existed. Only the text and Markdown output change: JSON, TOON and the exit codes stay the same.
 
 ## 0.26.20 - 2026-12-25
