@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## Unreleased
+
+### Fixed
+
+- A structural map no longer reports PHPDoc types as declared types. For `/** @return static */ public function two($a)` it said `native_return_type: "static"`; now the native field is `null` and `phpdoc_return_type` holds `static`. The same holds for parameters, and for functions in a PHPStan-backed map. `params` and `return_type` in the output and the plans of `method-copy-plan` stay the same. A stored map stays readable, but `refresh` keeps the old values of unchanged files: run `build` once to correct them.
+
 ## 0.26.20 - 2026-12-25
 
 ### Fixed

@@ -143,6 +143,64 @@ final class SimplePhpParserSymbolExtractorTest extends TestCase
         self::assertSame('int', $function->nativeReturnType);
     }
 
+    public function testKeepsDeclaredTypesAndPhpDocTypesApart(): void
+    {
+        $file = $this->write('DocTypes', <<<'PHP'
+        <?php
+
+        declare(strict_types=1);
+
+        namespace Demo\Map;
+
+        final class DocTypes
+        {
+            /**
+             * @param int|string $untyped
+             * @param list<string> $names
+             * @return static
+             */
+            public function onlyDocumented($untyped, array $names, ?int $limit)
+            {
+                return $this;
+            }
+
+            /** @return array<string, int> */
+            public function both(): array
+            {
+                return [];
+            }
+        }
+
+        /**
+         * @param string $value
+         * @return bool
+         */
+        function documented_function($value)
+        {
+            return true;
+        }
+        PHP);
+
+        $result = (new SimplePhpParserSymbolExtractor())->extract($file);
+        self::assertTrue($result->ok);
+        [$class, $function] = $result->symbols;
+        [$onlyDocumented, $both] = $class->methods;
+
+        self::assertNull($onlyDocumented->nativeReturnType);
+        self::assertSame('static', $onlyDocumented->phpDocReturnType);
+        self::assertSame([null, 'array', 'null|int'], array_column($onlyDocumented->parameters, 'nativeType'));
+        self::assertSame(['int|string', 'list<string>', null], array_column($onlyDocumented->parameters, 'phpDocType'));
+        self::assertSame(['int|string $untyped', 'list<string> $names', 'null|int $limit'], $onlyDocumented->displayParameters());
+
+        self::assertSame('array', $both->nativeReturnType);
+        self::assertSame('array<string, int>', $both->phpDocReturnType);
+
+        self::assertNull($function->nativeReturnType);
+        self::assertSame('bool', $function->phpDocReturnType);
+        self::assertNull($function->parameters[0]->nativeType);
+        self::assertSame('string', $function->parameters[0]->phpDocType);
+    }
+
     public function testSkipsAnonymousClassAndKeepsLineEndAlignedForClassesAfterIt(): void
     {
         $file = $this->write('WithAnonymous', <<<'PHP'

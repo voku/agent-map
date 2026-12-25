@@ -62,7 +62,7 @@ final class AgentMapBuilderTest extends TestCase
         $file = MapArtifactPaths::forProject($this->root)->structuralCache();
         $cache = json_decode((string) file_get_contents($file), true, 512, JSON_THROW_ON_ERROR);
         self::assertIsArray($cache);
-        $cache['cache_version'] = 1;
+        $cache['cache_version'] = 2;
         file_put_contents($file, json_encode($cache, JSON_THROW_ON_ERROR));
 
         self::assertSame(['Alpha.php', 'Beta.php', 'Gamma.php'], $build());

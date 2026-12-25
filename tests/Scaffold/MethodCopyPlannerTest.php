@@ -7,6 +7,7 @@ namespace voku\AgentMap\Tests\Scaffold;
 use PHPUnit\Framework\TestCase;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
+use voku\AgentMap\Build\StructuralOnlySemanticAnalyzer;
 use voku\AgentMap\Index\AgentMapBuilder;
 use voku\AgentMap\Plan\PlanStatus;
 use voku\AgentMap\Scaffold\MethodCopyPlan;
@@ -321,6 +322,44 @@ PHP);
         self::assertSame(PlanStatus::SAFE, $plan->status);
         self::assertSame([], $plan->blockers);
         self::assertContains('use_statement_insertion', array_map(static fn ($edit): string => $edit->role, $plan->edits));
+    }
+
+    public function testAStructuralMapStillPlansTheImportOfATypeThatOnlyThePhpDocNames(): void
+    {
+        $this->write('Source.php', <<<'PHP'
+<?php
+
+declare(strict_types=1);
+
+namespace App;
+
+use Lib\Formatter;
+
+final class Source
+{
+    /**
+     * @param \Lib\Formatter $formatter
+     * @return \Lib\Result
+     */
+    public function format($formatter)
+    {
+        return $formatter->run(Formatter::class);
+    }
+}
+PHP);
+        $this->write('Dest.php', "<?php\n\ndeclare(strict_types=1);\n\nnamespace Elsewhere;\n\nuse Lib\\Other;\n\nfinal class Dest\n{\n}\n");
+
+        $map = (new AgentMapBuilder(semanticAnalyzer: new StructuralOnlySemanticAnalyzer()))->build($this->root, ['src'], []);
+        $plan = (new MethodCopyPlanner($this->root))->plan($map, 'App\Source::format', 'Elsewhere\Dest');
+
+        self::assertSame(PlanStatus::SAFE, $plan->status, implode("\n", $plan->blockers));
+        self::assertSame(
+            ['use Lib\Result;', 'use Lib\Formatter;'],
+            array_values(array_map(
+                static fn ($edit): string => trim($edit->replacement),
+                array_filter($plan->edits, static fn ($edit): bool => $edit->role === 'use_statement_insertion'),
+            )),
+        );
     }
 
     public function testBlocksAnAliasedSignatureTypeBecauseThePlannedImportDropsTheAlias(): void
