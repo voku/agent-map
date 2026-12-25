@@ -157,14 +157,14 @@ final readonly class MethodCopyPlanner
 
         // Check types for use statement insertion in destination
         $typesToCheck = [];
-        $retType = $method->method->resolvedReturnType ?? $method->method->nativeReturnType;
+        $retType = $method->method->displayReturnType();
         if ($retType !== null) {
             foreach ($useLocator->extractClassTypes($retType) as $type) {
                 $typesToCheck[] = $type;
             }
         }
         foreach ($method->method->parameters as $param) {
-            $pType = $param->resolvedType ?? $param->nativeType;
+            $pType = $param->displayType();
             if ($pType !== null) {
                 foreach ($useLocator->extractClassTypes($pType) as $type) {
                     $typesToCheck[] = $type;

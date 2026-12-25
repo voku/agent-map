@@ -191,7 +191,8 @@ final readonly class SimplePhpParserSymbolExtractor implements SymbolExtractor
             lineStart: $lineStart,
             lineEnd: $function->endLine ?? $lineStart,
             parameters: $this->parameters($function->parameters),
-            nativeReturnType: $function->getReturnType(),
+            nativeReturnType: $function->returnType,
+            phpDocReturnType: $this->phpDocType($function->returnTypeFromPhpDocExtended, $function->returnTypeFromPhpDocSimple),
             attributes: $this->attributes($function->attributes),
         );
     }
@@ -209,7 +210,8 @@ final readonly class SimplePhpParserSymbolExtractor implements SymbolExtractor
             abstract: $method->is_abstract ?? false,
             final: $method->is_final ?? false,
             parameters: $this->parameters($method->parameters),
-            nativeReturnType: $method->getReturnType(),
+            nativeReturnType: $method->returnType,
+            phpDocReturnType: $this->phpDocType($method->returnTypeFromPhpDocExtended, $method->returnTypeFromPhpDocSimple),
             attributes: $this->attributes($method->attributes),
         );
     }
@@ -332,13 +334,20 @@ final readonly class SimplePhpParserSymbolExtractor implements SymbolExtractor
         foreach ($parameters as $parameter) {
             $entries[] = new ParameterEntry(
                 name: $parameter->name,
-                nativeType: $parameter->getType(),
+                nativeType: $parameter->type,
+                phpDocType: $this->phpDocType($parameter->typeFromPhpDocExtended, $parameter->typeFromPhpDocSimple),
                 byReference: $parameter->is_passed_by_ref ?? false,
                 variadic: $parameter->is_vararg ?? false,
             );
         }
 
         return $entries;
+    }
+
+    /** getType() and getReturnType() of the parser prefer this type to the declared one, so both are read apart. */
+    private function phpDocType(?string $extended, ?string $simple): ?string
+    {
+        return $extended ?: ($simple ?: null);
     }
 
     /**

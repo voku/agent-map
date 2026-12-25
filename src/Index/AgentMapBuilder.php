@@ -34,10 +34,10 @@ final readonly class AgentMapBuilder
     ];
 
     /**
-     * Raise this whenever the cached structural payload changes shape, or a newly required parser
-     * version returns something else for an unchanged file: entries are keyed by source hash only.
+     * Raise this whenever the cached structural payload changes shape, or the extractor or a newly required
+     * parser version returns something else for an unchanged file: entries are keyed by source hash only.
      */
-    private const STRUCTURAL_CACHE_VERSION = 2;
+    private const STRUCTURAL_CACHE_VERSION = 3;
 
     private SemanticAnalyzer $semanticAnalyzer;
 
