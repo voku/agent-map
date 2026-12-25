@@ -106,6 +106,12 @@ final readonly class SemanticScope
         return new self($scope, $this->excludes, $this->scanDirectories);
     }
 
+    /** Whether the paths include the root itself, so the scope leaves out no directory. */
+    public function coversRoot(string $root): bool
+    {
+        return isset(self::byResolvedPath($root, $this->paths)['']);
+    }
+
     public function identitySha256(): string
     {
         return 'sha256:' . hash('sha256', (string) json_encode([

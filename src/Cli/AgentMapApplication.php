@@ -668,8 +668,25 @@ final readonly class AgentMapApplication
             'files' => $this->formatter->filesPayload($files, $options->symbolLimit, $options->methodLimit),
             'include_namespace' => false,
         ], $options->format);
+        if ($result->files === [] && in_array($options->format, ['text', 'markdown'], true)) {
+            echo $this->coverageNote($index);
+        }
 
         return 0;
+    }
+
+    /** What an empty answer cannot see: a map of single paths does not know the rest of the project. */
+    private function coverageNote(AgentMapIndex $index): string
+    {
+        $scope = SemanticScope::ofMap($index);
+        if ($scope->coversRoot($index->root)) {
+            return '';
+        }
+
+        $omitted = count($scope->paths) - 10;
+
+        return 'This map covers only ' . implode(', ', array_slice($scope->paths, 0, 10)) . ($omitted > 0 ? ' and ' . $omitted . ' more path(s)' : '')
+            . ". Files outside these paths were not searched.\n";
     }
 
     private function file(CliOptions $options): int

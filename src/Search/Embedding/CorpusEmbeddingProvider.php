@@ -15,7 +15,6 @@ namespace voku\AgentMap\Search\Embedding;
  *
  * It exists because it is honest about being local and dependency-free, and because it gives the
  * vector path something real to index while a trained provider is a deliberate, separate decision.
- * `CommandEmbeddingProvider` is the seam for that better model.
  */
 final class CorpusEmbeddingProvider implements EmbeddingProvider
 {

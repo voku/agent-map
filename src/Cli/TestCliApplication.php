@@ -14,6 +14,8 @@ use voku\AgentMap\MapArtifactPaths;
 
 final readonly class TestCliApplication
 {
+    private const CALLS_UNKNOWN = 'This map was built structural-only (without PHPStan), so calls from tests are not recorded.';
+
     private MapArtifactPaths $artifacts;
 
     public function __construct(
@@ -88,30 +90,34 @@ TEXT;
         $report = (new TestDiscovery())->discover($map, $query);
 
         $format = $parsed['options']['format'] ?? 'text';
-        echo $this->render($report, $format);
+        // Calls come from PHPStan, so a structural-only map cannot say that no test calls the target.
+        echo $this->render($report, $format, str_ends_with($map->backend, '+structural-only'));
 
         return 0;
     }
 
-    private function render(TestReport $report, string $format): string
+    private function render(TestReport $report, string $format, bool $callsUnknown): string
     {
         return match ($format) {
             'json' => JsonOutput::encode($report->toArray()),
             'toon' => Toon::encode($report->toArray()) . "\n",
-            'markdown' => $this->renderMarkdown($report),
-            default => $this->renderText($report),
+            'markdown' => $this->renderMarkdown($report, $callsUnknown),
+            default => $this->renderText($report, $callsUnknown),
         };
     }
 
-    private function renderText(TestReport $report): string
+    private function renderText(TestReport $report, bool $callsUnknown): string
     {
         $out = "Test Discovery: {$report->query}\n";
         $out .= "Target kind: {$report->targetKind}\n";
         $tested = $report->testCalls !== [] || $report->companionTestFiles !== [];
-        $statusStr = $tested
-            ? 'Yes (' . count($report->testCalls) . ' direct test caller(s), ' . count($report->companionTestFiles) . ' companion file(s))'
-            : 'No tests found';
-        $out .= "Tested: {$statusStr}\n\n";
+        $statusStr = match (true) {
+            $tested => 'Yes (' . ($callsUnknown ? 'direct test callers unknown' : count($report->testCalls) . ' direct test caller(s)')
+                . ', ' . count($report->companionTestFiles) . ' companion file(s))',
+            $callsUnknown => 'Unknown',
+            default => 'No tests found',
+        };
+        $out .= "Tested: {$statusStr}\n" . ($callsUnknown ? self::CALLS_UNKNOWN . "\n" : '') . "\n";
 
         if ($report->targets !== []) {
             $out .= "Targets Resolved:\n";
@@ -148,15 +154,18 @@ TEXT;
         return $out;
     }
 
-    private function renderMarkdown(TestReport $report): string
+    private function renderMarkdown(TestReport $report, bool $callsUnknown): string
     {
         $out = "# Test Discovery: `{$report->query}`\n\n";
         $out .= "**Target Kind:** `{$report->targetKind}`\n";
         $tested = $report->testCalls !== [] || $report->companionTestFiles !== [];
-        $statusStr = $tested
-            ? '**Tested:** Yes (' . count($report->testCalls) . ' direct test callers, ' . count($report->companionTestFiles) . ' companion test files)'
-            : '**Tested:** No';
-        $out .= "{$statusStr}\n\n";
+        $statusStr = match (true) {
+            $tested => 'Yes (' . ($callsUnknown ? 'direct test callers unknown' : count($report->testCalls) . ' direct test callers')
+                . ', ' . count($report->companionTestFiles) . ' companion test files)',
+            $callsUnknown => 'Unknown',
+            default => 'No',
+        };
+        $out .= "**Tested:** {$statusStr}\n\n" . ($callsUnknown ? self::CALLS_UNKNOWN . "\n\n" : '');
 
         if ($report->targets !== []) {
             $out .= "## Targets\n\n";
