@@ -411,7 +411,8 @@ final class IndexReader
         }
         if (!is_string($indexRoot) || !is_string($requestedRoot) || $indexRoot !== $requestedRoot) {
             throw new RuntimeException(
-                'Agent-map index source root does not match the selected project root.',
+                'Agent-map index source root does not match the selected project root.'
+                . ' Select the root that the index was built for, or rebuild this index for the selected root.',
             );
         }
 

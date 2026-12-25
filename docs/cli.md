@@ -93,7 +93,7 @@ The resulting `EditContextPlan` contains:
 - direct callers that may need adaptation;
 - tests calling the target or its direct callers;
 - direct callees;
-- referenced type definitions;
+- referenced type definitions up to their first method, and the constructors that they declare. A definition of more than 31 lines is shortened, and the reason of the excerpt says so;
 - exact source slices and SHA-256 evidence;
 - dynamic or conflicting blind spots;
 - candidates omitted by the configured budget;

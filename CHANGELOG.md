@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## Unreleased
+
+### Fixed
+
+- `context` shows the constructor of a type that the target signature references, if the type declares one itself. The excerpt of a type ends before its first method, so a class with promoted properties was shown without them. An excerpt that is cut after 31 lines now says so in its reason; before, a long list of properties or enum cases ended without a sign.
+- The refusal of an index whose root is not the selected one names the two ways out: select the root that the index was built for, or rebuild the index.
+
 ## 0.26.19 - 2026-12-22
 
 ### Fixed
