@@ -6,6 +6,7 @@ namespace voku\AgentMap\Tests;
 
 use PHPUnit\Framework\TestCase;
 use voku\AgentMap\Cli\AgentMapApplication;
+use voku\AgentMap\Cli\CliApplication;
 use voku\AgentMap\Cli\CliOptions;
 use voku\AgentMap\Index\AgentMapIndex;
 use voku\AgentMap\Index\FileEntry;
@@ -106,6 +107,57 @@ final class CliBackendSelectionTest extends TestCase
         self::assertFalse($payload['call_edges']);
         self::assertSame('structural_only', $payload['call_edges_unknown_reason']);
         self::assertSame([], $payload['relations']);
+    }
+
+    public function testAQueryWithoutAMatchNamesThePathsOfASmallMap(): void
+    {
+        file_put_contents($this->root . '/src/Bar.php', "<?php\n\nfinal class Bar\n{\n}\n");
+        $small = $this->root . '/small.json';
+        $whole = $this->root . '/whole.json';
+        $this->runCli(['build', '--paths=src/Bar.php', '--out=' . $small, '--backend=structural']);
+        $this->runCli(['build', '--out=' . $whole, '--backend=structural']);
+
+        $note = "This map covers only src/Bar.php. Files outside these paths were not searched.\n";
+        self::assertSame("No matches\n" . $note, $this->runCli(['query', 'Foo', '--index=' . $small]));
+        self::assertStringEndsWith("No matches\n" . $note, $this->runCli(['query', 'Foo', '--index=' . $small, '--format=markdown']));
+        self::assertStringNotContainsString('This map covers only', $this->runCli(['query', 'Bar', '--index=' . $small]));
+        self::assertSame("No matches\n", $this->runCli(['query', 'Invented', '--index=' . $whole]));
+
+        $payload = json_decode($this->runCli(['query', 'Foo', '--index=' . $small, '--format=json']), true, 512, JSON_THROW_ON_ERROR);
+        self::assertIsArray($payload);
+        self::assertSame(['type', 'title', 'query', 'match_type', 'files', 'include_namespace'], array_keys($payload));
+    }
+
+    public function testTestsOnAStructuralOnlyMapSayThatCallsAreUnknown(): void
+    {
+        mkdir($this->root . '/tests', 0o775, true);
+        file_put_contents($this->root . '/tests/FooTest.php', "<?php\n\nfinal class FooTest\n{\n}\n");
+        $small = $this->root . '/small.json';
+        $whole = $this->root . '/whole.json';
+        $this->runCli(['build', '--paths=src/Foo.php', '--out=' . $small, '--backend=structural']);
+        $this->runCli(['build', '--out=' . $whole, '--backend=structural']);
+
+        $unknown = 'This map was built structural-only (without PHPStan), so calls from tests are not recorded.';
+        self::assertStringContainsString("Tested: Unknown\n" . $unknown, $this->runCli(['tests', 'Foo', '--index=' . $small]));
+        self::assertStringContainsString("**Tested:** Unknown\n\n" . $unknown, $this->runCli(['tests', 'Foo', '--index=' . $small, '--format=markdown']));
+        self::assertStringContainsString(
+            "Tested: Yes (direct test callers unknown, 1 companion file(s))\n" . $unknown,
+            $this->runCli(['tests', 'Foo', '--index=' . $whole]),
+        );
+    }
+
+    public function testAMapWithCallDataStillSaysThatNoTestsWereFound(): void
+    {
+        $out = $this->root . '/map.json';
+        $hash = 'sha256:' . hash_file('sha256', $this->root . '/src/Foo.php');
+        (new IndexWriter())->write(new AgentMapIndex(
+            schemaVersion: '2.0',
+            root: $this->root,
+            backend: 'simple-php-code-parser+phpstan',
+            files: [new FileEntry('src/Foo.php', $hash, '', [new SymbolEntry('class', 'Foo', 'Foo', 5, 5)], 'confirmed')],
+        ), $out, 'json');
+
+        self::assertStringContainsString("Tested: No tests found\n\n", $this->runCli(['tests', 'Foo', '--index=' . $out]));
     }
 
     public function testCallersOfANonPhpTargetSayCallEdgesAreUnknown(): void
@@ -213,6 +265,20 @@ final class CliBackendSelectionTest extends TestCase
         $map = json_decode((string) file_get_contents($out), true, 512, JSON_THROW_ON_ERROR);
         self::assertIsArray($map);
         self::assertSame('simple-php-code-parser+structural-only', $map['backend'] ?? null);
+    }
+
+    /** @param list<string> $arguments */
+    private function runCli(array $arguments): string
+    {
+        ob_start();
+        try {
+            $exit = (new CliApplication($this->root))->run(['agent-map', ...$arguments]);
+        } finally {
+            $output = (string) ob_get_clean();
+        }
+        self::assertSame(0, $exit, $output);
+
+        return $output;
     }
 
     private function removeDirectory(string $path): void
