@@ -243,7 +243,7 @@ final class TestDiscovery
         $companionList = array_values($companionFiles);
 
         // 6. Synthesize suggested test commands
-        $suggestedCommands = $this->synthesizeTestCommands($testCallsList, $companionList, $map->root);
+        $suggestedCommands = $this->synthesizeTestCommands($testCallsList, $companionList, $filesByPath, $map->root);
 
         return new TestReport(
             query: $query,
@@ -290,11 +290,13 @@ final class TestDiscovery
     /**
      * @param list<array{test_symbol: string, test_file: string, line: int, target_symbol: string, kind: string}> $testCalls
      * @param list<array{path: string, symbols: int}> $companionFiles
+     * @param array<string, FileEntry> $filesByPath
      * @return list<string>
      */
-    private function synthesizeTestCommands(array $testCalls, array $companionFiles, string $root): array
+    private function synthesizeTestCommands(array $testCalls, array $companionFiles, array $filesByPath, string $root): array
     {
         $commands = [];
+        $testMethodsByFile = [];
         $hasMakefile = is_file($root . '/Makefile');
         $hasPhpunitXml = is_file($root . '/phpunit.xml') || is_file($root . '/phpunit.xml.dist');
 
@@ -317,7 +319,8 @@ final class TestDiscovery
             } elseif (str_ends_with($file, 'Cest.php')) {
                 $commands[] = 'vendor/bin/codecept run ' . $file;
             } elseif ($hasPhpunitXml || str_ends_with($file, 'Test.php')) {
-                if ($methodPart !== null && !str_starts_with($methodPart, '__')) {
+                $testMethodsByFile[$file] ??= isset($filesByPath[$file]) ? $this->phpUnitTestMethods($filesByPath[$file], $filesByPath) : [];
+                if ($methodPart !== null && in_array($methodPart, $testMethodsByFile[$file], true)) {
                     $commands[] = 'vendor/bin/phpunit ' . $file . ' --filter ' . $methodPart;
                 }
                 $commands[] = 'vendor/bin/phpunit ' . $file;
@@ -343,5 +346,46 @@ final class TestDiscovery
 
         $unique = array_values(array_unique($commands));
         return array_slice($unique, 0, 8);
+    }
+
+    /**
+     * The methods of this file, or of a trait it uses, that every supported PHPUnit version runs as tests: public, and
+     * named `test*` or marked with `#[Test]`. `--filter` with a data provider or a helper runs no test, and PHPUnit 12
+     * no longer reads `@test`, so such methods are left out.
+     *
+     * @param array<string, FileEntry> $filesByPath
+     * @return list<string>
+     */
+    private function phpUnitTestMethods(FileEntry $file, array $filesByPath): array
+    {
+        $traits = [];
+        foreach ($filesByPath as $candidate) {
+            foreach ($candidate->symbols as $symbol) {
+                if ($symbol->kind === 'trait') {
+                    $traits[$symbol->fqn] = $symbol;
+                }
+            }
+        }
+
+        $names = [];
+        $symbols = $file->symbols;
+        while (($symbol = array_shift($symbols)) !== null) {
+            foreach ($symbol->uses as $trait) {
+                if (isset($traits[$trait])) {
+                    $symbols[] = $traits[$trait];
+                    unset($traits[$trait]);
+                }
+            }
+            foreach ($symbol->methods as $method) {
+                if (
+                    $method->visibility === 'public'
+                    && (str_starts_with($method->name, 'test') || in_array('PHPUnit\Framework\Attributes\Test', $method->attributes, true))
+                ) {
+                    $names[] = $method->name;
+                }
+            }
+        }
+
+        return $names;
     }
 }
