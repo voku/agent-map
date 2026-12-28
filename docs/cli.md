@@ -1,6 +1,12 @@
 # Commands
 
-All read commands accept either a JSON or TOON index. The input format is detected from the file extension, while `--format` controls command output.
+All read commands accept either a JSON or TOON index. The input format is detected from the file extension, while `--format` controls command output. `--json` is an alias for `--format=json`.
+
+`--root` (`.`), `--paths` (`.`), `--out` / `--index` (`.agent-map/php-symbols.json`), `--database` (`.agent-map/search.sqlite`), `--limit` (`20`, or `10` for `scope`), and `--base` (`main`) have defaults. Pass them only when the default is wrong. `agent-map help <command>` prints the arguments, defaults, and a copy-pasteable example for that command.
+
+When `agent-map` is embedded, the host can set a command prefix and artifact root. Recovery hints then use that invocation and the configured index path, for example `agent-loop map build --out=.agent-loop/map/php-symbols.json`.
+
+If the index file is missing, the error names the path and the `build` command that creates it.
 
 ## Locate symbols
 
@@ -9,6 +15,8 @@ vendor/bin/agent-map query UserService
 vendor/bin/agent-map file src/Service/UserService.php
 vendor/bin/agent-map related UserService
 ```
+
+`query` and `related` list at most `--limit` files (default 20). Hidden files are counted: text output ends with `... N more not shown; raise --limit to list them`, and JSON carries `files_omitted` with the `limit` that applied.
 
 ## Inspect dependencies
 
@@ -159,8 +167,12 @@ vendor/bin/agent-map stats
 `stale` compares the SHA-256 hashes of the indexed files with the map and names each file that changed or
 is gone. It does not look for new files: `OK` says nothing about a PHP file added since the build, whose
 symbols and calls are still missing from every answer. A full `build` with the original `--paths` adds
-such files, and so does `refresh` in the places where it looks for new ones (see above). `changed` marks the
-ones that Git reports with `not indexed`.
+such files, and so does `refresh` in the places where it looks for new ones (see above). Text output stays
+`OK` or one `STALE <path> <reason>` line per file. `--format=json`, `toon`, and `markdown` emit the same
+list as structured output (`ok` and `stale`). `changed` marks the
+ones that Git reports with `not indexed`. It lists at most `--limit` indexed and unindexed files and reports
+`files_omitted` / `unindexed_omitted` when the rest are hidden. `changed` exits `1` when Git reports zero
+changed PHP files, and `0` when at least one changed file is listed.
 
 `related`, `scope`, `callers`, `callees` and `context` first repair a stale map, or refuse it when the repair
 is not safe. `context` never prints source from a stale map.
@@ -186,5 +198,5 @@ file, `--format=json` exits 1 and names the file. A plan names the file that it 
 `method-copy-plan` names the destination although the bytes come from the copied method. The text is never
 converted, because an edit or a hash needs the exact bytes. `--format=toon` prints them unchanged; read such
 output as bytes, as `agent-edit` does with a plan. `text` and `markdown` do not always include the source: the
-text of a removal, method move, copy or scaffold plan names only the places of its edits. `search` has no
-TOON output, so there the error names `text`.
+text of a removal, method move, copy or scaffold plan names only the places of its edits. `search` supports
+`text` and `json` only; `--format=toon` or `--format=markdown` exits 1 and names those two formats.

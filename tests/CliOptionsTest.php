@@ -186,6 +186,13 @@ final class CliOptionsTest extends TestCase
         self::assertSame('/project/custom/search.sqlite', $options->database);
     }
 
+    public function testJsonFlagIsAnAliasForFormatJson(): void
+    {
+        $options = CliOptions::parse(['query', 'Foo', '--json']);
+
+        self::assertSame('json', $options->format);
+    }
+
     public function testParsesFormatLimitAndBase(): void
     {
         $options = CliOptions::parse(['changed', '--format=toon', '--limit=5', '--symbol-limit=2', '--method-limit=3', '--base=develop']);

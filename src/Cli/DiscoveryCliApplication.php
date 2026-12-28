@@ -25,6 +25,7 @@ final readonly class DiscoveryCliApplication
     public function __construct(
         private DiscoveryTextRenderer $textRenderer = new DiscoveryTextRenderer(),
         ?MapArtifactPaths $artifacts = null,
+        private string $commandPrefix = 'agent-map',
     ) {
         $this->artifacts = $artifacts ?? MapArtifactPaths::forProject(getcwd() ?: '.');
     }
@@ -48,14 +49,10 @@ final readonly class DiscoveryCliApplication
 
     public function helpOverview(): string
     {
-        return <<<'TEXT'
-
-Architecture discovery:
-  discover   Infer PHP architecture regions and evidence-backed starting points
-  impact     Trace bounded reverse impact for a method
-
-Run `agent-map help <command>` for details.
-TEXT;
+        return "\nArchitecture discovery:\n"
+            . "  discover   Infer PHP architecture regions and evidence-backed starting points\n"
+            . "  impact     Trace bounded reverse impact for a method\n\n"
+            . 'Run `' . $this->commandPrefix . " help <command>` for details.\n";
     }
 
     /** @param list<string> $argv */
@@ -175,7 +172,7 @@ TEXT;
             $graph = (new MapGraphIndex())->openCurrent($indexFile);
             $mapDigest = $graph->sourceRevision();
             if ($mapDigest === null) {
-                throw new RuntimeException('Derived graph index has no source revision; rebuild the agent-map index.');
+                throw new RuntimeException('Derived graph index has no source revision; rebuild the ' . $this->commandPrefix . ' index.');
             }
 
             return (new ArchitectureImpactAnalyzer())->forMethodUsingGraph(
@@ -195,17 +192,30 @@ TEXT;
     private function loadFresh(string $path, bool $loadRelations = true): AgentMapIndex
     {
         $reader = new IndexReader();
-        $map = $reader->readForRoot(
-            $path,
-            $this->artifacts->projectRoot(),
-            loadRelations: $loadRelations,
-            sections: $loadRelations ? null : ['files'],
-        );
+        try {
+            $map = $reader->readForRoot(
+                $path,
+                $this->artifacts->projectRoot(),
+                loadRelations: $loadRelations,
+                sections: $loadRelations ? null : ['files'],
+            );
+        } catch (RuntimeException $exception) {
+            if (str_starts_with($exception->getMessage(), 'Index file not found: ')) {
+                throw new RuntimeException(
+                    $exception->getMessage() . "\n  " . $this->commandPrefix . ' build --out=' . $path,
+                    previous: $exception,
+                );
+            }
+
+            throw $exception;
+        }
         $stale = $map->staleEntries();
         if ($stale !== []) {
             throw new RuntimeException(sprintf(
-                'Agent map is stale for %d file(s). Run agent-map refresh before architecture discovery.',
+                'Agent map is stale for %d file(s). Run %s refresh --index=%s before architecture discovery.',
                 count($stale),
+                $this->commandPrefix,
+                $path,
             ));
         }
 
@@ -313,22 +323,14 @@ TEXT;
     private function help(string $command): string
     {
         return match ($command) {
-            'discover' => <<<'TEXT'
-Usage: agent-map discover [--index PATH] [--limit N] [--region LABEL|ID] [--format text|json|markdown|toon]
-
-Infer deterministic PHP architecture regions first, then report entrypoint candidates,
-call hubs, orchestrators, type hubs, namespace/directory/file coupling and relation quality.
-Use --region after the first discovery pass to inspect a region without guessing file names.
-Region evidence exposes boundaries and structural agreement instead of an opaque confidence score.
-
-TEXT,
-            'impact' => <<<'TEXT'
-Usage: agent-map impact Class::method [--depth N] [--max-nodes N] [--index PATH] [--format FORMAT]
-
-Trace bounded reverse dependency impact while preserving relation evidence and uncertainty.
-Impacted nodes are also grouped by the inferred PHP architecture map.
-
-TEXT,
+            'discover' => 'Usage: ' . $this->commandPrefix . " discover [--index PATH] [--limit N] [--region LABEL|ID] [--format text|json|markdown|toon]\n\n"
+                . "Infer deterministic PHP architecture regions first, then report entrypoint candidates,\n"
+                . "call hubs, orchestrators, type hubs, namespace/directory/file coupling and relation quality.\n"
+                . "Use --region after the first discovery pass to inspect a region without guessing file names.\n"
+                . "Region evidence exposes boundaries and structural agreement instead of an opaque confidence score.\n",
+            'impact' => 'Usage: ' . $this->commandPrefix . " impact Class::method [--depth N] [--max-nodes N] [--index PATH] [--format FORMAT]\n\n"
+                . "Trace bounded reverse dependency impact while preserving relation evidence and uncertainty.\n"
+                . "Impacted nodes are also grouped by the inferred PHP architecture map.\n",
             default => $this->helpOverview(),
         };
     }

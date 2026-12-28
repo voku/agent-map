@@ -44,6 +44,7 @@ final readonly class AgentMapApplication
         private OutputFormatter $formatter = new OutputFormatter(),
         private ?MapArtifactPaths $artifacts = null,
         private ?string $defaultRoot = null,
+        private string $commandPrefix = 'agent-map',
     ) {
     }
 
@@ -55,9 +56,10 @@ final readonly class AgentMapApplication
         array_shift($argv);
 
         try {
-            $options = CliOptions::parse($argv, $this->artifacts, $this->defaultRoot);
+            $options = CliOptions::parse($argv, $this->artifacts, $this->defaultRoot, $this->commandPrefix);
             if ($options->command === 'help' || $options->help) {
-                echo $this->help($options->command);
+                $topic = $options->command === 'help' ? ($options->argument ?? '') : $options->command;
+                echo $this->help($topic, $options);
                 return 0;
             }
 
@@ -129,7 +131,7 @@ final readonly class AgentMapApplication
      */
     private function refresh(CliOptions $options): int
     {
-        self::assertPhpOnly($options);
+        $this->assertPhpOnly($options);
         $format = match ($options->format) {
             'json' => 'json',
             'toon' => 'toon',
@@ -192,7 +194,7 @@ final readonly class AgentMapApplication
      */
     private function watch(CliOptions $options): int
     {
-        self::assertPhpOnly($options);
+        $this->assertPhpOnly($options);
         $format = match ($options->format) {
             'json' => 'json',
             'toon' => 'toon',
@@ -206,7 +208,7 @@ final readonly class AgentMapApplication
         }
         $watchLock = fopen($options->index . '.watch.lock', 'c');
         if ($watchLock === false || !flock($watchLock, LOCK_EX | LOCK_NB)) {
-            throw new RuntimeException('Another agent-map watch is already running for ' . $options->index . '.');
+            throw new RuntimeException('Another ' . $this->commandPrefix . ' watch is already running for ' . $options->index . '.');
         }
 
         $stop = false;
@@ -261,11 +263,11 @@ final readonly class AgentMapApplication
      * `refresh` and `watch` discover and re-analyse PHP files only; accepting `--languages` there
      * would build or patch a PHP-only map while appearing to honour it.
      */
-    private static function assertPhpOnly(CliOptions $options): void
+    private function assertPhpOnly(CliOptions $options): void
     {
         if ($options->languages !== [SourceLanguage::PHP]) {
             throw new RuntimeException(
-                $options->command . ' covers PHP-only maps; build or rebuild a map with other languages with: agent-map build --languages='
+                $options->command . ' covers PHP-only maps; build or rebuild a map with other languages with: ' . $this->commandPrefix . ' build --languages='
                 . implode(',', $options->languages),
             );
         }
@@ -512,6 +514,7 @@ final readonly class AgentMapApplication
 
     private function search(CliOptions $options): int
     {
+        $this->assertSearchFormat($options);
         if ($options->argument === 'benchmark') {
             return $this->searchBenchmark($options);
         }
@@ -571,7 +574,7 @@ final readonly class AgentMapApplication
 
             throw new RuntimeException(
                 $exception->getMessage() . "\n  "
-                . SearchReadinessInspector::recoveryCommand($operation, $index, $options->index, $database),
+                . SearchReadinessInspector::recoveryCommand($operation, $index, $options->index, $database, $this->commandPrefix),
                 previous: $exception,
             );
         }
@@ -667,6 +670,8 @@ final readonly class AgentMapApplication
             'match_type' => $result->matchType,
             'files' => $this->formatter->filesPayload($files, $options->symbolLimit, $options->methodLimit),
             'include_namespace' => false,
+            'files_omitted' => count($result->files) - count($files),
+            'limit' => $options->limit,
         ], $options->format);
         if ($result->files === [] && in_array($options->format, ['text', 'markdown'], true)) {
             echo $this->coverageNote($index);
@@ -713,16 +718,14 @@ final readonly class AgentMapApplication
     {
         $index = $this->readIndex($options->index, $options->root, ['files']);
         $stale = $index->staleEntries();
-        if ($stale === []) {
-            echo "OK\n";
-            return 0;
-        }
+        echo $this->formatter->render([
+            'type' => 'stale',
+            'title' => 'Stale indexed files',
+            'ok' => $stale === [],
+            'stale' => $stale,
+        ], $options->format);
 
-        foreach ($stale as $entry) {
-            echo 'STALE ' . $entry['path'] . ' ' . $entry['reason'] . "\n";
-        }
-
-        return 1;
+        return $stale === [] ? 0 : 1;
     }
 
     private function summary(CliOptions $options): int
@@ -774,14 +777,21 @@ final readonly class AgentMapApplication
             }
         }
 
+        $shownFiles = array_slice($files, 0, $options->limit);
+        $shownUnindexed = array_slice($unindexed, 0, $options->limit);
         echo $this->formatter->render([
             'type' => 'changed',
             'title' => 'Changed PHP files',
             'base' => $options->base,
-            'files' => $this->formatter->filesPayload(array_slice($files, 0, $options->limit), $options->symbolLimit, $options->methodLimit),
-            'unindexed' => array_slice($unindexed, 0, $options->limit),
+            'files' => $this->formatter->filesPayload($shownFiles, $options->symbolLimit, $options->methodLimit),
+            'files_omitted' => count($files) - count($shownFiles),
+            'unindexed' => $shownUnindexed,
+            'unindexed_omitted' => count($unindexed) - count($shownUnindexed),
+            'limit' => $options->limit,
         ], $options->format);
 
+        // Empty Git results stay a non-zero status so scripts can distinguish "nothing changed"
+        // from a successful listing, matching related/callers empty-result exits.
         return $changed === [] ? 1 : 0;
     }
 
@@ -811,6 +821,8 @@ final readonly class AgentMapApplication
             'query' => (string) $options->argument,
             'match_type' => $result->matchType,
             'primary' => $this->formatter->filesPayload($primary, $options->symbolLimit, $options->methodLimit),
+            'files_omitted' => count($sourceMatches) - count($primary),
+            'limit' => $options->limit,
             'likely_tests' => $this->formatter->filesPayload($likelyTests, 0, 0),
             'same_namespace' => $this->formatter->filesPayload($sameNamespace, 0, 0),
             'mentions' => $this->formatter->filesPayload($mentions, 0, 0),
@@ -986,7 +998,7 @@ final readonly class AgentMapApplication
                 . ' file(s), it carries backend "' . $index->backend . '" and this run resolves "'
                 . $builder->backend() . '". An incremental repair cannot merge two semantic backends.'
                 . ' Run a full build:'
-                . "\n  agent-map build"
+                . "\n  " . $this->commandPrefix . ' build'
                 . ' --root=' . self::shellArgument($index->root)
                 . ' --paths=' . self::shellArgument(implode(',', $semanticScope->paths))
                 . implode('', array_map(static fn (string $exclude): string => ' --exclude=' . self::shellArgument($exclude), $semanticScope->excludes))
@@ -1006,7 +1018,7 @@ final readonly class AgentMapApplication
                 'Cannot use ' . $options->index . ': the repair failed with: '
                 . ($failure?->getMessage() ?? 'no reported reason')
                 . "\nThe index was left unchanged. Refresh it explicitly:"
-                . "\n  agent-map refresh --index=" . self::shellArgument($options->index)
+                . "\n  " . $this->commandPrefix . ' refresh --index=' . self::shellArgument($options->index)
                 // Without the recorded root the remedy targets whatever directory it is
                 // pasted into, and without the backend a structural index resolves `auto`
                 // and refuses on the mismatch this repair already avoided.
@@ -1028,7 +1040,20 @@ final readonly class AgentMapApplication
      */
     private function readIndex(string $path, string $expectedRoot, ?array $sections = null): AgentMapIndex
     {
-        return (new IndexReader())->readForRoot($path, $expectedRoot, sections: $sections);
+        try {
+            return (new IndexReader())->readForRoot($path, $expectedRoot, sections: $sections);
+        } catch (RuntimeException $exception) {
+            if (!str_starts_with($exception->getMessage(), 'Index file not found: ')) {
+                throw $exception;
+            }
+
+            throw new RuntimeException(
+                $exception->getMessage()
+                . "\n  " . $this->commandPrefix . ' build --root=' . self::shellArgument($expectedRoot)
+                . ' --out=' . self::shellArgument($path),
+                previous: $exception,
+            );
+        }
     }
 
     private function scope(CliOptions $options): int
@@ -1225,7 +1250,7 @@ final readonly class AgentMapApplication
     private function warnIfStale(array $stale): void
     {
         if ($stale !== []) {
-            fwrite(STDERR, "WARNING: index is stale. Rebuild it with agent-map build.\n");
+            fwrite(STDERR, 'WARNING: index is stale. Rebuild it with ' . $this->commandPrefix . " build.\n");
         }
     }
 
@@ -1445,80 +1470,158 @@ final readonly class AgentMapApplication
         return $bytes < 1024 ? $bytes . ' B' : round($bytes / 1024, 1) . ' KB';
     }
 
-    private function help(string $command): string
+    private function help(string $command, CliOptions $options): string
     {
+        $prefix = $this->commandPrefix;
+        $index = $this->displayPath($options->index, $options->root);
+        $database = $this->displayPath($options->database, $options->root);
+
         if ($command === 'build' || $command === 'refresh' || $command === 'watch') {
-            return <<<'TXT'
-            Usage:
-              agent-map build [--root=.] [--paths=src,tests] [--scan=vendor/acme] [--out=.agent-map/php-symbols.json] [--format=json|toon] [--backend=auto|structural|phpstan] [--languages=php,typescript] [--phpstan-config=phpstan.neon] [--phpstan-memory-limit=512M] [--exclude=REGEX] [--merge]
-              agent-map refresh [--root=.] [--index=.agent-map/php-symbols.json] [--out=.agent-map/php-symbols.json] [--backend=auto|structural|phpstan|existing] [--if-exists] [--with-search] [--database=.agent-map/search.sqlite]
-              agent-map watch [--root=.] [--index=...] [--paths=src] [--interval=500] [--backend=...] [--with-search] [--database=.agent-map/search.sqlite]
-
-            watch builds a missing map, then keeps it current: it polls file mtimes/sizes every --interval
-            milliseconds (minimum 50) and runs a refresh once the changes settle. Stop with Ctrl-C.
-
-            --if-exists lets refresh exit 0 cleanly when --index does not exist yet instead of failing
-            (useful in Git hooks or editor integrations that never cold-build). --with-search also
-            reconciles an existing derived search database in the same run without creating one when absent.
-
-            Build a repository map. auto uses PHPStan when available and otherwise structural analysis; structural never executes PHPStan; phpstan explicitly requires the semantic backend. JSON is the default; TOON is optional. --exclude is repeatable.
-
-            --languages selects what is indexed (default: php). typescript adds TypeScript/JavaScript
-            declarations (.ts .tsx .mts .cts .js .jsx .mjs .cjs) through the TypeScript compiler in
-            syntax-only mode; it needs Node.js and the "typescript" npm package at
-            AGENT_MAP_TYPESCRIPT_PATH or, when that is not set, in the project's node_modules (using the
-            project's copy executes code from the analysed project). Such a map is rebuilt with
-            build; refresh, watch and the rename/removal/move plans cover PHP only.
-
-            --scan lists directories that only have to resolve symbols (never indexed): use it when the
-            analysed scope references classes living outside it that Composer cannot autoload, otherwise
-            their types stay unresolved and PHPStan's finding is stored as a diagnostic. With
-            --phpstan-config only --paths is analysed; the configuration's own paths are scanned.
-
-            --merge patches the existing --out index instead of replacing it, so a narrow --paths scope
-            keeps everything it did not cover. Structural refresh does the same for changed files.
-            PHPStan-backed refresh rebuilds the complete current indexed scope through the structural
-            cache so PHPStan can invalidate semantic dependents through its own result cache.
-
-            Keeping --paths on directories (no --exclude) lets PHPStan reuse its result cache; passing
-            individual files disables that cache and re-analyses everything from scratch.
-            TXT;
+            return "Usage:\n"
+                . '  ' . $prefix . " build [--root=.] [--paths=.] [--scan=vendor/acme] [--out=" . $index . "] [--format=json|toon] [--backend=auto|structural|phpstan] [--languages=php,typescript] [--phpstan-config=phpstan.neon] [--phpstan-memory-limit=512M] [--exclude=REGEX] [--merge]\n"
+                . '  ' . $prefix . ' refresh [--root=.] [--index=' . $index . '] [--out=' . $index . '] [--backend=auto|structural|phpstan|existing] [--if-exists] [--with-search] [--database=' . $database . "]\n"
+                . '  ' . $prefix . " watch [--root=.] [--index=...] [--paths=src] [--interval=500] [--backend=...] [--with-search] [--database=" . $database . "]\n\n"
+                . "watch builds a missing map, then keeps it current: it polls file mtimes/sizes every --interval\n"
+                . "milliseconds (minimum 50) and runs a refresh once the changes settle. Stop with Ctrl-C.\n\n"
+                . "--if-exists lets refresh exit 0 cleanly when --index does not exist yet instead of failing\n"
+                . "(useful in Git hooks or editor integrations that never cold-build). --with-search also\n"
+                . "reconciles an existing derived search database in the same run without creating one when absent.\n\n"
+                . "Build a repository map. auto uses PHPStan when available and otherwise structural analysis; structural never executes PHPStan; phpstan explicitly requires the semantic backend. JSON is the default; TOON is optional. --exclude is repeatable.\n\n"
+                . "--languages selects what is indexed (default: php). typescript adds TypeScript/JavaScript\n"
+                . "declarations (.ts .tsx .mts .cts .js .jsx .mjs .cjs) through the TypeScript compiler in\n"
+                . "syntax-only mode; it needs Node.js and the \"typescript\" npm package at\n"
+                . "AGENT_MAP_TYPESCRIPT_PATH or, when that is not set, in the project's node_modules (using the\n"
+                . "project's copy executes code from the analysed project). Such a map is rebuilt with\n"
+                . "build; refresh, watch and the rename/removal/move plans cover PHP only.\n\n"
+                . "--scan lists directories that only have to resolve symbols (never indexed): use it when the\n"
+                . "analysed scope references classes living outside it that Composer cannot autoload, otherwise\n"
+                . "their types stay unresolved and PHPStan's finding is stored as a diagnostic. With\n"
+                . "--phpstan-config only --paths is analysed; the configuration's own paths are scanned.\n\n"
+                . "--merge patches the existing --out index instead of replacing it, so a narrow --paths scope\n"
+                . "keeps everything it did not cover. Structural refresh does the same for changed files.\n"
+                . "PHPStan-backed refresh rebuilds the complete current indexed scope through the structural\n"
+                . "cache so PHPStan can invalidate semantic dependents through its own result cache.\n\n"
+                . "Keeping --paths on directories (no --exclude) lets PHPStan reuse its result cache; passing\n"
+                . "individual files disables that cache and re-analyses everything from scratch.\n\n"
+                . "--out, --index, and --database are relative to --root unless an absolute path is given.\n"
+                . 'Defaults: --root=., --paths=., --out/--index=' . $index . ', --database=' . $database . ".\n";
         }
 
-        return <<<'TXT'
-        agent-map - compact PHP symbol maps for coding agents
+        $commandHelp = $this->readCommandHelp($command, $prefix, $index);
+        if ($commandHelp !== null) {
+            return $commandHelp;
+        }
 
-        Usage:
-          agent-map build --root=. --paths=src,tests --out=.agent-map/php-symbols.json
-          agent-map refresh --root=. --index=.agent-map/php-symbols.json
-          agent-map watch --root=. --index=.agent-map/php-symbols.json [--interval=500]
-          agent-map query EvidenceValidator --index=.agent-map/php-symbols.json
-          agent-map file src/EvidenceValidator.php --index=.agent-map/php-symbols.json
-          agent-map stale --index=.agent-map/php-symbols.json
-          agent-map summary --index=.agent-map/php-symbols.json
-          agent-map changed --index=.agent-map/php-symbols.json --base=main
-          agent-map related EvidenceValidator --index=.agent-map/php-symbols.json
-          agent-map stats --index=.agent-map/php-symbols.json
-          agent-map scope 'App\Service\UserService::save' --index=.agent-map/php-symbols.json
-          agent-map callers 'Foo::bar' --index=.agent-map/php-symbols.json
-          agent-map callees 'Foo::bar' --index=.agent-map/php-symbols.json
-          agent-map context 'Foo::bar' --index=.agent-map/php-symbols.json --format=toon
-          agent-map search-index build|refresh|doctor --index=.agent-map/php-symbols.json
-          agent-map search 'why are trailing commas dropped' --limit=8
-          agent-map help
+        return $prefix . " - compact PHP symbol maps for coding agents\n\n"
+            . "Usage:\n"
+            . '  ' . $prefix . " build\n"
+            . '  ' . $prefix . " refresh\n"
+            . '  ' . $prefix . " watch [--interval=500]\n"
+            . '  ' . $prefix . " query EvidenceValidator\n"
+            . '  ' . $prefix . " file src/EvidenceValidator.php\n"
+            . '  ' . $prefix . " stale\n"
+            . '  ' . $prefix . " summary\n"
+            . '  ' . $prefix . " changed\n"
+            . '  ' . $prefix . " related EvidenceValidator\n"
+            . '  ' . $prefix . " stats\n"
+            . '  ' . $prefix . " scope 'App\\Service\\UserService::save'\n"
+            . '  ' . $prefix . " callers 'Foo::bar'\n"
+            . '  ' . $prefix . " callees 'Foo::bar'\n"
+            . '  ' . $prefix . " context 'Foo::bar'\n"
+            . '  ' . $prefix . " search-index build|refresh|doctor\n"
+            . '  ' . $prefix . " search 'why are trailing commas dropped' --limit=8\n"
+            . '  ' . $prefix . " help [command]\n\n"
+            . "Defaults:\n"
+            . "  --root=. --paths=.\n"
+            . '  --out/--index=' . $index . "\n"
+            . '  --database=' . $database . "\n"
+            . "  --limit=20 (scope: 10) --base=main\n"
+            . "  --format=text for read commands, json for build/refresh/watch\n\n"
+            . "Options:\n"
+            . "  --format=text|json|markdown|toon  (--json is an alias for --format=json)\n"
+            . '  --database=' . $database . " --semantic\n"
+            . "  --scan=lib,vendor/acme --merge\n"
+            . "  --limit=20\n"
+            . "  --symbol-limit=10\n"
+            . "  --method-limit=10\n"
+            . "  --context-budget=60000\n"
+            . "  --max-files=20 --max-callers=10 --max-callees=10 --max-tests=10\n"
+            . "  --max-type-definitions=10\n\n"
+            . 'Run `' . $prefix . " help <command>` for arguments, defaults, and a copy-pasteable example.\n";
+    }
 
-        Options:
-          --format=text|json|markdown|toon
-          --database=.agent-map/search.sqlite --semantic
-          --scan=lib,vendor/acme --merge
-          --limit=20
-          --symbol-limit=10
-          --method-limit=10
-          --context-budget=60000
-          --max-files=20 --max-callers=10 --max-callees=10 --max-tests=10
-          --max-type-definitions=10
+    private function readCommandHelp(string $command, string $prefix, string $index): ?string
+    {
+        $defaults = "Defaults: --root=., --index=" . $index . ", --limit=20, --format=text. --json is an alias for --format=json.\n";
 
-        TXT;
+        return match ($command) {
+            'query' => "Usage: {$prefix} query <term> [--root=.] [--index=PATH] [--limit=20] [--format=text|json|markdown|toon] [--json]\n\n"
+                . "Find indexed files whose symbols, methods, or paths match <term>.\n"
+                . $defaults
+                . "When --limit hides matches, the answer reports files_omitted.\n\n"
+                . "Example:\n  {$prefix} query EvidenceValidator\n",
+            'scope' => "Usage: {$prefix} scope <Class|Class::method|function> [--root=.] [--index=PATH] [--limit=10] [--format=text|json|markdown|toon] [--json]\n\n"
+                . "Resolve one exact PHP identity and print its bounded declaration, calls, tables, and templates.\n"
+                . "Defaults: --root=., --index={$index}, --limit=10, --format=text. --json is an alias for --format=json.\n\n"
+                . "Example:\n  {$prefix} scope 'App\\Service\\UserService::save'\n",
+            'context' => "Usage: {$prefix} context <Class::method> [--root=.] [--index=PATH] [--context-budget=60000] [--max-files=20] [--max-callers=10] [--max-callees=10] [--max-tests=10] [--max-type-definitions=10] [--format=text|json|markdown|toon] [--json]\n\n"
+                . "Plan a bounded edit context: primary source, contracts, callers, callees, tests, types, and omissions.\n"
+                . "Defaults: --root=., --index={$index}, --context-budget=60000, --max-files=20, --max-callers=10, --max-callees=10, --max-tests=10, --max-type-definitions=10, --format=text.\n\n"
+                . "Example:\n  {$prefix} context 'Foo::bar'\n",
+            'callers' => "Usage: {$prefix} callers <Class::method> [--root=.] [--index=PATH] [--limit=20] [--format=text|json|markdown|toon] [--json]\n\n"
+                . "List call sites that reach the method. Needs a PHPStan-backed map.\n"
+                . $defaults
+                . "When --limit hides relations, the answer reports relations_omitted.\n\n"
+                . "Example:\n  {$prefix} callers 'Foo::bar'\n",
+            'callees' => "Usage: {$prefix} callees <Class::method> [--root=.] [--index=PATH] [--limit=20] [--format=text|json|markdown|toon] [--json]\n\n"
+                . "List methods and constructors the target calls. Needs a PHPStan-backed map.\n"
+                . $defaults
+                . "When --limit hides relations, the answer reports relations_omitted.\n\n"
+                . "Example:\n  {$prefix} callees 'Foo::bar'\n",
+            'search' => "Usage: {$prefix} search <query> [--root=.] [--index=PATH] [--database=PATH] [--limit=20] [--semantic] [--format=text|json] [--json]\n"
+                . "       {$prefix} search benchmark [--cases=tests/fixtures/search-cases.json] [--format=text|json]\n\n"
+                . "Ranked hybrid search over a derived SQLite index. text and json are the supported output formats.\n"
+                . $defaults
+                . "Example:\n  {$prefix} search 'why are trailing commas dropped'\n",
+            'changed' => "Usage: {$prefix} changed [--root=.] [--index=PATH] [--base=main] [--limit=20] [--format=text|json|markdown|toon] [--json]\n\n"
+                . "List PHP files Git reports as changed against --base, plus uncommitted and untracked files.\n"
+                . "Defaults: --root=., --index={$index}, --base=main, --limit=20, --format=text. --json is an alias for --format=json.\n"
+                . "Exit 1 when Git reports zero changed PHP files; exit 0 when at least one changed file is listed.\n"
+                . "When --limit hides files, the answer reports files_omitted.\n\n"
+                . "Example:\n  {$prefix} changed\n",
+            'related' => "Usage: {$prefix} related <term> [--root=.] [--index=PATH] [--limit=20] [--format=text|json|markdown|toon] [--json]\n\n"
+                . "Show primary matches plus likely tests, same-namespace files, and mentions.\n"
+                . $defaults
+                . "When --limit hides primary matches, the answer reports files_omitted.\n\n"
+                . "Example:\n  {$prefix} related EvidenceValidator\n",
+            'stale' => "Usage: {$prefix} stale [--root=.] [--index=PATH] [--format=text|json|markdown|toon] [--json]\n\n"
+                . "Compare indexed file hashes with the working tree. Text prints OK or one STALE line per file.\n"
+                . "JSON, TOON, and markdown emit the same stale list as structured output.\n"
+                . "Defaults: --root=., --index={$index}, --format=text. --json is an alias for --format=json.\n"
+                . "Exit 0 when every indexed file still matches; exit 1 when any indexed file is stale.\n\n"
+                . "Example:\n  {$prefix} stale\n",
+            default => null,
+        };
+    }
+
+    private function displayPath(string $path, string $root): string
+    {
+        $normalizedRoot = rtrim(FilesystemPath::normalize($root), '/');
+        $normalizedPath = FilesystemPath::normalize($path);
+        if ($normalizedRoot !== '' && str_starts_with($normalizedPath, $normalizedRoot . '/')) {
+            return substr($normalizedPath, strlen($normalizedRoot) + 1);
+        }
+
+        return $normalizedPath;
+    }
+
+    private function assertSearchFormat(CliOptions $options): void
+    {
+        if (!in_array($options->format, ['text', 'json'], true)) {
+            throw new RuntimeException(
+                'Unknown format for search: ' . $options->format . '. Use text or json.',
+            );
+        }
     }
 
     private function extractWorker(): int

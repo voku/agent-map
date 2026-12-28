@@ -125,7 +125,9 @@ final class CliBackendSelectionTest extends TestCase
 
         $payload = json_decode($this->runCli(['query', 'Foo', '--index=' . $small, '--format=json']), true, 512, JSON_THROW_ON_ERROR);
         self::assertIsArray($payload);
-        self::assertSame(['type', 'title', 'query', 'match_type', 'files', 'include_namespace'], array_keys($payload));
+        self::assertSame(['type', 'title', 'query', 'match_type', 'files', 'include_namespace', 'files_omitted', 'limit'], array_keys($payload));
+        self::assertSame(0, $payload['files_omitted']);
+        self::assertSame(20, $payload['limit']);
     }
 
     public function testTestsOnAStructuralOnlyMapSayThatCallsAreUnknown(): void

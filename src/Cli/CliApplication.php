@@ -15,6 +15,7 @@ final readonly class CliApplication
     public function __construct(
         private ?string $projectRoot = null,
         private ?string $mapRoot = null,
+        private string $commandPrefix = 'agent-map',
     ) {
     }
 
@@ -50,7 +51,7 @@ final readonly class CliApplication
             }
         }
 
-        $discovery = new DiscoveryCliApplication(artifacts: $artifacts);
+        $discovery = new DiscoveryCliApplication(artifacts: $artifacts, commandPrefix: $this->commandPrefix);
         if ($discovery->supports($argv)) {
             return $discovery->run($argv);
         }
@@ -72,11 +73,12 @@ final readonly class CliApplication
             return $polyglot->run($argv);
         }
 
-        $status = (new AgentMapApplication(artifacts: $artifacts, defaultRoot: $this->projectRoot))->run($argv);
-        $rest = array_slice($argv, 2);
-        $generalHelp = in_array($argv[1] ?? null, ['help', '--help', '-h'], true)
-            || in_array('--help', $rest, true)
-            || in_array('-h', $rest, true);
+        $status = (new AgentMapApplication(
+            artifacts: $artifacts,
+            defaultRoot: $this->projectRoot,
+            commandPrefix: $this->commandPrefix,
+        ))->run($argv);
+        $generalHelp = $this->isGeneralHelp($argv);
         if ($generalHelp) {
             echo "\nArtifact paths:\n  --out, --index, and --database are relative to --root unless an absolute path is given.\n\n";
             echo "Definition capability discovery:\n  definition-capabilities Report the owner route and operational definition capabilities\n\n";
@@ -140,14 +142,10 @@ final readonly class CliApplication
     {
         try {
             if (($argv[1] ?? null) === 'help' || in_array('--help', $argv, true) || in_array('-h', $argv, true)) {
-                echo <<<'TEXT'
-Usage: agent-map plan-capabilities [--format text|json]
-
-List every governed plan contract registered at the public CLI routing boundary: the rename, removal
-and move families, their commands, contract versions and the semantic backend each one needs.
-The output describes evidence planning only; agent-map remains read-only.
-
-TEXT;
+                echo 'Usage: ' . $this->commandPrefix . " plan-capabilities [--format text|json]\n\n"
+                    . "List every governed plan contract registered at the public CLI routing boundary: the rename, removal\n"
+                    . "and move families, their commands, contract versions and the semantic backend each one needs.\n"
+                    . 'The output describes evidence planning only; ' . $this->commandPrefix . " remains read-only.\n";
                 return 0;
             }
 
@@ -216,5 +214,16 @@ TEXT;
 
             return 1;
         }
+    }
+
+    /** @param list<string> $argv */
+    private function isGeneralHelp(array $argv): bool
+    {
+        $command = $argv[1] ?? null;
+        if (in_array($command, ['--help', '-h'], true)) {
+            return true;
+        }
+
+        return $command === 'help' && ($argv[2] ?? null) === null;
     }
 }

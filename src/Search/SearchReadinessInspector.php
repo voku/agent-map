@@ -12,6 +12,11 @@ use voku\AgentMap\Index\AgentMapIndex;
  */
 final readonly class SearchReadinessInspector
 {
+    public function __construct(
+        private string $commandPrefix = 'agent-map',
+    ) {
+    }
+
     /**
      * @param list<array{path: string, reason: string}>|null $staleEntries what `$index->staleEntries()` just
      *                                     returned to the caller, so the indexed files are not all hashed
@@ -73,7 +78,7 @@ final readonly class SearchReadinessInspector
                 searchSnapshot: null,
                 reason: 'search_index_missing',
                 message: 'Search index is absent: ' . $databasePath,
-                recoveryCommand: self::recoveryCommand('build', $index, $indexPath, $databasePath),
+                recoveryCommand: self::recoveryCommand('build', $index, $indexPath, $databasePath, $this->commandPrefix),
             );
         }
 
@@ -87,7 +92,7 @@ final readonly class SearchReadinessInspector
                 searchSnapshot: null,
                 reason: 'search_index_refresh_required',
                 message: $exception->getMessage(),
-                recoveryCommand: self::recoveryCommand('refresh', $index, $indexPath, $databasePath),
+                recoveryCommand: self::recoveryCommand('refresh', $index, $indexPath, $databasePath, $this->commandPrefix),
             );
         } catch (RuntimeException $exception) {
             return new SearchReadiness(
@@ -111,7 +116,7 @@ final readonly class SearchReadinessInspector
                 searchSnapshot: null,
                 reason: 'search_snapshot_missing',
                 message: 'Search index does not record the Map snapshot it was built from.',
-                recoveryCommand: self::recoveryCommand('refresh', $index, $indexPath, $databasePath),
+                recoveryCommand: self::recoveryCommand('refresh', $index, $indexPath, $databasePath, $this->commandPrefix),
             );
         }
 
@@ -123,7 +128,7 @@ final readonly class SearchReadinessInspector
                 searchSnapshot: $searchSnapshot,
                 reason: 'chunk_policy_stale',
                 message: 'Search index was built with another chunk policy.',
-                recoveryCommand: self::recoveryCommand('refresh', $index, $indexPath, $databasePath),
+                recoveryCommand: self::recoveryCommand('refresh', $index, $indexPath, $databasePath, $this->commandPrefix),
             );
         }
 
@@ -135,7 +140,7 @@ final readonly class SearchReadinessInspector
                 searchSnapshot: $searchSnapshot,
                 reason: 'map_snapshot_mismatch',
                 message: 'Search index was built from another Map snapshot.',
-                recoveryCommand: self::recoveryCommand('refresh', $index, $indexPath, $databasePath),
+                recoveryCommand: self::recoveryCommand('refresh', $index, $indexPath, $databasePath, $this->commandPrefix),
             );
         }
 
@@ -147,7 +152,7 @@ final readonly class SearchReadinessInspector
                 searchSnapshot: $searchSnapshot,
                 reason: 'search_index_empty',
                 message: 'Search index contains no chunks for a non-empty Map.',
-                recoveryCommand: self::recoveryCommand('refresh', $index, $indexPath, $databasePath),
+                recoveryCommand: self::recoveryCommand('refresh', $index, $indexPath, $databasePath, $this->commandPrefix),
             );
         }
 
@@ -183,8 +188,9 @@ final readonly class SearchReadinessInspector
         AgentMapIndex $index,
         string $indexPath,
         string $databasePath,
+        string $commandPrefix = 'agent-map',
     ): string {
-        return 'agent-map search-index ' . $operation
+        return $commandPrefix . ' search-index ' . $operation
             . ' --root=' . self::shellArgument($index->root)
             . ' --index=' . self::shellArgument($indexPath)
             . ' --database=' . self::shellArgument($databasePath);
