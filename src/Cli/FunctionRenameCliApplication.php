@@ -20,8 +20,10 @@ final readonly class FunctionRenameCliApplication implements PlanCliApplication
 {
     private MapArtifactPaths $artifacts;
 
-    public function __construct(?MapArtifactPaths $artifacts = null)
-    {
+    public function __construct(
+        ?MapArtifactPaths $artifacts = null,
+        private string $commandPrefix = 'agent-map',
+    ) {
         $this->artifacts = $artifacts ?? MapArtifactPaths::forProject(getcwd() ?: '.');
     }
 
@@ -51,13 +53,13 @@ final readonly class FunctionRenameCliApplication implements PlanCliApplication
 
     public function helpOverview(): string
     {
-        return <<<'TEXT'
+        return str_replace('agent-map', $this->commandPrefix, <<<'TEXT'
 
 Function refactoring evidence:
   function-rename-plan Build a read-only, fail-closed function rename plan from current map evidence
 
 Run `agent-map help function-rename-plan` for details.
-TEXT;
+TEXT);
     }
 
     /** @param list<string> $argv */
@@ -214,7 +216,7 @@ TEXT;
 
     private function help(): string
     {
-        return <<<'TEXT'
+        return str_replace('agent-map', $this->commandPrefix, <<<'TEXT'
 Usage: agent-map function-rename-plan functionName replacementName [--index PATH] [--format text|json|toon]
 
 Build a read-only function rename plan. The command never modifies source.
@@ -227,6 +229,6 @@ spellings, stale sources, collisions, structural-only maps, and ambiguous eviden
 Each edit carries the indexed source SHA-256 plus the exact byte range and expected token. A later
 mutation boundary must re-check those values before applying anything.
 
-TEXT;
+TEXT);
     }
 }

@@ -20,6 +20,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A missing index now names the `build` command for that path.
 - `search --format=toon|markdown` is rejected with an error that names `text` and `json`.
 - `changed` still exits 1 when Git reports zero changed PHP files; `changed --help` documents that status.
+- Routed plan, temporal, workflow, tests, and definition-capability help use the configured command prefix.
+- Discovery missing-index and stale recovery commands name `--root`, quote paths, and `impact` reports a missing index before the reader lock.
+- Stale warnings name the configured `--root` and `--out`. Text omission notices include the applied `limit`.
 
 ## 0.26.21 - 2026-12-25
 

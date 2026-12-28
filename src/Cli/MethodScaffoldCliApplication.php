@@ -18,8 +18,10 @@ final readonly class MethodScaffoldCliApplication implements PlanCliApplication
 {
     private MapArtifactPaths $artifacts;
 
-    public function __construct(?MapArtifactPaths $artifacts = null)
-    {
+    public function __construct(
+        ?MapArtifactPaths $artifacts = null,
+        private string $commandPrefix = 'agent-map',
+    ) {
         $this->artifacts = $artifacts ?? MapArtifactPaths::forProject(getcwd() ?: '.');
     }
 
@@ -43,13 +45,13 @@ final readonly class MethodScaffoldCliApplication implements PlanCliApplication
 
     public function helpOverview(): string
     {
-        return <<<'TEXT'
+        return str_replace('agent-map', $this->commandPrefix, <<<'TEXT'
 
 Method scaffold evidence:
   method-scaffold-plan  Build a clean method scaffolding plan for an existing class
 
 Run `agent-map help method-scaffold-plan` for details.
-TEXT;
+TEXT);
     }
 
     /** @param list<string> $argv */
@@ -210,13 +212,13 @@ TEXT;
 
     private function help(): string
     {
-        return <<<'TEXT'
+        return str_replace('agent-map', $this->commandPrefix, <<<'TEXT'
 Usage: agent-map method-scaffold-plan Class::method [--visibility=public|protected|private] [--static] [--param="string $name"] [--return=type] [--doc="Summary"] [--body="code"] [--index PATH] [--format text|json|toon]
 
 Plan the creation of a new method in an existing class.
 Validates method existence, locates class closing brace anchor, inserts necessary use imports,
 and verifies PHP syntax before emitting the plan.
 
-TEXT;
+TEXT);
     }
 }

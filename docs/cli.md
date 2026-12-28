@@ -1,6 +1,6 @@
 # Commands
 
-All read commands accept either a JSON or TOON index. The input format is detected from the file extension, while `--format` controls command output. `--json` is an alias for `--format=json`.
+All read commands accept either a JSON or TOON index. The input format is detected from the file extension, while `--format` controls command output. `--json` is an alias for `--format=json` on commands that accept `--format`, including `discover` and `impact`.
 
 `--root` (`.`), `--paths` (`.`), `--out` / `--index` (`.agent-map/php-symbols.json`), `--database` (`.agent-map/search.sqlite`), `--limit` (`20`, or `10` for `scope`), and `--base` (`main`) have defaults. Pass them only when the default is wrong. `agent-map help <command>` prints the arguments, defaults, and a copy-pasteable example for that command.
 
@@ -16,7 +16,7 @@ vendor/bin/agent-map file src/Service/UserService.php
 vendor/bin/agent-map related UserService
 ```
 
-`query` and `related` list at most `--limit` files (default 20). Hidden files are counted: text output ends with `... N more not shown; raise --limit to list them`, and JSON carries `files_omitted` with the `limit` that applied.
+`query` lists at most `--limit` files (default 20). `related` applies `--limit` separately to `primary`, `likely_tests`, `same_namespace`, and `mentions`, so one response can list more files than the limit. Hidden matches are counted: text output ends with `... N more not shown (limit L); raise --limit to list them` (`related` names those as primary matches), and JSON carries `files_omitted` with the `limit` that applied. For `related`, `files_omitted` counts primary matches only.
 
 ## Inspect dependencies
 
@@ -168,8 +168,9 @@ vendor/bin/agent-map stats
 is gone. It does not look for new files: `OK` says nothing about a PHP file added since the build, whose
 symbols and calls are still missing from every answer. A full `build` with the original `--paths` adds
 such files, and so does `refresh` in the places where it looks for new ones (see above). Text output stays
-`OK` or one `STALE <path> <reason>` line per file. `--format=json`, `toon`, and `markdown` emit the same
-list as structured output (`ok` and `stale`). `changed` marks the
+`OK` or one `STALE <path> <reason>` line per file. `--format=json` and `--format=toon` emit the same
+list as structured output (`ok` and `stale`). `--format=markdown` is a human-readable projection of that
+list. `changed` marks the
 ones that Git reports with `not indexed`. It lists at most `--limit` indexed and unindexed files and reports
 `files_omitted` / `unindexed_omitted` when the rest are hidden. `changed` exits `1` when Git reports zero
 changed PHP files, and `0` when at least one changed file is listed.

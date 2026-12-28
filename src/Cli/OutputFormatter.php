@@ -136,6 +136,10 @@ final readonly class OutputFormatter
     private function markdown(array $payload): string
     {
         $title = (string) ($payload['title'] ?? 'Agent Map');
+        if (($payload['type'] ?? '') === 'stale') {
+            return '## ' . $title . "\n\n" . $this->staleMarkdown($payload);
+        }
+
         return '## ' . $title . "\n\n" . str_replace("\n", "\n", $this->text($payload));
     }
 
@@ -433,7 +437,11 @@ final readonly class OutputFormatter
             return '';
         }
 
-        return '... ' . $omitted . " more not shown; raise --limit to list them\n";
+        $limit = $payload['limit'] ?? null;
+        $limitSuffix = is_int($limit) ? ' (limit ' . $limit . ')' : '';
+        $subject = ($payload['type'] ?? '') === 'related' ? ' primary match(es)' : '';
+
+        return '... ' . $omitted . ' more' . $subject . ' not shown' . $limitSuffix . "; raise --limit to list them\n";
     }
 
     /** @param array<string, mixed> $payload */
@@ -450,6 +458,25 @@ final readonly class OutputFormatter
                 continue;
             }
             $out .= 'STALE ' . (string) ($entry['path'] ?? '') . ' ' . (string) ($entry['reason'] ?? '') . "\n";
+        }
+
+        return $out;
+    }
+
+    /** @param array<string, mixed> $payload */
+    private function staleMarkdown(array $payload): string
+    {
+        $stale = is_array($payload['stale'] ?? null) ? $payload['stale'] : [];
+        if ($stale === []) {
+            return "OK\n";
+        }
+
+        $out = '';
+        foreach ($stale as $entry) {
+            if (!is_array($entry)) {
+                continue;
+            }
+            $out .= '- STALE ' . (string) ($entry['path'] ?? '') . ' ' . (string) ($entry['reason'] ?? '') . "\n";
         }
 
         return $out;

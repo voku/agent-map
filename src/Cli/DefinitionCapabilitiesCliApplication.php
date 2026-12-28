@@ -14,6 +14,7 @@ final readonly class DefinitionCapabilitiesCliApplication
     public function __construct(
         private ?MapArtifactPaths $artifacts = null,
         private ?string $defaultRoot = null,
+        private string $commandPrefix = 'agent-map',
     ) {
     }
 
@@ -30,13 +31,13 @@ final readonly class DefinitionCapabilitiesCliApplication
         try {
             $options = $this->options($argv);
             if ($options['help']) {
-                echo <<<'TEXT'
+                echo str_replace('agent-map', $this->commandPrefix, <<<'TEXT'
 Usage: agent-map definition-capabilities [--root PATH] [--index FILE] [--format text|json]
 
 Report the definition owner route and whether each currently supported definition capability is operational.
 This is a projection of the typed PHP owner API; PHP consumers should use DefinitionCapabilityProbe directly.
 
-TEXT;
+TEXT);
                 return 0;
             }
 

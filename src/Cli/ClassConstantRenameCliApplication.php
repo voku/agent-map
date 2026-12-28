@@ -21,8 +21,10 @@ final readonly class ClassConstantRenameCliApplication implements PlanCliApplica
     private MapArtifactPaths $artifacts;
 
     /** Uses explicit artifact paths or the current project defaults. */
-    public function __construct(?MapArtifactPaths $artifacts = null)
-    {
+    public function __construct(
+        ?MapArtifactPaths $artifacts = null,
+        private string $commandPrefix = 'agent-map',
+    ) {
         $this->artifacts = $artifacts ?? MapArtifactPaths::forProject(getcwd() ?: '.');
     }
 
@@ -55,13 +57,13 @@ final readonly class ClassConstantRenameCliApplication implements PlanCliApplica
     /** Returns the concise entry appended to general CLI help. */
     public function helpOverview(): string
     {
-        return <<<'TEXT'
+        return str_replace('agent-map', $this->commandPrefix, <<<'TEXT'
 
 Class-constant refactoring evidence:
   class-constant-rename-plan Build a read-only, fail-closed class-constant rename plan from current map evidence
 
 Run `agent-map help class-constant-rename-plan` for details.
-TEXT;
+TEXT);
     }
 
     /** @param list<string> $argv CLI arguments including the executable name. */
@@ -226,7 +228,7 @@ TEXT;
     /** Returns detailed command help describing the exact fail-closed boundary. */
     private function help(): string
     {
-        return <<<'TEXT'
+        return str_replace('agent-map', $this->commandPrefix, <<<'TEXT'
 Usage: agent-map class-constant-rename-plan ClassName::CONSTANT replacementName [--index PATH] [--format text|json|toon]
 
 Build a read-only class-constant rename plan. The command never modifies source.
@@ -238,6 +240,6 @@ require review. Stale sources, declaration collisions, and ambiguous evidence fa
 Each edit carries the indexed source SHA-256 plus the exact byte range and expected token. A later
 mutation boundary must re-check those values before applying anything.
 
-TEXT;
+TEXT);
     }
 }

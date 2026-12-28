@@ -21,6 +21,7 @@ final readonly class TestCliApplication
     public function __construct(
         ?MapArtifactPaths $artifacts = null,
         ?string $defaultRoot = null,
+        private string $commandPrefix = 'agent-map',
     ) {
         $this->artifacts = $artifacts ?? MapArtifactPaths::forProject($defaultRoot ?? (getcwd() ?: '.'));
     }
@@ -44,13 +45,13 @@ final readonly class TestCliApplication
 
     public function helpOverview(): string
     {
-        return <<<'TEXT'
+        return str_replace('agent-map', $this->commandPrefix, <<<'TEXT'
 
 Test discovery:
   tests      Discover tests covering a PHP class, method, or file with direct callers and companions
 
 Run `agent-map help tests` for details.
-TEXT;
+TEXT);
     }
 
     /** @param list<string> $argv */
@@ -205,7 +206,7 @@ TEXT;
 
     private function help(): string
     {
-        return <<<'HELP'
+        return str_replace('agent-map', $this->commandPrefix, <<<'HELP'
 agent-map tests - discover tests covering a PHP class, method, or file
 
 Usage:
@@ -218,7 +219,7 @@ Options:
   --index=<path>   Path to php-symbols.json index [default: auto-detected]
   --format=<type>  Output format: text, json, markdown, toon [default: text]
 
-HELP;
+HELP);
     }
 
     /**

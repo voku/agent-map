@@ -157,6 +157,10 @@ final readonly class DiscoveryCliApplication
         int $maximumDepth,
         int $maximumNodes,
     ): ArchitectureImpactReport {
+        if (!is_file($indexFile)) {
+            $this->loadFresh($indexFile, false);
+        }
+
         $lockFile = MapArtifactPaths::writerLockFor($indexFile);
         $lock = fopen($lockFile, 'c');
         if ($lock === false) {
@@ -202,7 +206,7 @@ final readonly class DiscoveryCliApplication
         } catch (RuntimeException $exception) {
             if (str_starts_with($exception->getMessage(), 'Index file not found: ')) {
                 throw new RuntimeException(
-                    $exception->getMessage() . "\n  " . $this->commandPrefix . ' build --out=' . $path,
+                    $exception->getMessage() . "\n  " . $this->recoveryBuildCommand($path),
                     previous: $exception,
                 );
             }
@@ -212,10 +216,11 @@ final readonly class DiscoveryCliApplication
         $stale = $map->staleEntries();
         if ($stale !== []) {
             throw new RuntimeException(sprintf(
-                'Agent map is stale for %d file(s). Run %s refresh --index=%s before architecture discovery.',
+                'Agent map is stale for %d file(s). Run %s refresh --root=%s --index=%s before architecture discovery.',
                 count($stale),
                 $this->commandPrefix,
-                $path,
+                $this->shellArgument($this->artifacts->projectRoot()),
+                $this->shellArgument($this->absolutePath($path)),
             ));
         }
 
@@ -251,6 +256,10 @@ final readonly class DiscoveryCliApplication
             $token = $tokens[$index];
             if ($token === '-h' || $token === '--help') {
                 $help = true;
+                continue;
+            }
+            if ($token === '--json') {
+                $options['format'] = 'json';
                 continue;
             }
             if (!str_starts_with($token, '--')) {
@@ -323,15 +332,38 @@ final readonly class DiscoveryCliApplication
     private function help(string $command): string
     {
         return match ($command) {
-            'discover' => 'Usage: ' . $this->commandPrefix . " discover [--index PATH] [--limit N] [--region LABEL|ID] [--format text|json|markdown|toon]\n\n"
+            'discover' => 'Usage: ' . $this->commandPrefix . " discover [--index PATH] [--limit N] [--region LABEL|ID] [--format text|json|markdown|toon] [--json]\n\n"
                 . "Infer deterministic PHP architecture regions first, then report entrypoint candidates,\n"
                 . "call hubs, orchestrators, type hubs, namespace/directory/file coupling and relation quality.\n"
                 . "Use --region after the first discovery pass to inspect a region without guessing file names.\n"
                 . "Region evidence exposes boundaries and structural agreement instead of an opaque confidence score.\n",
-            'impact' => 'Usage: ' . $this->commandPrefix . " impact Class::method [--depth N] [--max-nodes N] [--index PATH] [--format FORMAT]\n\n"
+            'impact' => 'Usage: ' . $this->commandPrefix . " impact Class::method [--depth N] [--max-nodes N] [--index PATH] [--format FORMAT] [--json]\n\n"
                 . "Trace bounded reverse dependency impact while preserving relation evidence and uncertainty.\n"
                 . "Impacted nodes are also grouped by the inferred PHP architecture map.\n",
             default => $this->helpOverview(),
         };
+    }
+
+    private function recoveryBuildCommand(string $path): string
+    {
+        return $this->commandPrefix
+            . ' build --root=' . $this->shellArgument($this->artifacts->projectRoot())
+            . ' --out=' . $this->shellArgument($this->absolutePath($path));
+    }
+
+    private function absolutePath(string $path): string
+    {
+        if (str_starts_with($path, '/') || preg_match('/\A[A-Za-z]:[\\\\\/]/', $path) === 1) {
+            return $path;
+        }
+
+        return rtrim(getcwd() ?: '.', '/') . '/' . $path;
+    }
+
+    private function shellArgument(string $value): string
+    {
+        return preg_match('#^[A-Za-z0-9_@%+=:,./-]+$#', $value) === 1
+            ? $value
+            : escapeshellarg($value);
     }
 }

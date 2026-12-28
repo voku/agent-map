@@ -19,6 +19,7 @@ final readonly class WorkflowCliApplication
     public function __construct(
         ?MapArtifactPaths $artifacts = null,
         ?string $defaultRoot = null,
+        private string $commandPrefix = 'agent-map',
     ) {
         $this->artifacts = $artifacts ?? MapArtifactPaths::forProject($defaultRoot ?? (getcwd() ?: '.'));
     }
@@ -42,13 +43,13 @@ final readonly class WorkflowCliApplication
 
     public function helpOverview(): string
     {
-        return <<<'TEXT'
+        return str_replace('agent-map', $this->commandPrefix, <<<'TEXT'
 
 Workflow discovery:
   workflow   Discover web workflows linking PHP controllers, templates, forms, and AJAX handlers
 
 Run `agent-map help workflow` for details.
-TEXT;
+TEXT);
     }
 
     /** @param list<string> $argv */
@@ -252,7 +253,7 @@ TEXT;
 
     private function help(): string
     {
-        return <<<'HELP'
+        return str_replace('agent-map', $this->commandPrefix, <<<'HELP'
 agent-map workflow - discover web workflows across PHP and template files
 
 Usage:
@@ -265,7 +266,7 @@ Options:
   --index=<path>   Path to php-symbols.json index [default: auto-detected]
   --format=<type>  Output format: text, json, markdown, toon [default: text]
 
-HELP;
+HELP);
     }
 
     /**

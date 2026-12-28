@@ -21,8 +21,10 @@ final readonly class ClassMoveCliApplication implements PlanCliApplication
 {
     private MapArtifactPaths $artifacts;
 
-    public function __construct(?MapArtifactPaths $artifacts = null)
-    {
+    public function __construct(
+        ?MapArtifactPaths $artifacts = null,
+        private string $commandPrefix = 'agent-map',
+    ) {
         $this->artifacts = $artifacts ?? MapArtifactPaths::forProject(getcwd() ?: '.');
     }
 
@@ -82,13 +84,13 @@ final readonly class ClassMoveCliApplication implements PlanCliApplication
 
     public function helpOverview(): string
     {
-        return <<<'TEXT'
+        return str_replace('agent-map', $this->commandPrefix, <<<'TEXT'
 
 Class relocation evidence:
   class-move-plan Build a read-only class namespace move plan with PSR-4 destination evidence
 
 Run `agent-map help class-move-plan` for details.
-TEXT;
+TEXT);
     }
 
     /** @param list<string> $argv */
@@ -238,7 +240,7 @@ TEXT;
 
     private function help(): string
     {
-        return <<<'TEXT'
+        return str_replace('agent-map', $this->commandPrefix, <<<'TEXT'
 Usage: agent-map class-move-plan CurrentClassFqn DestinationClassFqn [--index PATH] [--format text|json|toon]
 
 Build a read-only `class_move_plan@1.0` for one class that is already known to belong in another
@@ -261,6 +263,6 @@ PSR-4 evidence are BLOCKED without publishing any edit or move.
 Class renaming stays with `class-rename-plan`: this contract keeps the class name and changes only the
 namespace. A mutation host must validate the complete precondition set before applying anything.
 
-TEXT;
+TEXT);
     }
 }

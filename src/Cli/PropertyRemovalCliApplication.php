@@ -18,8 +18,10 @@ final readonly class PropertyRemovalCliApplication implements PlanCliApplication
 {
     private MapArtifactPaths $artifacts;
 
-    public function __construct(?MapArtifactPaths $artifacts = null)
-    {
+    public function __construct(
+        ?MapArtifactPaths $artifacts = null,
+        private string $commandPrefix = 'agent-map',
+    ) {
         $this->artifacts = $artifacts ?? MapArtifactPaths::forProject(getcwd() ?: '.');
     }
 
@@ -43,13 +45,13 @@ final readonly class PropertyRemovalCliApplication implements PlanCliApplication
 
     public function helpOverview(): string
     {
-        return <<<'TEXT'
+        return str_replace('agent-map', $this->commandPrefix, <<<'TEXT'
 
 Property removal evidence:
   property-removal-plan Build an exact unused-private-property deletion plan
 
 Run `agent-map help property-removal-plan` for details.
-TEXT;
+TEXT);
     }
 
     /** @param list<string> $argv */
@@ -204,7 +206,7 @@ TEXT;
 
     private function help(): string
     {
-        return <<<'TEXT'
+        return str_replace('agent-map', $this->commandPrefix, <<<'TEXT'
 Usage: agent-map property-removal-plan 'Class::$property' [--index PATH] [--format text|json|toon]
 
 Plan the exact whole-line deletion of a provably unused private PHP property. The command never changes source.
@@ -213,6 +215,6 @@ static, promoted, hooked, multi-property, trait-backed, Doctrine loadMetadata an
 Dynamic property dispatch, magic property methods, attributes and PHPDoc require review. Write-only assignment
 rewriting is intentionally unsupported until Map publishes explicit read/write evidence.
 
-TEXT;
+TEXT);
     }
 }

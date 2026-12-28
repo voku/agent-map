@@ -31,6 +31,7 @@ final readonly class TemporalCliApplication
     public function __construct(
         private TemporalTextRenderer $textRenderer = new TemporalTextRenderer(),
         private ?MapArtifactPaths $artifacts = null,
+        private string $commandPrefix = 'agent-map',
     ) {
     }
 
@@ -53,7 +54,7 @@ final readonly class TemporalCliApplication
 
     public function helpOverview(): string
     {
-        return <<<'TEXT'
+        return str_replace('agent-map', $this->commandPrefix, <<<'TEXT'
 
 Temporal evolution:
   history diff       Compare two canonical map snapshots
@@ -63,7 +64,7 @@ Temporal evolution:
   history show       Inspect one entity across recorded revisions
 
 Run `agent-map help history` for details.
-TEXT;
+TEXT);
     }
 
     /** @param list<string> $argv */
@@ -218,7 +219,7 @@ TEXT;
         $root = getcwd() ?: '.';
         $database = $this->absolute($root, $parsed['options']['database'] ?? $this->historyDatabase($root));
         if (!is_file($database)) {
-            throw new RuntimeException('Temporal history database not found: ' . $database . '. Run agent-map history observe first.');
+            throw new RuntimeException('Temporal history database not found: ' . $database . '. Run ' . $this->commandPrefix . ' history observe first.');
         }
         $store = new TemporalHistoryStore($database);
         $report = new EntityHistoryReport($entityId, $store->entityHistory($entityId), $store->latestSnapshot());
@@ -266,7 +267,7 @@ TEXT;
         $stale = $map->staleEntries();
         if ($stale !== []) {
             throw new RuntimeException(sprintf(
-                'Agent map is stale for %d file(s). Run agent-map refresh before temporal analysis.',
+                'Agent map is stale for %d file(s). Run ' . $this->commandPrefix . ' refresh before temporal analysis.',
                 count($stale),
             ));
         }
@@ -299,7 +300,7 @@ TEXT;
 
     private function help(): string
     {
-        return <<<'TEXT'
+        return str_replace('agent-map', $this->commandPrefix, <<<'TEXT'
 Temporal evolution:
   agent-map history diff --before=MAP --after=MAP [--limit=100] [--format=text|json|toon|markdown]
   agent-map history coupling [--index=MAP] [--root=PATH] [--commits=100] [--min-cochanges=2]
@@ -315,7 +316,7 @@ with no current semantic graph edge. Claims are explicitly heuristic and carry t
 `history observe` records compact entity metrics only for a clean Git revision, keeping history
 rebuildable from Git plus canonical maps. It stores no source text, embeddings, or raw relation events.
 `history show` is read-only and reveals lifecycle, signature/path/region variants, and graph metric deltas.
-TEXT;
+TEXT);
     }
 
     /**

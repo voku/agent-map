@@ -660,7 +660,7 @@ final readonly class AgentMapApplication
     private function query(CliOptions $options): int
     {
         $index = $this->readIndex($options->index, $options->root, ['files']);
-        $this->warnIfStale($index->staleEntries());
+        $this->warnIfStale($index->staleEntries(), $options);
         $result = $index->query((string) $options->argument);
         $files = array_slice($result->files, 0, $options->limit);
         echo $this->formatter->render([
@@ -703,7 +703,7 @@ final readonly class AgentMapApplication
             return 1;
         }
 
-        $this->warnIfStale($index->staleEntries());
+        $this->warnIfStale($index->staleEntries(), $options);
         echo $this->formatter->render([
             'type' => 'file',
             'title' => $file->path,
@@ -731,7 +731,7 @@ final readonly class AgentMapApplication
     private function summary(CliOptions $options): int
     {
         $index = $this->readIndex($options->index, $options->root, ['files']);
-        $this->warnIfStale($index->staleEntries());
+        $this->warnIfStale($index->staleEntries(), $options);
         echo $this->formatter->render([
             'type' => 'summary',
             'title' => 'Agent Map Summary',
@@ -747,7 +747,7 @@ final readonly class AgentMapApplication
     private function stats(CliOptions $options): int
     {
         $index = $this->readIndex($options->index, $options->root, ['files']);
-        $this->warnIfStale($index->staleEntries());
+        $this->warnIfStale($index->staleEntries(), $options);
         echo $this->formatter->render([
             'type' => 'stats',
             'title' => 'Agent Map Stats',
@@ -764,7 +764,7 @@ final readonly class AgentMapApplication
     private function changed(CliOptions $options): int
     {
         $index = $this->readIndex($options->index, $options->root, ['files']);
-        $this->warnIfStale($index->staleEntries());
+        $this->warnIfStale($index->staleEntries(), $options);
         $changed = $this->changedPhpFiles($index->root, $options->base);
         $files = [];
         $unindexed = [];
@@ -1247,10 +1247,15 @@ final readonly class AgentMapApplication
     /**
      * @param list<array{path: string, reason: string}> $stale
      */
-    private function warnIfStale(array $stale): void
+    private function warnIfStale(array $stale, CliOptions $options): void
     {
         if ($stale !== []) {
-            fwrite(STDERR, 'WARNING: index is stale. Rebuild it with ' . $this->commandPrefix . " build.\n");
+            fwrite(
+                STDERR,
+                'WARNING: index is stale. Rebuild it with ' . $this->commandPrefix
+                . ' build --root=' . self::shellArgument($options->root)
+                . ' --out=' . self::shellArgument($options->index) . ".\n",
+            );
         }
     }
 
@@ -1596,7 +1601,7 @@ final readonly class AgentMapApplication
                 . "Example:\n  {$prefix} related EvidenceValidator\n",
             'stale' => "Usage: {$prefix} stale [--root=.] [--index=PATH] [--format=text|json|markdown|toon] [--json]\n\n"
                 . "Compare indexed file hashes with the working tree. Text prints OK or one STALE line per file.\n"
-                . "JSON, TOON, and markdown emit the same stale list as structured output.\n"
+                . "JSON and TOON emit the same stale list as structured output (`ok` and `stale`). Markdown is a human-readable projection of that list.\n"
                 . "Defaults: --root=., --index={$index}, --format=text. --json is an alias for --format=json.\n"
                 . "Exit 0 when every indexed file still matches; exit 1 when any indexed file is stale.\n\n"
                 . "Example:\n  {$prefix} stale\n",

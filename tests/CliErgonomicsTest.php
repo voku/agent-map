@@ -96,6 +96,16 @@ final class CliErgonomicsTest extends TestCase
         self::assertStringContainsString('--index=.agent-loop/map/php-symbols.json', $help['output']);
         self::assertStringContainsString('agent-loop map query EvidenceValidator', $help['output']);
 
+        $overview = $this->embedded(['--help']);
+        self::assertSame(0, $overview['exit'], $overview['error']);
+        self::assertStringContainsString('agent-loop map help history', $overview['output']);
+        self::assertStringContainsString('agent-loop map help rename-plan', $overview['output']);
+        self::assertStringNotContainsString('agent-map help ', $overview['output']);
+
+        $planHelp = $this->embedded(['help', 'rename-plan']);
+        self::assertSame(0, $planHelp['exit'], $planHelp['error']);
+        self::assertStringContainsString('Usage: agent-loop map rename-plan', $planHelp['output']);
+
         $missing = $this->embedded(['query', 'Alpha']);
         self::assertSame(1, $missing['exit']);
         self::assertStringContainsString('Index file not found:', $missing['error']);
@@ -110,7 +120,7 @@ final class CliErgonomicsTest extends TestCase
 
         $text = $this->cli(['agent-map', 'query', 'Demo', '--limit=1', '--index=' . $this->map(), '--root=' . $this->root]);
         self::assertSame(0, $text['exit'], $text['error']);
-        self::assertStringContainsString('... 2 more not shown; raise --limit to list them', $text['output']);
+        self::assertStringContainsString('... 2 more not shown (limit 1); raise --limit to list them', $text['output']);
 
         $json = $this->cli(['agent-map', 'query', 'Demo', '--limit=1', '--json', '--index=' . $this->map(), '--root=' . $this->root]);
         self::assertSame(0, $json['exit'], $json['error']);
@@ -132,6 +142,10 @@ final class CliErgonomicsTest extends TestCase
         self::assertSame(2, $payload['files_omitted']);
         self::assertSame(1, $payload['limit']);
         self::assertCount(1, $payload['primary']);
+
+        $text = $this->cli(['agent-map', 'related', 'Demo', '--limit=1', '--index=' . $this->map(), '--root=' . $this->root]);
+        self::assertSame(0, $text['exit'], $text['error'] . $text['output']);
+        self::assertStringContainsString('... 2 more primary match(es) not shown (limit 1); raise --limit to list them', $text['output']);
     }
 
     public function testChangedReportsFilesOmittedAndKeepsEmptyExitStatus(): void
@@ -195,6 +209,49 @@ final class CliErgonomicsTest extends TestCase
         $text = $this->cli(['agent-map', 'stale', '--index=' . $this->map(), '--root=' . $this->root]);
         self::assertSame(1, $text['exit']);
         self::assertStringContainsString('STALE src/Alpha.php hash', $text['output']);
+
+        $markdown = $this->cli(['agent-map', 'stale', '--format=markdown', '--index=' . $this->map(), '--root=' . $this->root]);
+        self::assertSame(1, $markdown['exit'], $markdown['error']);
+        self::assertStringContainsString('## Stale indexed files', $markdown['output']);
+        self::assertStringContainsString('- STALE src/Alpha.php hash', $markdown['output']);
+        self::assertStringNotContainsString('"ok"', $markdown['output']);
+    }
+
+    public function testStaleWarningNamesConfiguredRootAndIndex(): void
+    {
+        $this->buildMap();
+        file_put_contents($this->root . '/src/Alpha.php', $this->source('Alpha') . "\n// stale\n");
+
+        $result = $this->cli(['agent-map', 'query', 'Alpha', '--index=' . $this->map(), '--root=' . $this->root]);
+        self::assertSame(0, $result['exit'], $result['error'] . $result['output']);
+        self::assertStringContainsString(
+            'WARNING: index is stale. Rebuild it with agent-map build --root=' . $this->root . ' --out=' . $this->map() . '.',
+            $result['error'],
+        );
+    }
+
+    public function testDiscoveryRecoveryHintsNameRootAndQuotePaths(): void
+    {
+        $missing = $this->cli(['agent-map', 'discover']);
+        self::assertSame(1, $missing['exit']);
+        self::assertStringContainsString('Index file not found:', $missing['error']);
+        self::assertStringContainsString('agent-map build --root=' . $this->root, $missing['error']);
+
+        $spaced = $this->root . '/my map.json';
+        $quoted = $this->cli(['agent-map', 'discover', '--index=' . $spaced]);
+        self::assertSame(1, $quoted['exit']);
+        self::assertStringContainsString("--out='" . $spaced . "'", $quoted['error']);
+
+        $impact = $this->cli(['agent-map', 'impact', 'Demo\\Alpha::run']);
+        self::assertSame(1, $impact['exit']);
+        self::assertStringContainsString('Index file not found:', $impact['error']);
+        self::assertStringContainsString('agent-map build --root=' . $this->root, $impact['error']);
+        self::assertStringNotContainsString('Unable to open index reader lock', $impact['error']);
+
+        $this->buildMap();
+        $json = $this->cli(['agent-map', 'discover', '--json', '--index=' . $this->map()]);
+        self::assertSame(0, $json['exit'], $json['error'] . $json['output']);
+        self::assertJson($json['output']);
     }
 
     public function testSearchJsonAliasStillWorksWhenIndexExists(): void
@@ -204,9 +261,7 @@ final class CliErgonomicsTest extends TestCase
         }
         $this->buildMap();
         $built = $this->cli(['agent-map', 'search-index', 'build', '--index=' . $this->map(), '--root=' . $this->root]);
-        if ($built['exit'] !== 0) {
-            self::markTestSkipped('Search index could not be built: ' . $built['error']);
-        }
+        self::assertSame(0, $built['exit'], $built['error'] . $built['output']);
 
         $json = $this->cli(['agent-map', 'search', 'Alpha', '--json', '--index=' . $this->map(), '--root=' . $this->root]);
         self::assertSame(0, $json['exit'], $json['error']);

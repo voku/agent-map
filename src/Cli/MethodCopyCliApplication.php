@@ -18,8 +18,10 @@ final readonly class MethodCopyCliApplication implements PlanCliApplication
 {
     private MapArtifactPaths $artifacts;
 
-    public function __construct(?MapArtifactPaths $artifacts = null)
-    {
+    public function __construct(
+        ?MapArtifactPaths $artifacts = null,
+        private string $commandPrefix = 'agent-map',
+    ) {
         $this->artifacts = $artifacts ?? MapArtifactPaths::forProject(getcwd() ?: '.');
     }
 
@@ -43,13 +45,13 @@ final readonly class MethodCopyCliApplication implements PlanCliApplication
 
     public function helpOverview(): string
     {
-        return <<<'TEXT'
+        return str_replace('agent-map', $this->commandPrefix, <<<'TEXT'
 
 Method copy evidence:
   method-copy-plan      Build a safe method copy/clone plan into a target class
 
 Run `agent-map help method-copy-plan` for details.
-TEXT;
+TEXT);
     }
 
     /** @param list<string> $argv */
@@ -203,13 +205,13 @@ TEXT;
 
     private function help(): string
     {
-        return <<<'TEXT'
+        return str_replace('agent-map', $this->commandPrefix, <<<'TEXT'
 Usage: agent-map method-copy-plan Class::method DestinationClass [--name=newName] [--visibility=public|protected|private] [--index PATH] [--format text|json|toon]
 
 Plan copying and adapting one existing method into a destination class without removing the original.
 Automatically preserves docblocks, inserts needed use imports in the destination, checks syntax,
 and reports owner dependencies ($this, self::, static::) that require review.
 
-TEXT;
+TEXT);
     }
 }

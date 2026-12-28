@@ -29,6 +29,7 @@ final readonly class CliApplication
         $definitionCapabilities = new DefinitionCapabilitiesCliApplication(
             artifacts: $artifacts,
             defaultRoot: $this->projectRoot,
+            commandPrefix: $this->commandPrefix,
         );
         if ($definitionCapabilities->supports($argv)) {
             return $definitionCapabilities->run($argv);
@@ -40,7 +41,7 @@ final readonly class CliApplication
             return $this->planCapabilities($argv, $planApplications);
         }
 
-        $temporal = new TemporalCliApplication(artifacts: $artifacts);
+        $temporal = new TemporalCliApplication(artifacts: $artifacts, commandPrefix: $this->commandPrefix);
         if ($temporal->supports($argv)) {
             return $temporal->run($argv);
         }
@@ -56,12 +57,12 @@ final readonly class CliApplication
             return $discovery->run($argv);
         }
 
-        $workflow = new WorkflowCliApplication(artifacts: $artifacts, defaultRoot: $this->projectRoot);
+        $workflow = new WorkflowCliApplication(artifacts: $artifacts, defaultRoot: $this->projectRoot, commandPrefix: $this->commandPrefix);
         if ($workflow->supports($argv)) {
             return $workflow->run($argv);
         }
 
-        $testCli = new TestCliApplication(artifacts: $artifacts, defaultRoot: $this->projectRoot);
+        $testCli = new TestCliApplication(artifacts: $artifacts, defaultRoot: $this->projectRoot, commandPrefix: $this->commandPrefix);
         if ($testCli->supports($argv)) {
             return $testCli->run($argv);
         }
@@ -116,21 +117,21 @@ final readonly class CliApplication
     private function planApplications(?MapArtifactPaths $artifacts): array
     {
         return [
-            new ClassMoveCliApplication(artifacts: $artifacts),
-            new ClassRenameCliApplication(artifacts: $artifacts),
-            new ClassConstantRenameCliApplication(artifacts: $artifacts),
-            new ClassRemovalCliApplication(artifacts: $artifacts),
-            new ClassConstantRemovalCliApplication(artifacts: $artifacts),
-            new FunctionRenameCliApplication(artifacts: $artifacts),
-            new MethodRemovalCliApplication(artifacts: $artifacts),
-            new MethodMoveCliApplication(artifacts: $artifacts),
-            new MethodCopyCliApplication(artifacts: $artifacts),
-            new MethodScaffoldCliApplication(artifacts: $artifacts),
-            new ClassScaffoldCliApplication(artifacts: $artifacts),
-            new ParameterRenameCliApplication(artifacts: $artifacts),
-            new PropertyRenameCliApplication(artifacts: $artifacts),
-            new PropertyRemovalCliApplication(artifacts: $artifacts),
-            new RenameCliApplication(artifacts: $artifacts),
+            new ClassMoveCliApplication(artifacts: $artifacts, commandPrefix: $this->commandPrefix),
+            new ClassRenameCliApplication(artifacts: $artifacts, commandPrefix: $this->commandPrefix),
+            new ClassConstantRenameCliApplication(artifacts: $artifacts, commandPrefix: $this->commandPrefix),
+            new ClassRemovalCliApplication(artifacts: $artifacts, commandPrefix: $this->commandPrefix),
+            new ClassConstantRemovalCliApplication(artifacts: $artifacts, commandPrefix: $this->commandPrefix),
+            new FunctionRenameCliApplication(artifacts: $artifacts, commandPrefix: $this->commandPrefix),
+            new MethodRemovalCliApplication(artifacts: $artifacts, commandPrefix: $this->commandPrefix),
+            new MethodMoveCliApplication(artifacts: $artifacts, commandPrefix: $this->commandPrefix),
+            new MethodCopyCliApplication(artifacts: $artifacts, commandPrefix: $this->commandPrefix),
+            new MethodScaffoldCliApplication(artifacts: $artifacts, commandPrefix: $this->commandPrefix),
+            new ClassScaffoldCliApplication(artifacts: $artifacts, commandPrefix: $this->commandPrefix),
+            new ParameterRenameCliApplication(artifacts: $artifacts, commandPrefix: $this->commandPrefix),
+            new PropertyRenameCliApplication(artifacts: $artifacts, commandPrefix: $this->commandPrefix),
+            new PropertyRemovalCliApplication(artifacts: $artifacts, commandPrefix: $this->commandPrefix),
+            new RenameCliApplication(artifacts: $artifacts, commandPrefix: $this->commandPrefix),
         ];
     }
 
