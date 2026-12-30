@@ -103,7 +103,8 @@ final readonly class OutputFormatter
             'scope' => $this->scopeText($payload),
             'scope_ambiguous' => $this->scopeAmbiguousText($payload),
             'scope_not_found' => $this->scopeNotFoundText($payload),
-            'query' => $this->matchTypeNote($payload) . $this->filesText(is_array($payload['files'] ?? null) ? $payload['files'] : [], (bool) ($payload['include_namespace'] ?? false)),
+            'query' => $this->matchTypeNote($payload) . $this->filesText(is_array($payload['files'] ?? null) ? $payload['files'] : [], (bool) ($payload['include_namespace'] ?? false)) . $this->filesOmittedLine($payload),
+            'stale' => $this->staleText($payload),
             'relations' => $this->relationsText($payload),
             'edit_context' => $this->contextText($payload),
             default => $this->filesText(is_array($payload['files'] ?? null) ? $payload['files'] : [], (bool) ($payload['include_namespace'] ?? false)),
@@ -135,6 +136,10 @@ final readonly class OutputFormatter
     private function markdown(array $payload): string
     {
         $title = (string) ($payload['title'] ?? 'Agent Map');
+        if (($payload['type'] ?? '') === 'stale') {
+            return '## ' . $title . "\n\n" . $this->staleMarkdown($payload);
+        }
+
         return '## ' . $title . "\n\n" . str_replace("\n", "\n", $this->text($payload));
     }
 
@@ -253,6 +258,7 @@ final readonly class OutputFormatter
             $out .= $label . ":\n";
             $out .= $this->filesText(is_array($payload[$key] ?? null) ? $payload[$key] : [], false) . "\n";
         }
+        $out .= $this->filesOmittedLine($payload);
 
         return $out;
     }
@@ -266,6 +272,11 @@ final readonly class OutputFormatter
         $out .= $this->filesText(is_array($payload['files'] ?? null) ? $payload['files'] : [], false);
         foreach (is_array($payload['unindexed'] ?? null) ? $payload['unindexed'] : [] as $path) {
             $out .= (string) $path . "\n  not indexed\n";
+        }
+        $out .= $this->filesOmittedLine($payload);
+        $unindexedOmitted = $payload['unindexed_omitted'] ?? 0;
+        if (is_int($unindexedOmitted) && $unindexedOmitted > 0) {
+            $out .= '... ' . $unindexedOmitted . " more unindexed file(s) not shown; raise --limit to list them\n";
         }
 
         return $out;
@@ -416,6 +427,59 @@ final readonly class OutputFormatter
     private function omittedLine(int $omitted): string
     {
         return $omitted > 0 ? '  ... ' . $omitted . " more\n" : '';
+    }
+
+    /** @param array<string, mixed> $payload */
+    private function filesOmittedLine(array $payload): string
+    {
+        $omitted = $payload['files_omitted'] ?? 0;
+        if (!is_int($omitted) || $omitted <= 0) {
+            return '';
+        }
+
+        $limit = $payload['limit'] ?? null;
+        $limitSuffix = is_int($limit) ? ' (limit ' . $limit . ')' : '';
+        $subject = ($payload['type'] ?? '') === 'related' ? ' primary match(es)' : '';
+
+        return '... ' . $omitted . ' more' . $subject . ' not shown' . $limitSuffix . "; raise --limit to list them\n";
+    }
+
+    /** @param array<string, mixed> $payload */
+    private function staleText(array $payload): string
+    {
+        $stale = is_array($payload['stale'] ?? null) ? $payload['stale'] : [];
+        if ($stale === []) {
+            return "OK\n";
+        }
+
+        $out = '';
+        foreach ($stale as $entry) {
+            if (!is_array($entry)) {
+                continue;
+            }
+            $out .= 'STALE ' . (string) ($entry['path'] ?? '') . ' ' . (string) ($entry['reason'] ?? '') . "\n";
+        }
+
+        return $out;
+    }
+
+    /** @param array<string, mixed> $payload */
+    private function staleMarkdown(array $payload): string
+    {
+        $stale = is_array($payload['stale'] ?? null) ? $payload['stale'] : [];
+        if ($stale === []) {
+            return "OK\n";
+        }
+
+        $out = '';
+        foreach ($stale as $entry) {
+            if (!is_array($entry)) {
+                continue;
+            }
+            $out .= '- STALE ' . (string) ($entry['path'] ?? '') . ' ' . (string) ($entry['reason'] ?? '') . "\n";
+        }
+
+        return $out;
     }
 
     /**

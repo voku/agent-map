@@ -59,6 +59,20 @@ final class SearchReadinessInspectorTest extends TestCase
         );
     }
 
+    public function testRecoveryCommandUsesConfiguredInvocationPrefix(): void
+    {
+        $map = $this->writeMap('sha256:current');
+
+        $readiness = (new SearchReadinessInspector('agent-loop map'))->inspect($map, $this->mapPath, $this->searchPath);
+
+        self::assertSame(
+            'agent-loop map search-index build --root=' . $this->root
+            . ' --index=' . $this->mapPath
+            . ' --database=' . $this->searchPath,
+            $readiness->recoveryCommand,
+        );
+    }
+
     public function testCurrentCustomSearchIsReadyWithoutMutation(): void
     {
         $map = $this->writeMap('sha256:current');

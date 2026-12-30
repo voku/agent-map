@@ -63,10 +63,11 @@ final readonly class CliOptions
         array $tokens,
         ?MapArtifactPaths $artifacts = null,
         ?string $defaultRoot = null,
+        string $commandPrefix = 'agent-map',
     ): self {
         $command = array_shift($tokens);
         if ($command === null || $command === '') {
-            throw new InvalidArgumentException('Missing command. Run agent-map help.');
+            throw new InvalidArgumentException('Missing command. Run ' . $commandPrefix . ' help.');
         }
         if (in_array($command, ['-h', '--help'], true)) {
             $command = 'help';
@@ -118,6 +119,11 @@ final readonly class CliOptions
             $token = $tokens[$i];
             if ($token === '--help' || $token === '-h') {
                 $help = true;
+                continue;
+            }
+            if ($token === '--json') {
+                $values['format'] = 'json';
+                $formatProvided = true;
                 continue;
             }
             if ($token === '--merge') {

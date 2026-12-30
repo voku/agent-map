@@ -18,8 +18,10 @@ final readonly class ClassRemovalCliApplication implements PlanCliApplication
 {
     private MapArtifactPaths $artifacts;
 
-    public function __construct(?MapArtifactPaths $artifacts = null)
-    {
+    public function __construct(
+        ?MapArtifactPaths $artifacts = null,
+        private string $commandPrefix = 'agent-map',
+    ) {
         $this->artifacts = $artifacts ?? MapArtifactPaths::forProject(getcwd() ?: '.');
     }
 
@@ -43,13 +45,13 @@ final readonly class ClassRemovalCliApplication implements PlanCliApplication
 
     public function helpOverview(): string
     {
-        return <<<'TEXT'
+        return str_replace('agent-map', $this->commandPrefix, <<<'TEXT'
 
 Class removal evidence:
   class-removal-plan Build an exact unused-class owned-file deletion plan
 
 Run agent-map help class-removal-plan for details.
-TEXT;
+TEXT);
     }
 
     /** @param list<string> $argv */
@@ -177,7 +179,7 @@ TEXT;
 
     private function help(): string
     {
-        return <<<'TEXT'
+        return str_replace('agent-map', $this->commandPrefix, <<<'TEXT'
 Usage: agent-map class-removal-plan ClassName [--index PATH] [--format text|json|toon]
 
 Plan deletion of one unused namespaced PHP class together with its complete owned source file. The command never changes source.
@@ -185,6 +187,6 @@ Contract 1.0 requires a PHPStan-backed map, one ordinary class as the file's onl
 evidence, and no independently owned top-level PHP statements. Class PHPDoc, class attributes and exact string/PHPDoc references require
 review. Interfaces, traits, enums, multi-symbol files, braced/global namespaces, stale evidence, and live references fail closed.
 
-TEXT;
+TEXT);
     }
 }

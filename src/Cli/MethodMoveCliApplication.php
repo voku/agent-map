@@ -18,8 +18,10 @@ final readonly class MethodMoveCliApplication implements PlanCliApplication
 {
     private MapArtifactPaths $artifacts;
 
-    public function __construct(?MapArtifactPaths $artifacts = null)
-    {
+    public function __construct(
+        ?MapArtifactPaths $artifacts = null,
+        private string $commandPrefix = 'agent-map',
+    ) {
         $this->artifacts = $artifacts ?? MapArtifactPaths::forProject(getcwd() ?: '.');
     }
 
@@ -43,13 +45,13 @@ final readonly class MethodMoveCliApplication implements PlanCliApplication
 
     public function helpOverview(): string
     {
-        return <<<'TEXT'
+        return str_replace('agent-map', $this->commandPrefix, <<<'TEXT'
 
 Method move evidence:
   method-move-plan    Build an exact method relocation plan for a chosen destination
 
 Run `agent-map help method-move-plan` for details.
-TEXT;
+TEXT);
     }
 
     /** @param list<string> $argv */
@@ -200,7 +202,7 @@ TEXT;
 
     private function help(): string
     {
-        return <<<'TEXT'
+        return str_replace('agent-map', $this->commandPrefix, <<<'TEXT'
 Usage: agent-map method-move-plan Class::method DestinationClass [--index PATH] [--format text|json|toon]
 
 Plan the exact relocation of one already-chosen method into one already-chosen destination class. The
@@ -217,6 +219,6 @@ Published edits are hash-guarded: the source declaration removal, the destinatio
 class closing brace, and one owner rewrite per statically resolved call site. Call sites are re-pointed
 with the fully qualified destination so the plan never invents an import.
 
-TEXT;
+TEXT);
     }
 }

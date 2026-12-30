@@ -21,8 +21,10 @@ final readonly class ClassRenameCliApplication implements PlanCliApplication
 {
     private MapArtifactPaths $artifacts;
 
-    public function __construct(?MapArtifactPaths $artifacts = null)
-    {
+    public function __construct(
+        ?MapArtifactPaths $artifacts = null,
+        private string $commandPrefix = 'agent-map',
+    ) {
         $this->artifacts = $artifacts ?? MapArtifactPaths::forProject(getcwd() ?: '.');
     }
 
@@ -53,13 +55,13 @@ final readonly class ClassRenameCliApplication implements PlanCliApplication
 
     public function helpOverview(): string
     {
-        return <<<'TEXT'
+        return str_replace('agent-map', $this->commandPrefix, <<<'TEXT'
 
 Class refactoring evidence:
   class-rename-plan Build a read-only same-namespace class rename plan with exact source edits and file-move evidence
 
 Run `agent-map help class-rename-plan` for details.
-TEXT;
+TEXT);
     }
 
     /** @param list<string> $argv */
@@ -225,7 +227,7 @@ TEXT;
 
     private function help(): string
     {
-        return <<<'TEXT'
+        return str_replace('agent-map', $this->commandPrefix, <<<'TEXT'
 Usage: agent-map class-rename-plan ClassName replacementName [--index PATH] [--format text|json|toon]
 
 Build a read-only same-namespace class rename plan. The command never modifies source or moves files.
@@ -242,6 +244,6 @@ namespace moves and ambiguous targets are BLOCKED.
 Every edit and move is tied to the pre-edit indexed SHA-256. A mutation host must validate the complete
 precondition set before applying any source edit or file move.
 
-TEXT;
+TEXT);
     }
 }

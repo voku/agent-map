@@ -18,8 +18,10 @@ final readonly class ClassConstantRemovalCliApplication implements PlanCliApplic
 {
     private MapArtifactPaths $artifacts;
 
-    public function __construct(?MapArtifactPaths $artifacts = null)
-    {
+    public function __construct(
+        ?MapArtifactPaths $artifacts = null,
+        private string $commandPrefix = 'agent-map',
+    ) {
         $this->artifacts = $artifacts ?? MapArtifactPaths::forProject(getcwd() ?: '.');
     }
 
@@ -43,13 +45,13 @@ final readonly class ClassConstantRemovalCliApplication implements PlanCliApplic
 
     public function helpOverview(): string
     {
-        return <<<'TEXT'
+        return str_replace('agent-map', $this->commandPrefix, <<<'TEXT'
 
 Class-constant removal evidence:
   class-constant-removal-plan Build an exact unused-private-class-constant deletion plan
 
 Run `agent-map help class-constant-removal-plan` for details.
-TEXT;
+TEXT);
     }
 
     /** @param list<string> $argv */
@@ -204,13 +206,13 @@ TEXT;
 
     private function help(): string
     {
-        return <<<'TEXT'
+        return str_replace('agent-map', $this->commandPrefix, <<<'TEXT'
 Usage: agent-map class-constant-removal-plan 'Class::CONSTANT' [--index PATH] [--format text|json|toon]
 
 Plan the exact whole-line deletion of a provably unused private PHP class constant. The command never changes source.
 Contract 1.0 requires a current PHPStan-backed map and zero observed static fetches. Public/protected, multi-constant, used, stale, dynamic/inherited lookup, and unsafe same-line cases block or require review.
 Attributes and PHPDoc require review. Reflection, dynamic constant names and source outside the map remain explicit boundaries.
 
-TEXT;
+TEXT);
     }
 }

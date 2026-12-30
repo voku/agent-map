@@ -18,8 +18,10 @@ final readonly class MethodRemovalCliApplication implements PlanCliApplication
 {
     private MapArtifactPaths $artifacts;
 
-    public function __construct(?MapArtifactPaths $artifacts = null)
-    {
+    public function __construct(
+        ?MapArtifactPaths $artifacts = null,
+        private string $commandPrefix = 'agent-map',
+    ) {
         $this->artifacts = $artifacts ?? MapArtifactPaths::forProject(getcwd() ?: '.');
     }
 
@@ -43,13 +45,13 @@ final readonly class MethodRemovalCliApplication implements PlanCliApplication
 
     public function helpOverview(): string
     {
-        return <<<'TEXT'
+        return str_replace('agent-map', $this->commandPrefix, <<<'TEXT'
 
 Method removal evidence:
   method-removal-plan Build an exact unused-private-method deletion plan
 
 Run `agent-map help method-removal-plan` for details.
-TEXT;
+TEXT);
     }
 
     /** @param list<string> $argv */
@@ -196,7 +198,7 @@ TEXT;
 
     private function help(): string
     {
-        return <<<'TEXT'
+        return str_replace('agent-map', $this->commandPrefix, <<<'TEXT'
 Usage: agent-map method-removal-plan Class::method [--index PATH] [--format text|json|toon]
 
 Plan the exact whole-line deletion of an unused private PHP method. The command never changes source.
@@ -204,6 +206,6 @@ PHPStan must prove that no indexed call reaches the method. Calls, non-private c
 traits, magic methods/dispatch, unresolved class-string static calls, conflicting declarations, and
 unsafe same-line source block the plan. Dynamic dispatch and method attributes require review.
 
-TEXT;
+TEXT);
     }
 }

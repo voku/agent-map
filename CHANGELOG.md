@@ -4,6 +4,26 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added
+
+- Per-command `--help` and `help <command>` for the core read commands (`query`, `scope`, `context`, `callers`, `callees`, `search`, `changed`, `related`, `stale`), including arguments, defaults, and a copy-pasteable example.
+- `--json` as an alias for `--format=json` on commands parsed by `CliOptions`.
+- `query`, `changed`, and `related` report `files_omitted` and the applied `limit` when `--limit` hides files, matching `callers` / `callees`.
+- `stale --format=json|toon|markdown` emits a structured stale list. Text output stays `OK` or `STALE <path> <reason>`.
+- Embedded hosts can pass a command prefix to `CliApplication`, `AgentMapApplication`, `DiscoveryCliApplication`, and `SearchReadinessInspector` so recovery hints use the real invocation, for example `agent-loop map build`.
+
+### Changed
+
+- Top-level `--help` documents the defaults for `--root`, `--paths`, `--out` / `--index`, `--database`, `--limit`, and `--base`, and examples omit redundant default `--index` flags.
+- A missing index now names the `build` command for that path.
+- `search --format=toon|markdown` is rejected with an error that names `text` and `json`.
+- `changed` still exits 1 when Git reports zero changed PHP files; `changed --help` documents that status.
+- Routed plan, temporal, workflow, tests, and definition-capability help use the configured command prefix.
+- Discovery missing-index and stale recovery commands name `--root`, quote paths, and `impact` reports a missing index before the reader lock.
+- Stale warnings name the configured `--root` and `--out`. Text omission notices include the applied `limit`.
+
 ## 0.26.23 - 2026-12-30
 
 ### Fixed

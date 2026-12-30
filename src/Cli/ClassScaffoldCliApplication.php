@@ -18,8 +18,10 @@ final readonly class ClassScaffoldCliApplication implements PlanCliApplication
 {
     private MapArtifactPaths $artifacts;
 
-    public function __construct(?MapArtifactPaths $artifacts = null)
-    {
+    public function __construct(
+        ?MapArtifactPaths $artifacts = null,
+        private string $commandPrefix = 'agent-map',
+    ) {
         $this->artifacts = $artifacts ?? MapArtifactPaths::forProject(getcwd() ?: '.');
     }
 
@@ -43,13 +45,13 @@ final readonly class ClassScaffoldCliApplication implements PlanCliApplication
 
     public function helpOverview(): string
     {
-        return <<<'TEXT'
+        return str_replace('agent-map', $this->commandPrefix, <<<'TEXT'
 
 Class scaffold evidence:
   class-scaffold-plan   Build a clean class/interface/trait/enum scaffolding plan
 
 Run `agent-map help class-scaffold-plan` for details.
-TEXT;
+TEXT);
     }
 
     /** @param list<string> $argv */
@@ -223,13 +225,13 @@ TEXT;
 
     private function help(): string
     {
-        return <<<'TEXT'
+        return str_replace('agent-map', $this->commandPrefix, <<<'TEXT'
 Usage: agent-map class-scaffold-plan FQN [--type=class|interface|trait|enum] [--no-final] [--readonly] [--extends=Parent] [--implements=Interface] [--doc="Summary"] [--dest=PATH] [--index PATH] [--format text|json|toon]
 
 Plan the creation of a new class, interface, trait, or enum.
 Resolves destination file path via PSR-4 autoload mappings if not explicitly provided,
 inserts strict types and imports, verifies PHP syntax, and emits a governed file creation edit.
 
-TEXT;
+TEXT);
     }
 }
