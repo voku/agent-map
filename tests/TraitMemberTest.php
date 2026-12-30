@@ -648,8 +648,11 @@ final class TraitMemberTest extends TestCase
         }
 
         $report = (new TestDiscovery())->discover($this->build($files), 'App\A::go');
-        self::assertCount(5, $report->testCalls);
-        self::assertSame('vendor/bin/phpunit tests/ZRealTest.php --filter testWork', $report->suggestedTestCommands[0] ?? null);
+        // Its own testWork() hides the one of the trait, which can only run under an alias that the map does not know.
+        self::assertSame(['App\ZRealTest::testWork', 'App\ATest', 'App\BTest', 'App\CTest', 'App\DTest'], array_column($report->testCalls, 'test_symbol'));
+        self::assertNotContains('vendor/bin/phpunit tests/ATest.php --filter testWork', $report->suggestedTestCommands);
+        self::assertContains('vendor/bin/phpunit tests/ATest.php', $report->suggestedTestCommands);
+        self::assertSame('vendor/bin/phpunit tests/ZRealTest.php --filter testWork', $report->suggestedTestCommands[0]);
     }
 
     public function testAPropertyThatATraitReadsIsRenamedOnlyWhenTheReadReachesNothingElse(): void

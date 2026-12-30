@@ -252,8 +252,8 @@ final class TestDiscovery
 
     /**
      * Where the relation runs. A trait does not run by itself: its call belongs to every class that uses the trait, and
-     * only that class can be a test. A class with its own method of that name counts too: an alias can still run this one,
-     * but the map does not tell, so it is marked as uncertain.
+     * only that class can be a test. A class with its own method of that name can still run this one under an alias. The map
+     * does not record aliases, so only the class is named, and it is marked as uncertain.
      *
      * @param array<string, FileEntry> $filesByPath
      * @return list<array{string, string, int, bool}> symbol, file, line and whether it is uncertain
@@ -278,7 +278,7 @@ final class TestDiscovery
                     $traits[] = $use->sourceId;
                 } else {
                     $own = array_filter($user['symbol']->methods, static fn (MethodEntry $own): bool => strcasecmp($own->name, $method->method->name) === 0);
-                    $sites[] = [$user['symbol']->fqn . '::' . $method->method->name, $user['file']->path, $user['symbol']->lineStart, $own !== []];
+                    $sites[] = [$user['symbol']->fqn . ($own === [] ? '::' . $method->method->name : ''), $user['file']->path, $user['symbol']->lineStart, $own !== []];
                 }
             }
         }
