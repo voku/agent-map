@@ -16,7 +16,7 @@ use voku\AgentMap\Index\AgentMapBuilder;
 use voku\AgentMap\Index\AgentMapIndex;
 use voku\AgentMap\MapArtifactPaths;
 use voku\AgentMap\Search\ChunkExtractor;
-use voku\AgentMap\Search\ChunkPolicy;
+use voku\AgentMap\Search\ChunkInputs;
 use voku\AgentMap\Search\HybridSearch;
 use voku\AgentMap\Search\SearchIndexStore;
 use voku\AgentMap\Search\SearchMaintenanceRequest;
@@ -157,8 +157,7 @@ final class SearchSnapshotConsistencyTest extends TestCase
     {
         $store = new SearchIndexStore($this->artifacts->searchDatabase());
         $store->replaceChunks((new ChunkExtractor())->extract($map));
-        $store->setMeta('map_snapshot', (string) $map->fingerprint?->sourceDigest);
-        $store->setMeta('chunk_policy_version', (string) ChunkPolicy::VERSION);
+        ChunkInputs::record($map, $store);
     }
 
     /** @return array<string, mixed> */

@@ -58,7 +58,7 @@ final readonly class SearchMaintenanceService
         try {
             $store = new SearchIndexStore($databasePath);
             $searchSnapshot = $store->meta('map_snapshot');
-            $changedPaths = $this->changedPaths($request->index, $store, $mapSnapshot);
+            $changedPaths = $this->changedPaths($request->index, $store);
             $skippedPaths = [];
             $skippedChunks = 0;
             $mapPaths = array_map(
@@ -110,8 +110,7 @@ final readonly class SearchMaintenanceService
                 );
             }
 
-            $store->setMeta('map_snapshot', $mapSnapshot);
-            $store->setMeta('chunk_policy_version', (string) ChunkPolicy::VERSION);
+            ChunkInputs::record($request->index, $store);
 
             $mutated = $changedPaths !== [] || $prunedFiles > 0 || $searchSnapshot !== $mapSnapshot;
 
@@ -142,33 +141,16 @@ final readonly class SearchMaintenanceService
     /**
      * @return list<string>
      */
-    private function changedPaths(AgentMapIndex $index, SearchIndexStore $store, string $mapSnapshot): array
+    private function changedPaths(AgentMapIndex $index, SearchIndexStore $store): array
     {
-        $chunkPolicyCurrent = $store->meta('chunk_policy_version') === (string) ChunkPolicy::VERSION;
-        if ($index->fingerprint !== null
-            && $chunkPolicyCurrent
-            && $store->meta('map_snapshot') === $mapSnapshot
-            && $store->chunkCount() > 0
-        ) {
-            return [];
-        }
-
-        if ($index->fingerprint === null || !$chunkPolicyCurrent) {
+        if ($index->fingerprint === null || $store->meta('chunk_policy_version') !== (string) ChunkPolicy::VERSION) {
             return array_map(
                 static fn ($file): string => $file->path,
                 $index->files,
             );
         }
 
-        $indexedHashes = $store->sourceHashesByPath();
-        $paths = [];
-        foreach ($index->files as $file) {
-            if (($indexedHashes[$file->path] ?? null) !== $file->sha256) {
-                $paths[] = $file->path;
-            }
-        }
-
-        return $paths;
+        return ChunkInputs::changedPaths($index, $store);
     }
 
     private function mapSnapshot(AgentMapIndex $index): string

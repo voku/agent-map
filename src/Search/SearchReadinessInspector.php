@@ -83,7 +83,7 @@ final readonly class SearchReadinessInspector
         }
 
         try {
-            $searchState = $this->readState($databasePath);
+            $searchState = $this->readState($index, $databasePath);
         } catch (SearchIndexRefreshRequiredException $exception) {
             return new SearchReadiness(
                 state: 'invalid',
@@ -156,6 +156,18 @@ final readonly class SearchReadinessInspector
             );
         }
 
+        if (!$searchState['inputs_match']) {
+            return new SearchReadiness(
+                state: 'stale',
+                databasePath: $databasePath,
+                mapSnapshot: $mapSnapshot,
+                searchSnapshot: $searchSnapshot,
+                reason: 'chunk_inputs_mismatch',
+                message: 'Search index was built from other signatures of the same source, or by other chunk code.',
+                recoveryCommand: self::recoveryCommand('refresh', $index, $indexPath, $databasePath, $this->commandPrefix),
+            );
+        }
+
         return new SearchReadiness(
             state: 'ready',
             databasePath: $databasePath,
@@ -164,8 +176,8 @@ final readonly class SearchReadinessInspector
         );
     }
 
-    /** @return array{metadata: array<string, string>, chunk_count: int} */
-    private function readState(string $databasePath): array
+    /** @return array{metadata: array<string, string>, chunk_count: int, inputs_match: bool} */
+    private function readState(AgentMapIndex $index, string $databasePath): array
     {
         $store = SearchIndexStore::openReadOnly($databasePath);
         $metadata = [];
@@ -179,6 +191,7 @@ final readonly class SearchReadinessInspector
         return [
             'metadata' => $metadata,
             'chunk_count' => $store->chunkCount(),
+            'inputs_match' => ChunkInputs::match($index, $store),
         ];
     }
 

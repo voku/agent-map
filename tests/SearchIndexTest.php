@@ -14,6 +14,7 @@ use voku\AgentMap\Build\StructuralOnlySemanticAnalyzer;
 use voku\AgentMap\Index\AgentMapBuilder;
 use voku\AgentMap\Index\AgentMapIndex;
 use voku\AgentMap\Search\ChunkExtractor;
+use voku\AgentMap\Search\ChunkInputs;
 use voku\AgentMap\Search\CodeChunk;
 use voku\AgentMap\Search\HybridSearch;
 use voku\AgentMap\Search\QueryPlanner;
@@ -417,7 +418,7 @@ final class SearchIndexTest extends TestCase
         $index ??= $this->index();
         $store = new SearchIndexStore($this->root . '/.agent-map/search.sqlite');
         $store->replaceChunks((new ChunkExtractor())->extract($index), null);
-        $store->setMeta('map_snapshot', $index->fingerprint === null ? 'sha256:none' : $index->fingerprint->sourceDigest);
+        ChunkInputs::record($index, $store);
 
         return $store;
     }

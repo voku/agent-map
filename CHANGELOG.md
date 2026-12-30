@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.26.27 - 2026-12-30
+
+### Fixed
+
+- The search index no longer keeps old signatures. PHPStan resolves the types in a signature from other files, but `search-index refresh` renewed only files whose own source had changed, and `search-index doctor` then reported a match. The index now records per file and as a whole what its rows were made from: the source, the map entry with its types, and the code that cuts chunks. `refresh` renews every file where that differs, and still leaves the others alone.
+- An index that differs only in this is `stale` with the reason `chunk_inputs_mismatch` (`SearchReadinessInspector`), fails `search-index doctor`, and gives `search` results without a matching `search_index_snapshot`. Every existing index is in this state once after this update; see `UPGRADING.md`.
+- `search-index refresh` renews an index of another chunk policy. Before, only `SearchMaintenanceService` did.
+
 ## 0.26.26 - 2026-12-30
 
 ### Added
@@ -14,7 +22,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
-- A map that another version of the mapping code built counts as stale. Before, `stale` said `OK` and `refresh` said "up to date" as long as no source file changed, so a rename plan on such a map could be `safe` although a call was missing. The map records a digest of the code and the parser versions that built it (`builder_digest`), and `staleEntries()` names every file with the reason `builder` if it differs. Every existing map is renewed once after this update; see `UPGRADING.md`.
+- A map that another version of the mapping code built counts as stale. Before, `stale` said `OK` as long as no source file changed, and `refresh` said "up to date" as long as `composer.lock` did not change either, so a rename plan on such a map could be `safe` although a call was missing. The map records a digest of the code and the parser versions that built it (`builder_digest`), and `staleEntries()` names every file with the reason `builder` if it differs. Every existing map is renewed once after this update; see `UPGRADING.md`.
 - The cache of parsed symbols and PHPStan's result cache are bound to the same digest. A full build no longer takes symbols or relations from them that older code collected.
 
 ## 0.26.24 - 2026-12-30

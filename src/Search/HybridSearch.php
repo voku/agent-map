@@ -142,6 +142,12 @@ final readonly class HybridSearch
                 ?: strcmp($left['chunk_id'], $right['chunk_id']);
         });
 
+        $mapSnapshot = $index->fingerprint === null ? 'sha256:none' : $index->fingerprint->sourceDigest;
+        $indexSnapshot = $store->meta('map_snapshot') ?? 'sha256:none';
+        if ($indexSnapshot === $mapSnapshot && !ChunkInputs::match($index, $store)) {
+            $indexSnapshot = 'sha256:none'; // same source, but rows of other signatures
+        }
+
         return [
             'schema_version'        => '1.0',
             'query'                 => $query,
@@ -149,8 +155,8 @@ final readonly class HybridSearch
             'effective_mode'        => $degradedReason === null ? 'structural+lexical+semantic' : 'structural+lexical',
             'degraded'              => $degradedReason !== null,
             'degraded_reason'       => $degradedReason,
-            'map_snapshot'          => $index->fingerprint === null ? 'sha256:none' : $index->fingerprint->sourceDigest,
-            'search_index_snapshot' => $store->meta('map_snapshot') ?? 'sha256:none',
+            'map_snapshot'          => $mapSnapshot,
+            'search_index_snapshot' => $indexSnapshot,
             'structural_terms'      => $plan['structural_terms'],
             'results'               => array_slice($results, 0, $limit),
         ];

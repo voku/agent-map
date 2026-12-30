@@ -11,10 +11,14 @@ use RecursiveIteratorIterator;
 use voku\AgentMap\Index\AgentMapIndex;
 use voku\AgentMap\Index\AnalysisFingerprint;
 use voku\AgentMap\Index\FileEntry;
+use voku\AgentMap\Index\IndexReader;
 use voku\AgentMap\Index\IndexWriter;
 use voku\AgentMap\Inspect\MapReadinessInspector;
 use voku\AgentMap\MapArtifactPaths;
 use voku\AgentMap\Search\ChunkPolicy;
+use voku\AgentMap\Search\SearchIndexStore;
+use voku\AgentMap\Search\SearchMaintenanceRequest;
+use voku\AgentMap\Search\SearchMaintenanceService;
 
 final class MapReadinessInspectorTest extends TestCase
 {
@@ -168,7 +172,10 @@ final class MapReadinessInspectorTest extends TestCase
     public function testCurrentSearchIsReadyAndInspectionDoesNotMutateDatabase(): void
     {
         $this->writeMap('sha256:current');
-        $this->writeSearchDatabase('sha256:current');
+        new SearchIndexStore($this->artifacts->searchDatabase());
+        (new SearchMaintenanceService())->refreshIfPresent(
+            new SearchMaintenanceRequest((new IndexReader())->read($this->artifacts->indexJson()), $this->artifacts),
+        );
         $before = hash_file('sha256', $this->artifacts->searchDatabase());
         self::assertIsString($before);
 

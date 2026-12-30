@@ -109,8 +109,9 @@ final class ChunkExtractor
         $chunks = [];
         foreach ($candidates as $file) {
             $before = count($chunks);
+            $inputs = ChunkInputs::ofFile($file);
             if ($file->symbols === []) {
-                $fileChunks = $this->fileChunks($root, $file);
+                $fileChunks = $this->fileChunks($root, $file, $inputs);
                 if ($fileChunks === null) {
                     $this->skippedPaths[] = $file->path;
                 } else {
@@ -123,20 +124,20 @@ final class ChunkExtractor
 
             foreach ($file->symbols as $symbol) {
                 if ($symbol->kind === 'function') {
-                    $chunk = $this->functionChunk($root, $file, $symbol);
+                    $chunk = $this->functionChunk($root, $file, $symbol, $inputs);
                     if ($chunk !== null) {
                         $chunks[] = $chunk;
                     }
                     continue;
                 }
 
-                $overview = $this->overviewChunk($root, $file, $symbol);
+                $overview = $this->overviewChunk($root, $file, $symbol, $inputs);
                 if ($overview !== null) {
                     $chunks[] = $overview;
                 }
 
                 foreach ($symbol->methods as $method) {
-                    $chunk = $this->methodChunk($root, $file, $symbol, $method);
+                    $chunk = $this->methodChunk($root, $file, $symbol, $method, $inputs);
                     if ($chunk !== null) {
                         $chunks[] = $chunk;
                     }
@@ -383,7 +384,7 @@ final class ChunkExtractor
     /**
      * @return list<CodeChunk>|null null when the mapped source is stale
      */
-    private function fileChunks(string $root, FileEntry $file): ?array
+    private function fileChunks(string $root, FileEntry $file, string $inputs): ?array
     {
         $chunks = [];
         $startLine = 1;
@@ -407,7 +408,7 @@ final class ChunkExtractor
                 symbolName: $file->path,
                 startLine: $slice['start'],
                 endLine: $slice['end'],
-                sourceSha256: $file->sha256,
+                sourceSha256: $inputs,
                 signature: 'file ' . $file->path,
                 content: $slice['content'],
             );
@@ -427,7 +428,7 @@ final class ChunkExtractor
      * this class for", and keeping bodies out of it stops one large class from dominating every
      * lexical hit.
      */
-    private function overviewChunk(string $root, FileEntry $file, SymbolEntry $symbol): ?CodeChunk
+    private function overviewChunk(string $root, FileEntry $file, SymbolEntry $symbol, string $inputs): ?CodeChunk
     {
         $signature = $this->symbolSignature($symbol);
         $lines = [$signature];
@@ -447,13 +448,13 @@ final class ChunkExtractor
             symbolName: $symbol->fqn,
             startLine: $symbol->lineStart,
             endLine: $symbol->lineEnd,
-            sourceSha256: $file->sha256,
+            sourceSha256: $inputs,
             signature: $signature,
             content: $head['content'] . "\n" . implode("\n", $lines),
         );
     }
 
-    private function methodChunk(string $root, FileEntry $file, SymbolEntry $symbol, MethodEntry $method): ?CodeChunk
+    private function methodChunk(string $root, FileEntry $file, SymbolEntry $symbol, MethodEntry $method, string $inputs): ?CodeChunk
     {
         $endLine = min($method->lineEnd, $method->lineStart + ChunkPolicy::MAX_BODY_LINES);
         $slice = $this->slice($root, $file, $method->lineStart, $endLine);
@@ -468,13 +469,13 @@ final class ChunkExtractor
             symbolName: $symbol->fqn . '::' . $method->name,
             startLine: $method->lineStart,
             endLine: $method->lineEnd,
-            sourceSha256: $file->sha256,
+            sourceSha256: $inputs,
             signature: $this->methodSignature($method),
             content: $slice['content'],
         );
     }
 
-    private function functionChunk(string $root, FileEntry $file, SymbolEntry $symbol): ?CodeChunk
+    private function functionChunk(string $root, FileEntry $file, SymbolEntry $symbol, string $inputs): ?CodeChunk
     {
         $endLine = min($symbol->lineEnd, $symbol->lineStart + ChunkPolicy::MAX_BODY_LINES);
         $slice = $this->slice($root, $file, $symbol->lineStart, $endLine);
@@ -489,7 +490,7 @@ final class ChunkExtractor
             symbolName: $symbol->fqn,
             startLine: $symbol->lineStart,
             endLine: $symbol->lineEnd,
-            sourceSha256: $file->sha256,
+            sourceSha256: $inputs,
             signature: $this->symbolSignature($symbol),
             content: $slice['content'],
         );

@@ -648,7 +648,7 @@ final class SearchIndexStore
     }
 
     /**
-     * The source hash each indexed file was chunked from.
+     * What each indexed file was chunked from: `CodeChunk::$sourceSha256`.
      *
      * This is what makes a refresh incremental: comparing it against the map tells exactly which
      * files moved, instead of re-extracting everything because the map digest changed somewhere.

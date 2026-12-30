@@ -16,6 +16,7 @@ use voku\AgentMap\MapArtifactPaths;
 use voku\AgentMap\Prepare\MapPreparationRequest;
 use voku\AgentMap\Prepare\MapPreparationService;
 use voku\AgentMap\Search\ChunkExtractor;
+use voku\AgentMap\Search\ChunkInputs;
 use voku\AgentMap\Search\ChunkPolicy;
 use voku\AgentMap\Search\SearchIndexStore;
 use voku\AgentMap\Search\SearchMaintenanceRequest;
@@ -222,11 +223,7 @@ final class SearchMaintenanceServiceTest extends TestCase
     {
         $store = new SearchIndexStore($this->artifacts->searchDatabase());
         $store->replaceChunks((new ChunkExtractor())->extract($index));
-        $store->setMeta(
-            'map_snapshot',
-            $index->fingerprint === null ? 'sha256:none' : $index->fingerprint->sourceDigest,
-        );
-        $store->setMeta('chunk_policy_version', (string) ChunkPolicy::VERSION);
+        ChunkInputs::record($index, $store);
     }
 
     private function source(string $class, string $method): string

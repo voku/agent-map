@@ -13,8 +13,11 @@ use voku\AgentMap\Index\AnalysisFingerprint;
 use voku\AgentMap\Index\FileEntry;
 use voku\AgentMap\Index\IndexReader;
 use voku\AgentMap\Index\IndexWriter;
+use voku\AgentMap\MapArtifactPaths;
 use voku\AgentMap\Search\ChunkPolicy;
 use voku\AgentMap\Search\SearchIndexStore;
+use voku\AgentMap\Search\SearchMaintenanceRequest;
+use voku\AgentMap\Search\SearchMaintenanceService;
 use voku\AgentMap\Search\SearchReadinessInspector;
 
 final class SearchReadinessInspectorTest extends TestCase
@@ -76,7 +79,10 @@ final class SearchReadinessInspectorTest extends TestCase
     public function testCurrentCustomSearchIsReadyWithoutMutation(): void
     {
         $map = $this->writeMap('sha256:current');
-        $this->writeSearchDatabase('sha256:current');
+        new SearchIndexStore($this->searchPath);
+        (new SearchMaintenanceService())->refreshIfPresent(
+            new SearchMaintenanceRequest($map, MapArtifactPaths::forProject($this->root, '.agent-map'), $this->searchPath),
+        );
         $before = hash_file('sha256', $this->searchPath);
         self::assertIsString($before);
 
