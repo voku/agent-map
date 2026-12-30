@@ -11,6 +11,7 @@ use voku\AgentMap\Cli\DiscoveryCliApplication;
 use voku\AgentMap\Discovery\ImpactAnalyzer;
 use voku\AgentMap\Discovery\ImpactNode;
 use voku\AgentMap\Discovery\TestDiscovery;
+use voku\AgentMap\Index\AgentMapBuilder;
 use voku\AgentMap\Index\AgentMapIndex;
 use voku\AgentMap\Index\IndexReader;
 use voku\AgentMap\Index\RelationEntry;
@@ -216,6 +217,33 @@ final class ParameterDefaultOwnerTest extends TestCase
         $calls = (new TestDiscovery())->discover($this->map(), 'App\Dep')->testCalls;
 
         self::assertSame(['class:App\Dep'], array_column($calls, 'target_symbol'), '`new Dep()` reaches the class and its constructor');
+    }
+
+    public function testTestsOfAFileKeepsEveryClassThatOneNewCanCreate(): void
+    {
+        file_put_contents($this->root . '/src/Pair.php', "<?php\n\nnamespace App;\n\nfinal class Left\n{\n}\n\nfinal class Right\n{\n}\n");
+        file_put_contents($this->root . '/tests/PairTest.php', <<<'PHP'
+            <?php
+
+            namespace App\Tests;
+
+            use App\Left;
+            use App\Right;
+
+            final class PairTest
+            {
+                /** @param class-string<Left>|class-string<Right> $class */
+                public function testBoth(string $class): void
+                {
+                    new $class();
+                }
+            }
+            PHP);
+
+        $map = (new AgentMapBuilder())->build($this->root, ['src', 'tests'], []);
+        $calls = (new TestDiscovery())->discover($map, 'src/Pair.php')->testCalls;
+
+        self::assertSame(['class:App\Left', 'class:App\Right'], array_column($calls, 'target_symbol'));
     }
 
     /**

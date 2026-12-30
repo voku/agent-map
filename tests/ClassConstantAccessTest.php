@@ -136,6 +136,60 @@ final class ClassConstantAccessTest extends TestCase
         ], $reads, '`Limits::class` reads no constant');
     }
 
+    /** A subclass can declare its own constant, so `static::` is certain only where that is impossible. */
+    public function testALateBoundReadIsNotCertain(): void
+    {
+        file_put_contents($this->root . '/src/Late.php', <<<'PHP'
+            <?php
+
+            namespace App;
+
+            class Base
+            {
+                public const NAME = 'base';
+                final public const FIXED = 'fixed';
+
+                public function late(): string
+                {
+                    return static::NAME;
+                }
+
+                public function own(): string
+                {
+                    return self::NAME;
+                }
+
+                public function fixed(): string
+                {
+                    return static::FIXED;
+                }
+            }
+
+            final class Leaf extends Base
+            {
+                public function leaf(): string
+                {
+                    return static::NAME;
+                }
+            }
+            PHP);
+
+        $reads = [];
+        foreach ($this->map()->relations as $relation) {
+            if ($relation->kind === 'class_constant_access' && $relation->file === 'src/Late.php') {
+                $reads[$relation->sourceId] = [$relation->targetIds, $relation->resolution];
+            }
+        }
+        ksort($reads);
+
+        self::assertSame([
+            'method:App\Base::fixed' => [['class_constant:App\Base::FIXED'], 'phpstan_resolved'],
+            'method:App\Base::late' => [['class_constant:App\Base::NAME'], 'dynamic'],
+            'method:App\Base::own' => [['class_constant:App\Base::NAME'], 'phpstan_resolved'],
+            'method:App\Leaf::leaf' => [['class_constant:App\Base::NAME'], 'phpstan_resolved'],
+        ], $reads);
+    }
+
     public function testAReadThatCannotBeResolvedKeepsItsName(): void
     {
         $dynamic = array_values(array_filter(

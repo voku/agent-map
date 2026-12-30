@@ -208,16 +208,20 @@ final readonly class Projection
         $receiverType = $node->class instanceof Node\Name
             ? $scope->resolveTypeByName($node->class)
             : $scope->getType($node->class);
+        // `static::NAME` reads the constant of the class that runs, and a subclass can declare its own.
+        $lateBound = $node->class instanceof Node\Name && $node->class->toLowerString() === 'static';
         $targets = [];
         if ($constantName !== null) {
             foreach ($receiverType->getObjectClassReflections() as $classReflection) {
                 if ($classReflection->hasConstant($constantName)) {
-                    $targets[] = 'class_constant:' . $classReflection->getConstant($constantName)->getDeclaringClass()->getName() . '::' . $constantName;
+                    $constant = $classReflection->getConstant($constantName);
+                    $targets[] = 'class_constant:' . $constant->getDeclaringClass()->getName() . '::' . $constantName;
+                    $lateBound = $lateBound && !$classReflection->isFinal() && !$constant->isFinal();
                 }
             }
         }
 
-        return self::relation(
+        $record = self::relation(
             kind: 'class_constant_access',
             scope: $scope,
             node: $node,
@@ -227,6 +231,8 @@ final readonly class Projection
             resultType: null,
             memberName: $constantName,
         );
+
+        return $lateBound ? [...$record, 'resolution' => 'dynamic'] : $record;
     }
 
     /**

@@ -174,9 +174,11 @@ final class TestDiscovery
                 ];
             }
 
-            foreach ([...$map->incoming($tid, 'instantiates'), ...ConstructorSites::of($map, $tid)] as $rel) {
-                // One `new` reaches both a class and its constructor.
-                if (isset($seenInstantiations[$rel->id]) || !$map->looksLikeTestPath($rel->file)) {
+            $constructorSites = ConstructorSites::of($map, $tid);
+            foreach ([...$map->incoming($tid, 'instantiates'), ...$constructorSites] as $rel) {
+                // One `new` reaches both a class and its constructor. It is listed for the class, or for each of
+                // several classes it can create.
+                if (($constructorSites !== [] && isset($seenInstantiations[$rel->id])) || !$map->looksLikeTestPath($rel->file)) {
                     continue;
                 }
                 $seenInstantiations[$rel->id] = true;

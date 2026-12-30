@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
-- The map records reads of class constants and enum cases as `class_constant_access`, and the constants that a type declares as `declares_class_constant`. Before, a method that only read `Limits::MAX` or `Mode::On` had no relation to that type. The file impact of the PHP API (`ImpactAnalyzer::forFile()`) now reaches these readers. A map of this repository has 3% more relations; the build takes the same time.
+- The map records reads of class constants and enum cases as `class_constant_access`, and the constants that a type declares as `declares_class_constant`. Before, a method that only read `Limits::MAX` or `Mode::On` had no relation to that type. The file impact of the PHP API (`ImpactAnalyzer::forFile()`) now reaches these readers. `static::NAME` is uncertain where a subclass can declare its own constant. A map of this repository has 3% more relations; the build takes the same time.
 - `callers` names the methods outside the map that the target overrides or implements, for example `method:PhpParser\NodeVisitor::enterNode`, because a library can call the target through them. Before, it said only "No matches". JSON has them as `external_contracts`. The exit code stays 1 when the map records no caller.
 
 ### Fixed

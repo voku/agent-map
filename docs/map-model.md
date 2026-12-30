@@ -50,7 +50,7 @@ Generics are regular PHPStan types. There is no separate ceremonial generic subs
 - `declares_property`
 - `property_access`
 - `declares_class_constant`: class constants and enum cases
-- `class_constant_access`: a read of a class constant or an enum case; `Foo::class` reads none
+- `class_constant_access`: a read of a class constant or an enum case; `Foo::class` reads none. `static::NAME` in a class that can have subclasses is `dynamic`, with the constant that the class itself sees as target, because a subclass can declare its own
 
 The source of a relation is the method or function whose body or parameter default holds the code. Outside of them it is the type that declares the code, for example with an attribute or a constant value, else the file. `new Foo()` is an `instantiates` relation to the class, not a call of `Foo::__construct`; `callers`, `impact`, `context` and `tests` count it for the constructor that runs.
 
@@ -63,7 +63,7 @@ Relations record source locations and one of these resolution states:
 
 Dynamic facts stay visible, but they are never promoted into imaginary certainty.
 
-A `dynamic` call, property access or class-constant read whose name is written literally (`$value->save()`, `$value->label`, `$value::LABEL`) carries that name as `member_name`, because its receiver type names no class. Rename and removal plans report such a site with the same name as an `unresolved_receiver` blind spot. Relations that resolved, and maps written before `member_name` existed, have no `member_name` key.
+A `dynamic` call, property access or class-constant read whose name is written literally (`$value->save()`, `$value->label`, `$value::LABEL`) carries that name as `member_name`, because its receiver type names no class. Rename and removal plans report such a site with the same name as a blind spot: `unresolved_receiver`, for a constant `dynamic_class_constant_fetch`. Relations that resolved, and maps written before `member_name` existed, have no `member_name` key.
 
 ## Reconciliation
 
