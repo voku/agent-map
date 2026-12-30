@@ -76,7 +76,7 @@ final class TestDiscovery
                 if ($t->kind === 'method') {
                     $targetSymbolIds[] = $t->sourceId ?? ('method:' . ltrim($t->label, '\\'));
                 } elseif ($t->kind === 'function') {
-                    $targetSymbolIds[] = 'func:' . ltrim($t->label, '\\');
+                    $targetSymbolIds[] = 'function:' . ltrim($t->label, '\\');
                 } else {
                     $targetSymbolIds[] = $t->sourceId ?? ($t->kind . ':' . ltrim($t->label, '\\'));
                     // Also include all methods of the target symbol
@@ -284,7 +284,7 @@ final class TestDiscovery
         $clean = preg_replace('/^method:/', '', $id);
         $clean = (string) preg_replace('/#m$/', '', (string) $clean);
         $clean = (string) preg_replace('/^type:/', '', $clean);
-        return (string) preg_replace('/^func:/', '', $clean);
+        return (string) preg_replace('/^function:/', '', $clean);
     }
 
     /**

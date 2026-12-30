@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## Unreleased
+
+### Fixed
+
+- `tests` finds the tests that call a function. It said "No tests found" for every function target unless a test file had a matching name.
+
 ## 0.26.21 - 2026-12-25
 
 ### Fixed
