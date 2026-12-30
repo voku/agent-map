@@ -6,6 +6,7 @@ namespace voku\AgentMap\Discovery;
 
 use voku\AgentMap\Index\AgentMapIndex;
 use voku\AgentMap\Index\FileEntry;
+use voku\AgentMap\Index\MethodEntry;
 use voku\AgentMap\Index\RelationEntry;
 use voku\AgentMap\Index\SymbolEntry;
 use voku\AgentMap\Inspect\ScopeSelector;
@@ -154,9 +155,10 @@ final class TestDiscovery
         }
 
         $record = function (RelationEntry $relation, string $targetId, string $kind) use ($map, $filesByPath, &$testCalls): void {
-            foreach ($this->callSites($map, $relation, $filesByPath) as [$symbol, $file, $line]) {
+            foreach ($this->callSites($map, $relation, $filesByPath) as [$symbol, $file, $line, $uncertain]) {
                 if ($map->looksLikeTestPath($file)) {
-                    $testCalls[$symbol . '@' . $file . ':' . $line . '->' . $targetId] = [
+                    // The number of suggested commands is limited, so an uncertain test comes after the certain ones.
+                    $testCalls[($uncertain ? '1' : '0') . $symbol . '@' . $file . ':' . $line . '->' . $targetId] = [
                         'test_symbol' => $symbol,
                         'test_file' => $file,
                         'line' => $line,
@@ -250,16 +252,17 @@ final class TestDiscovery
 
     /**
      * Where the relation runs. A trait does not run by itself: its call belongs to every class that uses the trait, and
-     * only that class can be a test. A class with its own method of that name counts too: an alias can still run this one.
+     * only that class can be a test. A class with its own method of that name counts too: an alias can still run this one,
+     * but the map does not tell, so it is marked as uncertain.
      *
      * @param array<string, FileEntry> $filesByPath
-     * @return list<array{string, string, int}> symbol, file and line
+     * @return list<array{string, string, int, bool}> symbol, file, line and whether it is uncertain
      */
     private function callSites(AgentMapIndex $map, RelationEntry $relation, array $filesByPath): array
     {
         $method = $map->resolvedMethodById($relation->sourceId);
         if ($method === null || $method->owner->kind !== 'trait') {
-            return [[$this->resolveEnclosingTestSymbol($relation, $filesByPath[$relation->file] ?? null), $relation->file, $relation->lineStart]];
+            return [[$this->resolveEnclosingTestSymbol($relation, $filesByPath[$relation->file] ?? null), $relation->file, $relation->lineStart, false]];
         }
 
         $sites = [];
@@ -274,7 +277,8 @@ final class TestDiscovery
                 if ($user['symbol']->kind === 'trait') {
                     $traits[] = $use->sourceId;
                 } else {
-                    $sites[] = [$user['symbol']->fqn . '::' . $method->method->name, $user['file']->path, $user['symbol']->lineStart];
+                    $own = array_filter($user['symbol']->methods, static fn (MethodEntry $own): bool => strcasecmp($own->name, $method->method->name) === 0);
+                    $sites[] = [$user['symbol']->fqn . '::' . $method->method->name, $user['file']->path, $user['symbol']->lineStart, $own !== []];
                 }
             }
         }

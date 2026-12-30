@@ -17,6 +17,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `rename-plan` and `property-rename-plan` report `$value::save()` and `$value::$label` on an unknown receiver as `unresolved_receiver`, and `static::save()` if only a subclass has `save()`. They were left out, so the plan was `safe`.
 - `class-constant-rename-plan` no longer edits `self::NAME` in an anonymous class inside the class. It reads a constant of the anonymous class, so the edit broke it. The plan now reports it for review.
 - `$this::NAME`, `(new static())::NAME` and `$object::NAME` are `dynamic` like `static::NAME`, because a subclass can declare its own constant. For a union such as `Leaf|Open`, each class has to rule that out. `@final` in a comment no longer makes such a read certain; only the keyword does.
+- `$value->save()` and `$value::save()` on `A|B` are `dynamic` if one class has `save()` and the other answers it with `__call()` or `__callStatic()`. `rename-plan` of `A::save` is `blocked` there. It was `safe`, or left the static call out, and the magic method would have been asked for the new name.
 - `tests` lists a `new` once. For a file with a class and its subclass it could appear twice, and of several constructors only the first was named.
 
 Run `build` once after the update, as for 0.26.22.

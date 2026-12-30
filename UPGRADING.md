@@ -5,8 +5,9 @@
 Run `agent-map build` once; `refresh` alone keeps the old relations as long as no source file changed.
 
 A relation to or from a method or constant of a trait now names the trait: `method:App\Saves::save` instead of `method:App\Order::save`, and
-the same for constants. Its `file` is the file of the trait. Code that read such a relation by the using class finds that
-class through the `uses_trait` relation. A relation inside a trait can have several targets, one per using class.
+the same for constants. The `file` of a relation inside a trait is the file of the trait; a call from elsewhere keeps the file of the caller.
+Code that read such a relation by the using class finds that class through the `uses_trait` relation. A relation inside a trait can have several
+targets, one per using class.
 
 The source of an `overrides` relation need not be a method of a class in the same `file`: for an inherited method, `file` is the class that
 implements the interface.

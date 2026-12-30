@@ -50,7 +50,13 @@ final readonly class MapReconciler
             if ($type === 'symbol' && is_string($record['name'] ?? null) && is_string($record['kind'] ?? null)) {
                 $semanticSymbols[$record['kind'] . ':' . $record['name']] = $record;
             } elseif ($type === 'method' && is_string($record['class'] ?? null) && is_string($record['name'] ?? null)) {
-                $semanticMethods['method:' . $record['class'] . '::' . $record['name']] = $record;
+                $methodId = 'method:' . $record['class'] . '::' . $record['name'];
+                $known = $semanticMethods[$methodId] ?? [];
+                // A trait method is reported once per class that uses the trait, and `parent` differs between them.
+                if (($known['file'] ?? null) === ($record['file'] ?? null) && ($known['line_start'] ?? null) === ($record['line_start'] ?? null)) {
+                    $record['referenced_classes'] = array_values(array_unique([...$known['referenced_classes'] ?? [], ...$record['referenced_classes'] ?? []]));
+                }
+                $semanticMethods[$methodId] = $record;
             } elseif ($type === 'function' && is_string($record['name'] ?? null)) {
                 $semanticFunctions['function:' . $record['name']] = $record;
             } elseif ($type === 'relation') {

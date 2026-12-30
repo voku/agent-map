@@ -34,6 +34,7 @@ use PHPStan\Reflection\ExtendedMethodReflection;
 use PHPStan\Reflection\ExtendedParameterReflection;
 use PHPStan\Reflection\FunctionReflection;
 use PHPStan\Reflection\ParametersAcceptor;
+use PHPStan\Type\Type;
 use PHPStan\Type\TypeCombinator;
 
 final readonly class Projection
@@ -81,6 +82,7 @@ final readonly class Projection
         ?string $receiverType,
         ?string $resultType,
         ?string $memberName = null,
+        bool $reachesMore = false,
     ): array {
         $targetIds = array_values(array_unique($targetIds));
         sort($targetIds, SORT_STRING);
@@ -95,7 +97,7 @@ final readonly class Projection
             'line_end' => $node->getEndLine(),
             'start_file_pos' => $node->getStartFilePos() >= 0 ? $node->getStartFilePos() : null,
             'end_file_pos' => $node->getEndFilePos() >= 0 ? $node->getEndFilePos() : null,
-            'resolution' => $targetIds === [] ? 'dynamic' : (count($targetIds) === 1 ? 'phpstan_resolved' : 'multiple_targets'),
+            'resolution' => $targetIds === [] || $reachesMore ? 'dynamic' : (count($targetIds) === 1 ? 'phpstan_resolved' : 'multiple_targets'),
             'receiver_type' => $receiverType,
             'result_type' => $resultType,
             'in_trait' => $scope->isInTrait(),
@@ -129,18 +131,8 @@ final readonly class Projection
         // `?->` only dispatches on the non-null part; `T|null` has no object class reflections of its own, so the
         // call would otherwise be recorded as dynamic and mark every rename of T's method for review.
         $dispatchType = $node instanceof NullsafeMethodCall ? TypeCombinator::removeNull($receiverType) : $receiverType;
-        $targets = [];
-        $methodName = null;
-        if ($node->name instanceof Node\Identifier) {
-            $methodName = $node->name->toString();
-            foreach ($dispatchType->getObjectClassReflections() as $classReflection) {
-                if (!$classReflection->hasMethod($methodName)) {
-                    continue;
-                }
-                $method = $classReflection->getMethod($methodName, $scope);
-                $targets[] = DeclaredMember::methodId($method->getDeclaringClass(), $method->getName());
-            }
-        }
+        $methodName = $node->name instanceof Node\Identifier ? $node->name->toString() : null;
+        [$targets, $magic] = self::callTargets($dispatchType, $methodName, '__call', $scope);
 
         return self::relation(
             kind: 'calls',
@@ -150,7 +142,33 @@ final readonly class Projection
             receiverType: TypeProjector::describe($receiverType),
             resultType: TypeProjector::describe($scope->getType($node)),
             memberName: $methodName,
+            reachesMore: $magic,
         );
+    }
+
+    /**
+     * The declarations that a call reaches, and whether one of the classes answers it with its magic method instead.
+     * That method gets the name as text, so the call depends on more than the declarations.
+     *
+     * @return array{list<string>, bool}
+     */
+    public static function callTargets(Type $receiver, ?string $methodName, string $magicMethod, Scope $scope): array
+    {
+        if ($methodName === null) {
+            return [[], false];
+        }
+        $targets = [];
+        $magic = false;
+        foreach ($receiver->getObjectClassReflections() as $class) {
+            if ($class->hasMethod($methodName)) {
+                $method = $class->getMethod($methodName, $scope);
+                $targets[] = DeclaredMember::methodId($method->getDeclaringClass(), $method->getName());
+            } elseif ($class->hasNativeMethod($magicMethod)) {
+                $magic = true;
+            }
+        }
+
+        return [$targets, $magic];
     }
 
     /** @return array<string, mixed> */

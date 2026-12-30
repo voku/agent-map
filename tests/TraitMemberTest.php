@@ -603,6 +603,55 @@ final class TraitMemberTest extends TestCase
         }
     }
 
+    /** `B` has no `save()`, but answers it: after a rename its magic method would be asked for another name. */
+    public function testACallThatAMagicMethodCanAlsoAnswerIsNotRenamed(): void
+    {
+        $map = $this->build([
+            'src/A.php' => 'final class A { public static function save(): void {} public function store(): void {} public function plain(): void {} }',
+            'src/B.php' => 'final class B { public static function __callStatic(string $name, array $arguments): void {} public function __call(string $name, array $arguments): void {} }',
+            'src/C.php' => 'final class C {}',
+            'src/Caller.php' => 'final class Caller { public function run(A|B $x, A|C $y): void { $x::save(); $x->store(); $y->plain(); } }',
+        ]);
+
+        foreach (['save', 'store'] as $method) {
+            self::assertSame(MethodRenamePlan::STATUS_BLOCKED, (new MethodRenamePlanner())->plan($map, 'App\A::' . $method, 'other')->status, $method);
+            self::assertSame(['method:App\Caller::run'], array_map(static fn (RelationEntry $call): string => $call->sourceId, $map->incoming('method:App\A::' . $method, 'calls')), $method);
+        }
+        self::assertSame('phpstan_resolved', $map->incoming('method:App\A::plain', 'calls')[0]->resolution);
+    }
+
+    public function testParentInATraitNamesTheParentOfEveryClassThatUsesIt(): void
+    {
+        $map = $this->build([
+            'src/T.php' => 'trait T { public function pass(parent $value): ?parent { return $value; } }',
+            'src/Bases.php' => 'class BaseA {} class BaseB {}',
+            'src/A.php' => 'final class A extends BaseA { use T; }',
+            'src/B.php' => 'final class B extends BaseB { use T; }',
+        ]);
+
+        $types = array_merge(...array_map(static fn (RelationEntry $relation): array => $relation->targetIds, $map->outgoing('method:App\T::pass', 'references_type')));
+        sort($types);
+        self::assertSame(['class:App\BaseA', 'class:App\BaseB'], $types);
+    }
+
+    /** Only eight commands are suggested, so a test that may not run the trait method must not take the place of one that does. */
+    public function testAClassThatReplacesTheTestOfATraitComesAfterOneThatRunsIt(): void
+    {
+        $test = 'final class %s extends \PHPUnit\Framework\TestCase { use Checks; %s }';
+        $files = [
+            'src/A.php' => 'final class A { public function go(): void {} }',
+            'tests/Checks.php' => 'trait Checks { public function testWork(): void { (new A())->go(); } }',
+            'tests/ZRealTest.php' => sprintf($test, 'ZRealTest', ''),
+        ];
+        foreach (['ATest', 'BTest', 'CTest', 'DTest'] as $class) {
+            $files['tests/' . $class . '.php'] = sprintf($test, $class, 'public function testWork(): void {}');
+        }
+
+        $report = (new TestDiscovery())->discover($this->build($files), 'App\A::go');
+        self::assertCount(5, $report->testCalls);
+        self::assertSame('vendor/bin/phpunit tests/ZRealTest.php --filter testWork', $report->suggestedTestCommands[0] ?? null);
+    }
+
     public function testAPropertyThatATraitReadsIsRenamedOnlyWhenTheReadReachesNothingElse(): void
     {
         $trait = 'trait T { public function run(): int { return $this->count; } }';

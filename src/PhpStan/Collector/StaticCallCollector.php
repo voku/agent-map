@@ -8,7 +8,6 @@ use PhpParser\Node;
 use PhpParser\Node\Expr\StaticCall;
 use PHPStan\Analyser\Scope;
 use PHPStan\Collectors\Collector;
-use voku\AgentMap\PhpStan\DeclaredMember;
 use voku\AgentMap\PhpStan\Projection;
 use voku\AgentMap\PhpStan\TypeProjector;
 
@@ -27,16 +26,7 @@ final readonly class StaticCallCollector implements Collector
     {
         $type = $node->class instanceof Node\Name ? $scope->resolveTypeByName($node->class) : $scope->getType($node->class);
         $methodName = $node->name instanceof Node\Identifier ? $node->name->toString() : null;
-        $targets = [];
-        if ($methodName !== null) {
-            foreach ($type->getObjectClassReflections() as $classReflection) {
-                if (!$classReflection->hasMethod($methodName)) {
-                    continue;
-                }
-                $method = $classReflection->getMethod($methodName, $scope);
-                $targets[] = DeclaredMember::methodId($method->getDeclaringClass(), $method->getName());
-            }
-        }
+        [$targets, $magic] = Projection::callTargets($type, $methodName, '__callStatic', $scope);
 
         return Projection::relation(
             kind: 'calls',
@@ -47,6 +37,7 @@ final readonly class StaticCallCollector implements Collector
             resultType: TypeProjector::describe($scope->getType($node)),
             // A written class name is a known receiver, even if PHPStan does not find the class.
             memberName: Projection::namesClass($node->class) ? null : $methodName,
+            reachesMore: $magic,
         );
     }
 }
