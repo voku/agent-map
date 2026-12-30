@@ -1,5 +1,19 @@
 # Upgrading
 
+## A map of other mapping code is stale
+
+A map now records a digest of the code that built it, as `builder_digest` in its `fingerprint`. A map without this digest, or with another
+one, is stale in every file with the reason `builder`. After this update that holds for every existing map:
+
+- Commands that repair a stale map renew it on their next run, and so does `agent-map refresh`. This takes as long as a full build.
+- Plans are `blocked` with `stale_evidence` until the map is renewed.
+- A map built with `--phpstan-config` or `--languages` is not renewed on its own, as with a changed source file. The error names the command.
+
+A later update does this again only if it changes how a map is built. `build` is no longer needed by hand after such an update.
+
+Two installations with different versions that share one map file now renew it in turn. Give each its own map with `--out` and `--index`.
+A running `watch` keeps the code it started with, so restart it after the update.
+
 ## Trait methods and constants belong to the trait
 
 Run `agent-map build` once; `refresh` alone keeps the old relations as long as no source file changed.
