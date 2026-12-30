@@ -11,6 +11,7 @@ use PhpParser\Node\Expr\Assign;
 use PhpParser\Node\Expr\AssignOp;
 use PhpParser\Node\Expr\AssignRef;
 use PhpParser\Node\Expr\BinaryOp;
+use PhpParser\Node\Expr\ClassConstFetch;
 use PhpParser\Node\Expr\ConstFetch;
 use PhpParser\Node\Expr\FuncCall;
 use PhpParser\Node\Expr\MethodCall;
@@ -28,6 +29,7 @@ use PhpParser\Node\Stmt\Foreach_;
 use PhpParser\Node\Stmt\Return_;
 use PhpParser\Node\Expr\Throw_;
 use PHPStan\Analyser\Scope;
+use PHPStan\Reflection\ClassReflection;
 use PHPStan\Reflection\ExtendedMethodReflection;
 use PHPStan\Reflection\ExtendedParameterReflection;
 use PHPStan\Reflection\FunctionReflection;
@@ -36,7 +38,11 @@ use PHPStan\Type\TypeCombinator;
 
 final readonly class Projection
 {
-    public static function callerId(Scope $scope): string
+    /**
+     * The declaration a node belongs to: the function whose body or parameter default holds it, else the class-like
+     * that declares it (a constant, a property default, an attribute), else the file.
+     */
+    public static function callerId(Scope $scope, Node $node): string
     {
         $function = $scope->getFunction();
         if ($function instanceof ExtendedMethodReflection) {
@@ -46,7 +52,22 @@ final readonly class Projection
             return 'function:' . ltrim($function->getName(), '\\');
         }
 
+        $class = $scope->getClassReflection();
+        $defaultOf = $node->getAttribute(ParameterDefaultVisitor::ATTRIBUTE);
+        if (is_string($defaultOf)) {
+            return $class !== null && str_starts_with($defaultOf, '::') ? 'method:' . $class->getName() . $defaultOf : $defaultOf;
+        }
+        $class = $scope->getTraitReflection() ?? $class;
+        if ($class !== null) {
+            return self::classKind($class) . ':' . $class->getName();
+        }
+
         return 'file:' . str_replace('\\', '/', $scope->getFile());
+    }
+
+    public static function classKind(ClassReflection $class): string
+    {
+        return $class->isInterface() ? 'interface' : ($class->isTrait() ? 'trait' : ($class->isEnum() ? 'enum' : 'class'));
     }
 
     /**
@@ -68,7 +89,7 @@ final readonly class Projection
         $record = [
             'record_type' => 'relation',
             'kind' => $kind,
-            'source_id' => self::callerId($scope),
+            'source_id' => self::callerId($scope, $node),
             'target_ids' => $targetIds,
             'file' => $scope->getFile(),
             'line_start' => $node->getStartLine(),
@@ -171,6 +192,47 @@ final readonly class Projection
             receiverType: TypeProjector::describe($receiverType),
             resultType: TypeProjector::describe($scope->getType($node)),
         );
+    }
+
+    /**
+     * `Foo::class` names a class and reads no constant, so it is no record.
+     *
+     * @return array<string, mixed>|null
+     */
+    public static function classConstantAccess(ClassConstFetch $node, Scope $scope): ?array
+    {
+        $constantName = $node->name instanceof Node\Identifier ? $node->name->toString() : null;
+        if ($constantName !== null && strcasecmp($constantName, 'class') === 0) {
+            return null;
+        }
+        $receiverType = $node->class instanceof Node\Name
+            ? $scope->resolveTypeByName($node->class)
+            : $scope->getType($node->class);
+        // `static::NAME` reads the constant of the class that runs, and a subclass can declare its own.
+        $lateBound = $node->class instanceof Node\Name && $node->class->toLowerString() === 'static';
+        $targets = [];
+        if ($constantName !== null) {
+            foreach ($receiverType->getObjectClassReflections() as $classReflection) {
+                if ($classReflection->hasConstant($constantName)) {
+                    $constant = $classReflection->getConstant($constantName);
+                    $targets[] = 'class_constant:' . $constant->getDeclaringClass()->getName() . '::' . $constantName;
+                    $lateBound = $lateBound && !$classReflection->isFinal() && !$constant->isFinal();
+                }
+            }
+        }
+
+        $record = self::relation(
+            kind: 'class_constant_access',
+            scope: $scope,
+            node: $node,
+            targetIds: $targets,
+            receiverType: TypeProjector::describe($receiverType),
+            // The type of a constant is its value. A large array constant would be copied into every read of it.
+            resultType: null,
+            memberName: $constantName,
+        );
+
+        return $lateBound ? [...$record, 'resolution' => 'dynamic'] : $record;
     }
 
     /**
@@ -293,7 +355,7 @@ final readonly class Projection
 
         return [
             'record_type' => 'local_binding',
-            'owner_id' => self::callerId($scope),
+            'owner_id' => self::callerId($scope, $node),
             'variable' => $variable,
             'file' => $scope->getFile(),
             'line_start' => $node->getStartLine(),
@@ -311,7 +373,7 @@ final readonly class Projection
     /** @return list<array<string, mixed>> */
     public static function foreach(Foreach_ $node, Scope $scope): array
     {
-        $ownerId = self::callerId($scope);
+        $ownerId = self::callerId($scope, $node);
         $file = $scope->getFile();
         $records = [];
 
@@ -369,7 +431,7 @@ final readonly class Projection
 
         return [
             'record_type' => 'local_binding',
-            'owner_id' => self::callerId($scope),
+            'owner_id' => self::callerId($scope, $node),
             'variable' => $variable,
             'file' => $scope->getFile(),
             'line_start' => $node->var->getStartLine(),
@@ -395,7 +457,7 @@ final readonly class Projection
 
         return [
             'record_type' => 'local_exit',
-            'owner_id' => self::callerId($scope),
+            'owner_id' => self::callerId($scope, $node),
             'kind' => 'return',
             'file' => $scope->getFile(),
             'line_start' => $node->getStartLine(),
@@ -421,7 +483,7 @@ final readonly class Projection
 
         return [
             'record_type' => 'local_exit',
-            'owner_id' => self::callerId($scope),
+            'owner_id' => self::callerId($scope, $node),
             'kind' => 'throw',
             'file' => $scope->getFile(),
             'line_start' => $node->getStartLine(),

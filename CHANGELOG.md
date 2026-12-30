@@ -4,6 +4,21 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.26.22 - 2026-12-30
+
+### Added
+
+- The map records reads of class constants and enum cases as `class_constant_access`, and the constants that a type declares as `declares_class_constant`. Before, a method that only read `Limits::MAX` or `Mode::On` had no relation to that type. The file impact of the PHP API (`ImpactAnalyzer::forFile()`) now reaches these readers. `static::NAME` is uncertain where a subclass can declare its own constant. A map of this repository has 3% more relations; the build takes the same time.
+- `callers` names the methods outside the map that the target overrides or implements, for example `method:PhpParser\NodeVisitor::enterNode`, because a library can call the target through them. Before, it said only "No matches". JSON has them as `external_contracts`. The exit code stays 1 when the map records no caller.
+
+### Fixed
+
+- `new Dep()` in a parameter default, as in `__construct(private Dep $dep = new Dep())`, belongs to that method or function. It was recorded for the file, so `callers` named the file and `impact` left the method out. What a class declares outside its methods, such as an attribute or the value of a constant, now belongs to the class instead of the file.
+- `impact`, `context` and `tests` of a constructor find the `new` that runs it, as `callers` already does, also through a subclass without its own constructor. Before, `impact 'App\Foo::__construct'` always said that nothing depends on it unless a subclass called `parent::__construct()`.
+- `tests` finds the tests that call a function. It said "No tests found" for every function target unless a test file had a matching name.
+
+Run `build` once after the update. As long as no source file changed, `refresh` says that the index is up to date and keeps the old relations; the first `refresh` after a change renews them all.
+
 ## 0.26.21 - 2026-12-25
 
 ### Fixed

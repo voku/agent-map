@@ -528,7 +528,7 @@ final readonly class OutputFormatter
                     . "Install phpstan/phpstan and rebuild the map to record call edges.\n";
             }
 
-            return $out . "No matches\n";
+            return $out . "No matches\n" . $this->externalContractsText($payload);
         }
         $out .= $this->relationLines($relations);
         $omitted = $payload['relations_omitted'] ?? 0;
@@ -544,7 +544,19 @@ final readonly class OutputFormatter
             }
         }
 
-        return $out;
+        return $out . $this->externalContractsText($payload);
+    }
+
+    /** @param array<string, mixed> $payload */
+    private function externalContractsText(array $payload): string
+    {
+        $contracts = is_array($payload['external_contracts'] ?? null) ? $payload['external_contracts'] : [];
+        if ($contracts === []) {
+            return '';
+        }
+
+        return "\nCode outside this map can call it through a method that it overrides or implements:\n"
+            . implode("\n", array_map('strval', $contracts)) . "\n";
     }
 
     /** @param array<mixed> $relations */

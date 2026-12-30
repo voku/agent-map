@@ -76,7 +76,7 @@ final class TestDiscovery
                 if ($t->kind === 'method') {
                     $targetSymbolIds[] = $t->sourceId ?? ('method:' . ltrim($t->label, '\\'));
                 } elseif ($t->kind === 'function') {
-                    $targetSymbolIds[] = 'func:' . ltrim($t->label, '\\');
+                    $targetSymbolIds[] = 'function:' . ltrim($t->label, '\\');
                 } else {
                     $targetSymbolIds[] = $t->sourceId ?? ($t->kind . ':' . ltrim($t->label, '\\'));
                     // Also include all methods of the target symbol
@@ -153,6 +153,7 @@ final class TestDiscovery
             $filesByPath[$f->path] = $f;
         }
 
+        $seenInstantiations = [];
         foreach (array_keys($allTargetIds) as $tid) {
             foreach ($map->incoming($tid, 'calls') as $rel) {
                 if (!$map->looksLikeTestPath($rel->file)) {
@@ -173,10 +174,14 @@ final class TestDiscovery
                 ];
             }
 
-            foreach ($map->incoming($tid, 'instantiates') as $rel) {
-                if (!$map->looksLikeTestPath($rel->file)) {
+            $constructorSites = ConstructorSites::of($map, $tid);
+            foreach ([...$map->incoming($tid, 'instantiates'), ...$constructorSites] as $rel) {
+                // One `new` reaches both a class and its constructor. It is listed for the class, or for each of
+                // several classes it can create.
+                if (($constructorSites !== [] && isset($seenInstantiations[$rel->id])) || !$map->looksLikeTestPath($rel->file)) {
                     continue;
                 }
+                $seenInstantiations[$rel->id] = true;
 
                 $testSymbol = $this->resolveEnclosingTestSymbol($rel, $filesByPath[$rel->file] ?? null);
                 $key = $testSymbol . '@' . $rel->file . ':' . $rel->lineStart . '->' . $tid;
@@ -284,7 +289,7 @@ final class TestDiscovery
         $clean = preg_replace('/^method:/', '', $id);
         $clean = (string) preg_replace('/#m$/', '', (string) $clean);
         $clean = (string) preg_replace('/^type:/', '', $clean);
-        return (string) preg_replace('/^func:/', '', $clean);
+        return (string) preg_replace('/^function:/', '', $clean);
     }
 
     /**

@@ -1,5 +1,15 @@
 # Upgrading
 
+## Class constants and parameter defaults are in the graph
+
+Run `agent-map build` once. A stored map stays readable, but it misses reads of class constants and names the file for a
+`new` in a parameter default. As long as no source file changed, `refresh` says that the index is up to date and keeps
+that map. The first `refresh` after a change renews all relations.
+
+Code that reads relations can meet two new kinds, `class_constant_access` and `declares_class_constant`. The source of a
+relation can now be a class, interface, trait or enum where it was a file before: for attributes, property defaults and
+the values of constants.
+
 ## PHP files with syntax errors fail the build
 
 agent-map now requires `voku/simple-php-code-parser ^0.22.17`, which reports every syntax error. Before, some errors

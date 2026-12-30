@@ -185,6 +185,9 @@ final readonly class ImpactAnalyzer
         $queue = new SplQueue();
         $queuedStates = [];
         foreach ($seedIds as $seedId) {
+            array_push($seedIds, ...$this->constantIds($map, $catalog->find($seedId)));
+        }
+        foreach ($seedIds as $seedId) {
             $queue->enqueue(['id' => $seedId, 'depth' => 0, 'uncertain' => false]);
             $queuedStates[$this->stateKey($seedId, false)] = true;
         }
@@ -208,7 +211,7 @@ final readonly class ImpactAnalyzer
                 continue;
             }
 
-            $relations = $incoming($current['id']);
+            $relations = [...$incoming($current['id']), ...ConstructorSites::from($map, $current['id'], $incoming)];
             foreach ($relations as $relation) {
                 if (!$this->canPropagateImpact($relation)) {
                     continue;
@@ -247,14 +250,20 @@ final readonly class ImpactAnalyzer
                     $found[$node->id]['has_certain_path'] = true;
                 }
 
-                $stateKey = $this->stateKey($node->id, $pathUncertain);
-                if (!isset($queuedStates[$stateKey]) && $depth < $maximumDepth) {
-                    $queuedStates[$stateKey] = true;
-                    $queue->enqueue([
-                        'id' => $node->id,
-                        'depth' => $depth,
-                        'uncertain' => $pathUncertain,
-                    ]);
+                // A class-like that reads a changed constant outside its methods can pass it on through its own constants.
+                $nextIds = $relation->kind === 'class_constant_access'
+                    ? [$node->id, ...$this->constantIds($map, $node)]
+                    : [$node->id];
+                foreach ($nextIds as $nextId) {
+                    $stateKey = $this->stateKey($nextId, $pathUncertain);
+                    if (!isset($queuedStates[$stateKey]) && $depth < $maximumDepth) {
+                        $queuedStates[$stateKey] = true;
+                        $queue->enqueue([
+                            'id' => $nextId,
+                            'depth' => $depth,
+                            'uncertain' => $pathUncertain,
+                        ]);
+                    }
                 }
             }
         }
@@ -308,6 +317,7 @@ final readonly class ImpactAnalyzer
     {
         return in_array($relation->kind, [
             'calls',
+            'class_constant_access',
             'extends',
             'implements',
             'instantiates',
@@ -315,5 +325,23 @@ final readonly class ImpactAnalyzer
             'references_type',
             'uses_trait',
         ], true);
+    }
+
+    /**
+     * Class constants and enum cases have no node of their own: their readers depend on the class-like that declares them.
+     *
+     * @return list<string>
+     */
+    private function constantIds(AgentMapIndex $map, ?GraphNode $node): array
+    {
+        if ($node === null || in_array($node->kind, ['method', 'function'], true)) {
+            return [];
+        }
+        $ids = [];
+        foreach ($map->outgoing('type:' . ltrim($node->name, '\\'), 'declares_class_constant') as $relation) {
+            $ids = [...$ids, ...$relation->targetIds];
+        }
+
+        return $ids;
     }
 }

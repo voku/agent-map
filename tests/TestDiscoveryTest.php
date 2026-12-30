@@ -93,6 +93,18 @@ final class TestDiscoveryTest extends TestCase
         self::assertSame(1, $arr['direct_test_count']);
     }
 
+    public function testATestThatCallsAFunctionIsFound(): void
+    {
+        file_put_contents($this->tempDir . '/src/functions.php', "<?php\n\nnamespace Demo;\n\nfunction total(): int\n{\n    return 1;\n}\n");
+        file_put_contents($this->tempDir . '/tests/TotalTest.php', "<?php\n\nnamespace Demo\\Tests;\n\nuse function Demo\\total;\n\nfinal class TotalTest\n{\n    public function testTotal(): void\n    {\n        total();\n    }\n}\n");
+        $map = (new AgentMapBuilder())->build($this->tempDir, ['src', 'tests'], []);
+
+        $calls = (new TestDiscovery())->discover($map, 'Demo\total')->testCalls;
+
+        self::assertSame(['Demo\Tests\TotalTest::testTotal'], array_column($calls, 'test_symbol'));
+        self::assertSame(['Demo\total'], array_column($calls, 'target_symbol'));
+    }
+
     /** `--filter` with a provider or a helper runs no test, and up to version 11 PHPUnit still exits 0. */
     public function testSuggestsAFilterOnlyForMethodsThatPhpUnitRuns(): void
     {
