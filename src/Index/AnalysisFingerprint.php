@@ -10,6 +10,9 @@ final readonly class AnalysisFingerprint
 {
     public string $phpStanReference;
 
+    /** See BuilderDigest; 'unknown' for a map of an agent-map that did not record it. */
+    public string $builderDigest;
+
     public function __construct(
         public string $phpStanVersion,
         public string $phpStanConfigSha256,
@@ -19,8 +22,10 @@ final readonly class AnalysisFingerprint
         public ?SemanticScope $semanticScope = null,
         public ?string $typeScriptVersion = null,
         public ?string $phpStanConfigPath = null,
+        ?string $builderDigest = null,
     ) {
         $this->phpStanReference = $phpStanReference ?? self::runtimePhpStanReference($phpStanVersion);
+        $this->builderDigest = $builderDigest ?? BuilderDigest::current();
     }
 
     public function withSemanticScope(SemanticScope $scope): self
@@ -34,11 +39,12 @@ final readonly class AnalysisFingerprint
             $scope,
             $this->typeScriptVersion,
             $this->phpStanConfigPath,
+            $this->builderDigest,
         );
     }
 
     /**
-     * @return array{phpstan_version: string, phpstan_reference: string, phpstan_config_sha256: string, composer_lock_sha256: string, source_digest: string, semantic_scope?: array{paths: list<string>, excludes: list<string>, scan_directories: list<string>, identity_sha256: string}, typescript_version?: string, phpstan_config_path?: string}
+     * @return array{phpstan_version: string, phpstan_reference: string, phpstan_config_sha256: string, composer_lock_sha256: string, source_digest: string, builder_digest: string, semantic_scope?: array{paths: list<string>, excludes: list<string>, scan_directories: list<string>, identity_sha256: string}, typescript_version?: string, phpstan_config_path?: string}
      */
     public function toArray(): array
     {
@@ -48,6 +54,7 @@ final readonly class AnalysisFingerprint
             'phpstan_config_sha256' => $this->phpStanConfigSha256,
             'composer_lock_sha256' => $this->composerLockSha256,
             'source_digest' => $this->sourceDigest,
+            'builder_digest' => $this->builderDigest,
         ];
         if ($this->semanticScope !== null) {
             $data['semantic_scope'] = $this->semanticScope->toArray();
@@ -68,7 +75,7 @@ final readonly class AnalysisFingerprint
     }
 
     /**
-     * @param array{phpstan_version?: mixed, phpstan_reference?: mixed, phpstan_config_sha256?: mixed, phpstan_config_path?: mixed, composer_lock_sha256?: mixed, source_digest?: mixed, semantic_scope?: mixed, typescript_version?: mixed} $data
+     * @param array{phpstan_version?: mixed, phpstan_reference?: mixed, phpstan_config_sha256?: mixed, phpstan_config_path?: mixed, composer_lock_sha256?: mixed, source_digest?: mixed, builder_digest?: mixed, semantic_scope?: mixed, typescript_version?: mixed} $data
      */
     public static function fromArray(array $data): self
     {
@@ -87,6 +94,7 @@ final readonly class AnalysisFingerprint
                 ? $data['typescript_version']
                 : null,
             phpStanConfigPath: self::projectRelativePath($data['phpstan_config_path'] ?? null),
+            builderDigest: is_string($data['builder_digest'] ?? null) ? $data['builder_digest'] : 'unknown',
         );
     }
 

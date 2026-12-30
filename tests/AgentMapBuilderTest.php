@@ -48,7 +48,7 @@ final class AgentMapBuilderTest extends TestCase
         self::assertSame(['Alpha.php', 'Beta.php', 'Gamma.php'], $this->relativeCalls($extractor->extractCalls));
     }
 
-    public function testBuildDoesNotReuseCachedSymbolsOfAnOlderCacheVersion(): void
+    public function testBuildDoesNotReuseCachedSymbolsOfAnotherBuilder(): void
     {
         $build = function (): array {
             $extractor = new RecordingExtractor();
@@ -62,7 +62,7 @@ final class AgentMapBuilderTest extends TestCase
         $file = MapArtifactPaths::forProject($this->root)->structuralCache();
         $cache = json_decode((string) file_get_contents($file), true, 512, JSON_THROW_ON_ERROR);
         self::assertIsArray($cache);
-        $cache['cache_version'] = 2;
+        $cache['builder_digest'] = 'sha256:other';
         file_put_contents($file, json_encode($cache, JSON_THROW_ON_ERROR));
 
         self::assertSame(['Alpha.php', 'Beta.php', 'Gamma.php'], $build());

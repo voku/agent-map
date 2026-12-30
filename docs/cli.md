@@ -167,7 +167,9 @@ vendor/bin/agent-map stats
 ```
 
 `stale` compares the SHA-256 hashes of the indexed files with the map and names each file that changed or
-is gone. It does not look for new files: `OK` says nothing about a PHP file added since the build, whose
+is gone. After an update that changed how agent-map or its parser builds a map, it names every file with the reason
+`builder`: the sources are the same, but the map can miss relations or hold wrong ones. `refresh` then renews the
+whole map. `stale` does not look for new files: `OK` says nothing about a PHP file added since the build, whose
 symbols and calls are still missing from every answer. A full `build` with the original `--paths` adds
 such files, and so does `refresh` in the places where it looks for new ones (see above). Text output stays
 `OK` or one `STALE <path> <reason>` line per file. `--format=json` and `--format=toon` emit the same

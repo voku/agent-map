@@ -33,12 +33,6 @@ final readonly class AgentMapBuilder
         SourceLanguage::TYPESCRIPT => 'typescript-compiler',
     ];
 
-    /**
-     * Raise this whenever the cached structural payload changes shape, or the extractor or a newly required
-     * parser version returns something else for an unchanged file: entries are keyed by source hash only.
-     */
-    private const STRUCTURAL_CACHE_VERSION = 3;
-
     private SemanticAnalyzer $semanticAnalyzer;
 
     /** @var list<string> */
@@ -350,6 +344,8 @@ final readonly class AgentMapBuilder
                 phpStanConfigPath: $semantic->phpStanVersion === 'none'
                     ? null
                     : self::projectRelativeConfiguration($realRoot, $configuration),
+                // A patch that keeps files does not renew what other mapping code said about them.
+                builderDigest: $carriedFiles === [] ? null : $previous->fingerprint?->builderDigest,
             ),
             localBindings: $reconciled['local_bindings'],
             localExits: $reconciled['local_exits'],
@@ -600,7 +596,7 @@ final readonly class AgentMapBuilder
         }
 
         $data = json_decode($content, true);
-        if (!is_array($data) || ($data['cache_version'] ?? null) !== self::STRUCTURAL_CACHE_VERSION || !is_array($data['files'] ?? null)) {
+        if (!is_array($data) || ($data['builder_digest'] ?? null) !== BuilderDigest::current() || !is_array($data['files'] ?? null)) {
             return [];
         }
 
@@ -626,7 +622,7 @@ final readonly class AgentMapBuilder
             return;
         }
 
-        $json = json_encode(['cache_version' => self::STRUCTURAL_CACHE_VERSION, 'files' => $cache], JSON_UNESCAPED_SLASHES);
+        $json = json_encode(['builder_digest' => BuilderDigest::current(), 'files' => $cache], JSON_UNESCAPED_SLASHES);
         if (!is_string($json)) {
             return;
         }

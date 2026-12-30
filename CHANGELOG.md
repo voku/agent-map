@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.26.25 - 2026-12-30
+
+### Fixed
+
+- A map that another version of the mapping code built counts as stale. Before, `stale` said `OK` and `refresh` said "up to date" as long as no source file changed, so a rename plan on such a map could be `safe` although a call was missing. The map records a digest of the code and the parser versions that built it (`builder_digest`), and `staleEntries()` names every file with the reason `builder` if it differs. Every existing map is renewed once after this update; see `UPGRADING.md`.
+- The cache of parsed symbols and PHPStan's result cache are bound to the same digest. A full build no longer takes symbols or relations from them that older code collected.
+
 ## 0.26.24 - 2026-12-30
 
 ### Added

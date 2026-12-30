@@ -16,7 +16,7 @@ final readonly class MapReadiness
 {
     /**
      * @param 'missing'|'invalid'|'stale'|'ready' $mapState
-     * @param list<array{path: string, reason: 'missing'|'hash'}> $staleEntries
+     * @param list<array{path: string, reason: string}> $staleEntries
      * @param 'unavailable'|'missing'|'invalid'|'stale'|'ready' $searchState
      * @param string|null $searchRecoveryCommand Owner command that makes Search current
      *                                           again, when the owner can perform it; hosts
