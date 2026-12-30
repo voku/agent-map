@@ -53,15 +53,19 @@ final readonly class SearchVectorSync
             return 'vector channel ready, nothing to embed';
         }
 
-        $cached = $store->cachedEmbeddings(array_map(static fn (array $row): string => $row['content_sha256'], $documents), $model);
+        // Keyed by the whole text the vector is made from. A row's content hash covers the body only, so a
+        // changed signature would take the vector of the old one.
+        $keys = array_map(static fn (array $row): string => self::cacheKey($row['content']), $documents);
+        $cached = $store->cachedEmbeddings($keys, $model);
 
         $blobs = [];
         $fresh = [];
-        foreach ($documents as $row) {
-            $blob = $cached[$row['content_sha256']] ?? null;
+        foreach ($documents as $position => $row) {
+            $key = $keys[$position];
+            $blob = $cached[$key] ?? $fresh[$key] ?? null;
             if ($blob === null) {
                 $blob = EmbeddingVector::encode($provider->embedQuery($row['content']), $model->dimensions);
-                $fresh[$row['content_sha256']] = $blob;
+                $fresh[$key] = $blob;
             }
 
             $blobs[$row['chunk_id']] = $blob;
@@ -79,5 +83,11 @@ final readonly class SearchVectorSync
             $model->dimensions,
             $store->vectorVersion() ?? 'unknown',
         );
+    }
+
+    /** Line endings and trailing whitespace do not count, as for CodeChunk::fingerprint(). */
+    private static function cacheKey(string $input): string
+    {
+        return 'input:' . hash('sha256', rtrim(str_replace(["\r\n", "\r"], "\n", $input)));
     }
 }

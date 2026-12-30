@@ -26,6 +26,7 @@ use voku\AgentMap\Search\SearchMaintenanceResult;
 use voku\AgentMap\Search\SearchMaintenanceService;
 use voku\AgentMap\Search\SearchReadiness;
 use voku\AgentMap\Search\SearchReadinessInspector;
+use voku\AgentMap\Search\SearchVectorSync;
 
 /**
  * A chunk holds signatures of the map. These can change although the file does not: PHPStan resolves types from other
@@ -60,6 +61,10 @@ final class SearchIndexOfOtherInputsTest extends TestCase
 
     protected function tearDown(): void
     {
+        if (!isset($this->root)) {
+            return;
+        }
+
         $files = new RecursiveIteratorIterator(
             new RecursiveDirectoryIterator($this->root, RecursiveDirectoryIterator::SKIP_DOTS),
             RecursiveIteratorIterator::CHILD_FIRST,
@@ -105,6 +110,31 @@ final class SearchIndexOfOtherInputsTest extends TestCase
         self::assertSame('public read(): list<Row>', $this->indexedSignature());
         self::assertSame('ready', $this->readiness($changed)->state);
         self::assertSame('current', $this->refresh($changed)->state);
+    }
+
+    /** A vector is made from the signature too, so a renewed row must not take the cached vector of its body. */
+    public function testAChangedSignatureIsEmbeddedAnew(): void
+    {
+        $store = new SearchIndexStore($this->artifacts->searchDatabase());
+        if (!$store->enableVectorSupport()) {
+            self::markTestSkipped('sqlite-vec is not loadable here.');
+        }
+        $map = $this->map();
+        self::assertSame('refreshed', $this->refresh($map)->state);
+        SearchVectorSync::sync($store, null, null);
+
+        self::assertSame('refreshed', $this->refresh($this->withReturnType($map, 'src/Reader.php', 'list<Row>'))->state);
+
+        $provider = $store->semanticProvider();
+        self::assertNotNull($provider);
+        $rows = $store->chunkContentsForPaths(['src/Reader.php']);
+        self::assertNotSame([], $rows);
+        foreach ($rows as $row) {
+            $hits = $store->searchSemantic($provider->embedQuery($row['content']), $provider->model(), $store->vectorCount());
+            $distances = array_column($hits, 'distance', 'chunk_id');
+            self::assertArrayHasKey($row['chunk_id'], $distances);
+            self::assertEqualsWithDelta(0.0, $distances[$row['chunk_id']], 0.0001, $row['chunk_id']);
+        }
     }
 
     public function testARefreshRewritesOnlyTheFilesWhoseInputsChanged(): void

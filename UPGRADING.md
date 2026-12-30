@@ -5,9 +5,9 @@
 An index that an earlier version wrote does not say whether its signatures still match the map. It is stale until its next refresh, with the reason
 `chunk_inputs_mismatch`:
 
-- `agent-map search-index refresh` (`agent-loop map search-index refresh`) renews it. This reads every mapped file once; stored embeddings of
-  unchanged text are used again. agent-loop does it on its own only when it also has to renew the map. Otherwise `enter` warns that Search is
-  stale and goes on without ranked evidence.
+- `agent-map search-index refresh` (`agent-loop map search-index refresh`) renews it. This reads every mapped file once. A semantic index
+  also embeds every chunk once, because the cache of vectors is now keyed by the signature too. agent-loop refreshes on its own only when it
+  also has to renew the map. Otherwise `enter` warns that Search is stale and goes on without ranked evidence.
 - Until then `search` still answers, but its `search_index_snapshot` is `sha256:none`, and `search-index doctor` exits with 1.
 
 Code that writes `search_meta` itself, for example a test fixture, has to call `SearchMaintenanceService::refreshIfPresent()` instead.

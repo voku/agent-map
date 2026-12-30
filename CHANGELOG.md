@@ -11,6 +11,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The search index no longer keeps old signatures. PHPStan resolves the types in a signature from other files, but `search-index refresh` renewed only files whose own source had changed, and `search-index doctor` then reported a match. The index now records per file and as a whole what its rows were made from: the source, the map entry with its types, and the code that cuts chunks. `refresh` renews every file where that differs, and still leaves the others alone.
 - An index that differs only in this is `stale` with the reason `chunk_inputs_mismatch` (`SearchReadinessInspector`), fails `search-index doctor`, and gives `search` results without a matching `search_index_snapshot`. Every existing index is in this state once after this update; see `UPGRADING.md`.
 - `search-index refresh` renews an index of another chunk policy. Before, only `SearchMaintenanceService` did.
+- Vectors are cached by the whole text they are made from, the signature included. Before, a row whose signature changed while its body did not took the old vector from the cache.
 
 ## 0.26.26 - 2026-12-30
 
