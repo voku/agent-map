@@ -181,6 +181,9 @@ final class ClassConstantNameLocator
                 $classFqn = ltrim($name->toString(), '\\');
             } elseif ($node->namespacedName instanceof Name) {
                 $classFqn = ltrim($node->namespacedName->toString(), '\\');
+            } else {
+                // `self` in an anonymous class is that class, not the one around it.
+                $classFqn = null;
             }
         }
 

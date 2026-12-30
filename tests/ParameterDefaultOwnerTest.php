@@ -159,8 +159,7 @@ final class ParameterDefaultOwnerTest extends TestCase
             'method:AnonymousClass::__construct',
             'method:App\Contract::run',
             'method:App\Promoted::__construct',
-            // PHPStan names a trait method by the class that uses it, in its body as well.
-            'method:App\Runner::run',
+            'method:App\Runs::run',
             'method:App\Tests\DepTest::testName',
         ], $sources);
     }
@@ -244,6 +243,75 @@ final class ParameterDefaultOwnerTest extends TestCase
         $calls = (new TestDiscovery())->discover($map, 'src/Pair.php')->testCalls;
 
         self::assertSame(['class:App\Left', 'class:App\Right'], array_column($calls, 'target_symbol'));
+    }
+
+    /** The order of the declarations does not matter, and neither does a constructor that several of the classes run. */
+    public function testTestsOfAFileListsANewForItsClassesAndForAConstructorOnlyWithoutThem(): void
+    {
+        file_put_contents($this->root . '/src/ParentFirst.php', <<<'PHP'
+            <?php
+
+            namespace App;
+
+            class Animal { public function __construct(public string $name) {} }
+            final class Dog extends Animal {}
+            PHP);
+        file_put_contents($this->root . '/src/ChildFirst.php', <<<'PHP'
+            <?php
+
+            namespace App;
+
+            final class Rose extends Plant {}
+            class Plant { public function __construct(public string $name) {} }
+            PHP);
+        file_put_contents($this->root . '/src/Shape.php', <<<'PHP'
+            <?php
+
+            namespace App;
+
+            abstract class Shape { abstract public function __construct(int $size); }
+            PHP);
+        file_put_contents($this->root . '/src/Shapes.php', <<<'PHP'
+            <?php
+
+            namespace App;
+
+            final class Circle extends Shape { public function __construct(public int $size) {} }
+            final class Square extends Shape { public function __construct(public int $size) {} }
+            PHP);
+        file_put_contents($this->root . '/tests/FamilyTest.php', <<<'PHP'
+            <?php
+
+            namespace App\Tests;
+
+            use App\{Animal, Circle, Dog, Rose, Square};
+
+            final class FamilyTest
+            {
+                public function testDog(): void { new Dog('rex'); }
+                public function testAnonymous(): void { new class('x') extends Animal {}; }
+                public function testRose(): void { new Rose('red'); }
+                /** @param class-string<Circle>|class-string<Square> $class */
+                public function testShapes(string $class): void { new $class(1); }
+                /** @param class-string<Circle>|class-string<Dog> $class */
+                public function testMixed(string $class): void { new $class(1); }
+            }
+            PHP);
+
+        $map = (new AgentMapBuilder())->build($this->root, ['src', 'tests'], []);
+        $listed = [];
+        foreach (['src/ParentFirst.php', 'src/ChildFirst.php', 'src/Shapes.php', 'App\Shape::__construct'] as $target) {
+            foreach ((new TestDiscovery())->discover($map, $target)->testCalls as $call) {
+                $listed[$target][] = substr(strrchr($call['test_symbol'], ':') ?: '', 1) . ' ' . $call['target_symbol'];
+            }
+        }
+
+        self::assertSame([
+            'src/ParentFirst.php' => ['testAnonymous App\Animal::__construct', 'testDog class:App\Dog', 'testMixed class:App\Dog'],
+            'src/ChildFirst.php' => ['testRose class:App\Rose'],
+            'src/Shapes.php' => ['testMixed class:App\Circle', 'testShapes class:App\Circle', 'testShapes class:App\Square'],
+            'App\Shape::__construct' => ['testMixed App\Circle::__construct', 'testShapes App\Circle::__construct', 'testShapes App\Square::__construct'],
+        ], $listed);
     }
 
     /**

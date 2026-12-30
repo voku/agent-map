@@ -24,7 +24,8 @@ final readonly class ConstructorSites
     }
 
     /**
-     * A subclass without its own constructor runs the inherited one, so its sites count as well.
+     * A subclass without its own constructor runs the inherited one, and a class that uses a trait runs the one of the
+     * trait, so their sites count as well.
      *
      * @template TRelation of RelationEntry|GraphRelation
      * @param callable(string): list<TRelation> $incoming the relations of the map, or of its graph when the map was read without them
@@ -48,11 +49,11 @@ final readonly class ConstructorSites
                     $sites[$relation->id] = $relation;
                     continue;
                 }
-                if ($relation->kind !== 'extends' || isset($classIds[$relation->sourceId])) {
+                if (!in_array($relation->kind, ['extends', 'uses_trait'], true) || isset($classIds[$relation->sourceId])) {
                     continue;
                 }
-                $subclass = $map->symbolById($relation->sourceId);
-                if ($subclass === null || self::replacesConstructor($map, $subclass['symbol'])) {
+                $heir = $map->symbolById($relation->sourceId);
+                if ($heir === null || ($relation->kind === 'extends' ? self::replacesConstructor($map, $heir['symbol']) : self::declaresConstructor($heir['symbol']))) {
                     continue;
                 }
                 $classIds[$relation->sourceId] = true;
@@ -72,10 +73,8 @@ final readonly class ConstructorSites
      */
     private static function replacesConstructor(AgentMapIndex $map, SymbolEntry $symbol, array $seen = []): bool
     {
-        foreach ($symbol->methods as $declared) {
-            if (strcasecmp($declared->name, '__construct') === 0) {
-                return true;
-            }
+        if (self::declaresConstructor($symbol)) {
+            return true;
         }
         foreach ($symbol->uses as $traitFqn) {
             $key = strtolower(ltrim($traitFqn, '\\'));
@@ -85,6 +84,17 @@ final readonly class ConstructorSites
             $seen[$key] = true;
             $trait = $map->symbolById('type:' . ltrim($traitFqn, '\\'));
             if ($trait === null || self::replacesConstructor($map, $trait['symbol'], $seen)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static function declaresConstructor(SymbolEntry $symbol): bool
+    {
+        foreach ($symbol->methods as $declared) {
+            if (strcasecmp($declared->name, '__construct') === 0) {
                 return true;
             }
         }

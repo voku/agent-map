@@ -283,6 +283,11 @@ final readonly class AgentMapBuilder
 
         $this->saveStructuralCache($realRoot, $nextCache);
 
+        $wider = $previous === null ? null : $this->withConnectedByTraits($realRoot, $paths, $excludes, $previous, $structuralFiles);
+        if ($wider !== null) {
+            return $this->build($root, $wider, $excludes, $phpStanConfiguration, $phpStanMemoryLimit, $previous, $scanPaths);
+        }
+
         $configuration = self::resolvePhpStanConfiguration($realRoot, $phpStanConfiguration);
         $semantic = $this->semanticAnalyzer->analyse(
             $realRoot,
@@ -297,13 +302,20 @@ final readonly class AgentMapBuilder
         $carriedFiles = [];
         if ($previous !== null) {
             $rebuiltPaths = array_fill_keys($relatives, true);
+            // A new exclude rule joins the recorded scope, so it also applies to the files that are in the map already.
+            $newExcludes = array_values(array_diff($excludes, $recordedScope->excludes));
             foreach ($previous->files as $file) {
-                if (!isset($rebuiltPaths[$file->path]) && is_file($realRoot . '/' . $file->path)) {
+                if (!isset($rebuiltPaths[$file->path]) && is_file($realRoot . '/' . $file->path) && !$this->finder->isExcluded($file->path, $realRoot . '/' . $file->path, $newExcludes)) {
                     $carriedFiles[] = $file;
                 }
             }
         }
         $reconciled = $this->reconciler->reconcile($realRoot, $structuralFiles, $semantic, $carriedFiles);
+        // Only PHPStan reports anonymous classes, so a trait that one of them uses is not known before.
+        $wider = $previous === null ? null : $this->withConnectedByTraits($realRoot, $paths, $excludes, $previous, $reconciled['files']);
+        if ($wider !== null) {
+            return $this->build($root, $wider, $excludes, $phpStanConfiguration, $phpStanMemoryLimit, $previous, $scanPaths);
+        }
         if ($previous !== null) {
             $reconciled = $this->merge($previous, $reconciled, $carriedFiles, $sourceHashes);
         }
@@ -342,6 +354,48 @@ final readonly class AgentMapBuilder
             localBindings: $reconciled['local_bindings'],
             localExits: $reconciled['local_exits'],
         );
+    }
+
+    /**
+     * The paths and the files that a trait connects with them, or null if the paths hold all of these.
+     *
+     * What the body of a trait reaches depends on every class that uses the trait, so the trait and all of these classes
+     * are rebuilt together. The previous symbols count as well: a class can have stopped using a trait. A trait that is
+     * not in the map has no body there, so it connects nothing.
+     *
+     * @param list<string> $paths
+     * @param list<string> $excludes
+     * @param list<FileEntry> $files the files of the paths
+     * @return list<string>|null
+     */
+    private function withConnectedByTraits(string $root, array $paths, array $excludes, AgentMapIndex $previous, array $files): ?array
+    {
+        $indexed = [];
+        $symbols = [];
+        $traits = [];
+        $connected = array_fill_keys(array_map(static fn (FileEntry $file): string => $file->path, $files), true);
+        foreach ([...$files, ...$previous->files] as $file) {
+            foreach ($file->symbols as $symbol) {
+                $indexed += $symbol->kind === 'trait' ? [strtolower($symbol->fqn) => true] : [];
+                $symbols[] = [$file->path, array_flip(array_map(strtolower(...), [$symbol->fqn, ...$symbol->uses]))];
+            }
+        }
+        $inScope = $connected;
+        do {
+            $known = count($connected) + count($traits);
+            foreach ($symbols as [$path, $names]) {
+                $names = array_intersect_key($indexed, $names);
+                if ($names !== [] && (isset($inScope[$path]) || array_intersect_key($traits, $names) !== [])) {
+                    $traits += $names;
+                    $connected[$path] = true;
+                }
+            }
+        } while (count($connected) + count($traits) !== $known);
+        $connected = array_filter(array_diff_key($connected, $inScope), static fn (string $path): bool => is_file($root . '/' . $path), ARRAY_FILTER_USE_KEY);
+        ksort($connected, SORT_STRING);
+        $wider = [...$paths, ...array_keys($connected)];
+
+        return $connected !== [] && count($this->finder->find($root, $wider, $excludes, SemanticScope::ofMap($previous)->excludes)) > count($files) ? $wider : null;
     }
 
     /**

@@ -65,7 +65,7 @@ No edits are published. Blocking conditions include:
 - structural-only map without PHPStan semantic call identity;
 - an override/prototype outside the indexed map;
 - trait methods, until trait aliases and `insteadof` adaptations are explicit rename evidence;
-- a replacement name that already collides in a related type;
+- a replacement name that already collides in a related type, or with a method or alias that a trait brings;
 - a call that may target both a rename-family method and a method outside the family;
 - semantic evidence that cannot be mapped to exactly one parser identifier token;
 - overlapping edit ranges.

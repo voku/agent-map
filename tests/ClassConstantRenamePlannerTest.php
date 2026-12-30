@@ -203,6 +203,32 @@ PHP);
         $planner->plan($map, 'Demo\Settings::OLD_NAME', 'not-valid!');
     }
 
+    /** `self` in an anonymous class is that class: its constants are not those of the class around it. */
+    public function testAnAnonymousClassDoesNotReadTheConstantsOfTheClassAroundIt(): void
+    {
+        file_put_contents($this->root . '/src/Outer.php', <<<'PHP'
+<?php
+namespace Demo;
+class Other { protected const NAME = 'other'; }
+class Outer
+{
+    public const NAME = 'outer';
+    public function make(): object
+    {
+        return new class(self::NAME) extends Other {
+            public function read(): string { return self::NAME; }
+        };
+    }
+}
+PHP);
+
+        $plan = (new ClassConstantRenamePlanner())->plan($this->map(), 'Demo\Outer::NAME', 'TITLE');
+
+        self::assertSame(ClassConstantRenamePlan::STATUS_REVIEW_REQUIRED, $plan->status, implode("\n", $plan->blockers));
+        self::assertSame([6, 9], array_map(static fn (PlanEdit $edit): int => $edit->lineStart, $plan->edits));
+        self::assertSame([10], array_map(static fn (PlanBlindSpot $spot): ?int => $spot->lineStart, $plan->blindSpots));
+    }
+
     /** Builds the current structural map from fixture sources. */
     private function map(): AgentMapIndex
     {

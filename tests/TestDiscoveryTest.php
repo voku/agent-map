@@ -130,6 +130,7 @@ final class TestDiscoveryTest extends TestCase
             }
         }
         PHP);
+        file_put_contents($this->tempDir . '/tests/OrderTests.php', "<?php\n\nnamespace Demo\\Tests;\n\ntrait OrderTests\n{\n    use ProcessesOrders;\n}\n");
         file_put_contents($this->tempDir . '/tests/OrderServiceTest.php', <<<'PHP'
         <?php
 
@@ -144,7 +145,7 @@ final class TestDiscoveryTest extends TestCase
 
         final class OrderServiceTest extends TestCase
         {
-            use ProcessesOrders;
+            use OrderTests;
 
             /** @testdox This provider is no test. */
             public static function orderProvider(): iterable
