@@ -17,7 +17,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `impact`, `context` and `tests` of a constructor find the `new` that runs it, as `callers` already does, also through a subclass without its own constructor. Before, `impact 'App\Foo::__construct'` always said that nothing depends on it unless a subclass called `parent::__construct()`.
 - `tests` finds the tests that call a function. It said "No tests found" for every function target unless a test file had a matching name.
 
-Run `build` once after the update: `refresh` keeps the old relations of unchanged files.
+Run `build` once after the update. As long as no source file changed, `refresh` says that the index is up to date and keeps the old relations; the first `refresh` after a change renews them all.
 
 ## 0.26.21 - 2026-12-25
 
