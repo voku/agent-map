@@ -49,7 +49,7 @@ final readonly class SymbolFinder
         if (implode('', $parts) === '') {
             throw new InvalidArgumentException('Type a part of a name to look for.');
         }
-        if (strlen($query) > self::LONGEST) {
+        if (strlen(implode('::', $parts)) > self::LONGEST) {
             throw new InvalidArgumentException(sprintf('No name is looked up by more than %d bytes.', self::LONGEST));
         }
         if ($this->index === null) {
@@ -106,7 +106,14 @@ final readonly class SymbolFinder
             default => null,
         };
 
-        return new SymbolMatches($query, $reason, array_values($symbols), count($order) - $looked);
+        $omitted = 0;
+        foreach (array_slice($order, $looked) as $id => $_) {
+            // A property of a trait that is in the answer is not one more for every class that uses the trait.
+            $ofTraits = array_map(static fn (string $trait): string => 'property:' . $trait . '::$' . $declarations[$id]['name'], $this->traitsOf($declarations[$id], $traits));
+            $omitted += array_intersect($ofTraits, array_keys($symbols)) === [] ? 1 : 0;
+        }
+
+        return new SymbolMatches($query, $reason, array_values($symbols), $omitted);
     }
 
     /**
@@ -123,12 +130,16 @@ final readonly class SymbolFinder
             foreach ($relation->targetIds as $id) {
                 [$kind, $identity] = [...explode(':', $id, 2), ''];
                 $member = strpos($identity, '::');
-                $declared = $declarations[$id] = [
+                $declared = [
                     'kind' => $kind,
                     'name' => $member === false ? $this->shortName($identity) : ltrim(substr($identity, $member + 2), '$'),
                     'owner' => $member === false ? null : substr($identity, 0, $member),
                     'full' => $identity,
                 ];
+                // The name of an anonymous class stands in no file, so nothing of it can be located.
+                if (preg_match('~\AAnonymousClass[0-9a-f]{32}(?:::|\z)~', $identity) !== 1) {
+                    $declarations[$id] = $declared;
+                }
                 foreach ($this->traitsOf($declared, $traits) as $trait) {
                     $declarations['property:' . $trait . '::$' . $declared['name']] = ['owner' => $trait] + $declared;
                 }

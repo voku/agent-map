@@ -20,6 +20,9 @@ final class DeclarationLocator
     /** @var array<string, ?SourceNames> */
     private array $names = [];
 
+    /** @var array{string, ?string} the file read last, as many names can lead to one file without them, and its text */
+    private array $last = ['', null];
+
     /** @var array<string, ?array{target: Target, kind: string}> */
     private array $found = [];
 
@@ -111,7 +114,10 @@ final class DeclarationLocator
     private function namesOf(string $file, string $written): ?SourceNames
     {
         if (!array_key_exists($file, $this->names)) {
-            $source = PhpFileFinder::isPhpSource($file) ? $this->source($file) : null;
+            if ($this->last[0] !== $file) {
+                $this->last = [$file, PhpFileFinder::isPhpSource($file) ? $this->source($file) : null];
+            }
+            $source = $this->last[1];
             if ($source === null || !str_contains($source, $written)) {
                 return null;
             }

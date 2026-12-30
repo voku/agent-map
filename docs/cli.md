@@ -94,7 +94,7 @@ For a search that answers while somebody types. It finds types, functions, metho
 
 `id` is the id other commands use, `kind` what the current text declares (`enum_case` has the id of a `class_constant`), and `owner` the type of a member. A property of a trait has the trait as its owner.
 
-The best match comes first: the name itself, then its start, its capitals, its start in another case, and a part of it. The same map and text always give the same order. `symbols_omitted` counts the names of the map that fit beyond `--limit`; they are not looked up, so some may be gone. The names come from the map and the lines from the current text, so a declaration written after the last build is missing, as is one in a file that is not valid PHP at the moment, and a removed one is not listed. PHPStan reports the properties of a trait only where a class uses it, so those of an unused trait are missing too.
+The best match comes first: the name itself, then its start, its capitals, its start in another case, and a part of it. The same map and text always give the same order. `symbols_omitted` counts the names of the map that fit beyond `--limit`; they are not looked up, so some may be gone, and a property of a trait counts once more for each class that uses it. The names come from the map and the lines from the current text, so a declaration written after the last build is missing, as is one in a file that is not valid PHP at the moment, and a removed one is not listed. PHPStan reports the properties of a trait only where a class uses it, so those of an unused trait are missing too. Members of an anonymous class are not listed. A name of more than 200 bytes is refused.
 
 | `reason` of a `partial` answer | What is missing |
 |---|---|

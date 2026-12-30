@@ -169,6 +169,31 @@ final class SymbolsTest extends TestCase
         self::assertSame(['partial', 'too_many_files', [], 20], [$matches['status'], $matches['reason'], $matches['symbols'], $matches['symbols_omitted']]);
     }
 
+    public function testAnonymousClassesDoNotHideANamedOne(): void
+    {
+        for ($i = 0; $i < 45; ++$i) {
+            $this->write(sprintf('move%02d.php', $i), 'return new class { protected $connection = "pg"; function up() { return $this->connection; } };');
+        }
+        $this->write('Order.php', 'namespace App; class Order { protected $connection = "pg"; }');
+        $this->build('phpstan');
+
+        $matches = $this->search('connection');
+        self::assertSame(['complete', 0, ['property:App\Order::$connection']], [$matches['status'], $matches['symbols_omitted'], array_column($matches['symbols'], 'id')]);
+    }
+
+    public function testAPropertyOfATraitIsNotOneMoreForEveryClass(): void
+    {
+        $this->write('Clock.php', 'trait Clock { private $clockOffset = 1; private $clockOffsetMax = 2; }');
+        $this->write('Users.php', 'class One { use Clock; } class Two { use Clock; } class Three { use Clock; }');
+        $this->build('phpstan');
+
+        $matches = $this->search('clockOffset', '--limit=1');
+        self::assertSame(['property:Clock::$clockOffset'], array_column($matches['symbols'], 'id'));
+        // The other property has not been looked up: once for the trait and once for each class.
+        self::assertSame(4, $matches['symbols_omitted']);
+        self::assertSame(0, $this->search('clockOffset', '--limit=2')['symbols_omitted']);
+    }
+
     public function testAFunctionDoesNotHideATypeOfItsName(): void
     {
         $this->write('a_functions.php', 'namespace N; function user() {}');
@@ -265,6 +290,8 @@ final class SymbolsTest extends TestCase
 
     public function testNothingToLookForIsAnError(): void
     {
+        // Only the name counts, not what stands in the parentheses after it.
+        self::assertSame(['find'], $this->names('UnusedStore::find(' . str_repeat('a', 300) . ')'));
         foreach (['\\', '::', '$', '()', str_repeat('A', 201)] as $query) {
             self::assertSame([1, ''], $this->invoke(['symbols', $query, '--format=json']), $query);
         }
