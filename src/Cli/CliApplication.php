@@ -35,6 +35,11 @@ final readonly class CliApplication
             return $definitionCapabilities->run($argv);
         }
 
+        $fileLinks = new FileLinksCliApplication(artifacts: $artifacts, defaultRoot: $this->projectRoot, commandPrefix: $this->commandPrefix);
+        if ($fileLinks->supports($argv)) {
+            return $fileLinks->run($argv);
+        }
+
         $planApplications = $this->planApplications($artifacts);
         if (($argv[1] ?? null) === 'plan-capabilities'
             || (($argv[1] ?? null) === 'help' && ($argv[2] ?? null) === 'plan-capabilities')) {
@@ -84,6 +89,9 @@ final readonly class CliApplication
             echo "\nArtifact paths:\n  --out, --index, and --database are relative to --root unless an absolute path is given.\n\n";
             echo "Definition capability discovery:\n  definition-capabilities Report the owner route and operational definition capabilities\n\n";
             echo "Plan capability discovery:\n  plan-capabilities List every governed rename, removal, move, copy, and scaffold contract\n\n";
+        }
+        if ($generalHelp) {
+            echo "File navigation:\n  file-links  List what every name in one PHP file points to, and where its own declarations are used\n\n";
         }
         if ($temporal->shouldAppendToGeneralHelp($argv)) {
             echo $temporal->helpOverview();

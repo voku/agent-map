@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added
+
+- `file-links <file.php>` lists what every name in a PHP file leads to, and where its own declarations are used, so that an editor or viewer can jump between files. It reads the names from the current text and says why an answer is `partial`, for example `file_changed_since_map`. It never builds or refreshes the map.
+
 ## 0.26.24 - 2026-12-30
 
 ### Added

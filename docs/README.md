@@ -7,7 +7,7 @@
 | [When to use agent-map](when-to-use.md) | Good and bad fits, and why an empty answer from a structural-only map is not absence |
 | [Build a map](building-a-map.md) | `build`, every build option, PHPStan scope and configuration, opt-in TypeScript/JavaScript, generated files |
 | [What the map contains](map-model.md) | Files, symbols, relations, resolution states, reconciliation |
-| [Commands](cli.md) | `query`, `callers`/`callees`, `search`, `discover`/`impact`, `context`, `refresh`/`watch`, `stale`, output formats |
+| [Commands](cli.md) | `query`, `callers`/`callees`, `file-links`, `search`, `discover`/`impact`, `context`, `refresh`/`watch`, `stale`, output formats |
 | [Governed plans](plans.md) | Rename, class move and removal plans, `plan-capabilities`, `safe`/`review_required`/`blocked` and exit codes |
 | [Library API](library-api.md) | Typed consumer boundary for PHP hosts, Makefile include, `PackageResources` |
 | [Boundaries](boundaries.md) | What agent-map owns and what it never does |
