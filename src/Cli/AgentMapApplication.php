@@ -10,7 +10,7 @@ use voku\AgentMap\Build\PhpStanSemanticAnalyzer;
 use voku\AgentMap\Build\StructuralOnlySemanticAnalyzer;
 use voku\AgentMap\Context\EditContextPlanner;
 use voku\AgentMap\Context\EditContextPolicy;
-use voku\AgentMap\Discovery\ConstructorSites;
+use voku\AgentMap\Discovery\CallSites;
 use voku\AgentMap\Index\AgentMapBuilder;
 use voku\AgentMap\Index\AgentMapIndex;
 use voku\AgentMap\Index\FileEntry;
@@ -1113,29 +1113,7 @@ final readonly class AgentMapApplication
         $method = $index->resolveMethod((string) $options->argument);
         $externalContracts = [];
         if ($incoming) {
-            $targetIds = [$method->id => true];
-            foreach ($index->outgoing($method->id, 'overrides') as $contractRelation) {
-                foreach ($contractRelation->targetIds as $targetId) {
-                    $targetIds[$targetId] = true;
-                }
-            }
-            foreach ($index->incoming($method->id, 'overrides') as $overrideRelation) {
-                $targetIds[$overrideRelation->sourceId] = true;
-            }
-            $relationById = [];
-            foreach (array_keys($targetIds) as $targetId) {
-                if (str_starts_with($targetId, 'method:') && $index->resolvedMethodById($targetId) === null) {
-                    $externalContracts[] = $targetId;
-                }
-                foreach ($index->incoming($targetId, 'calls') as $relation) {
-                    $relationById[$relation->id] = $relation;
-                }
-            }
-            foreach (ConstructorSites::of($index, $method->id) as $relation) {
-                $relationById[$relation->id] = $relation;
-            }
-            ksort($relationById, SORT_STRING);
-            $relations = array_values($relationById);
+            ['relations' => $relations, 'external_contracts' => $externalContracts] = CallSites::of($index, $method->id);
         } else {
             // An instantiation runs the constructor of the class it names, so it is a callee as well.
             $relations = [...$index->outgoing($method->id, 'calls'), ...$index->outgoing($method->id, 'instantiates')];
