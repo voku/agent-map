@@ -12,6 +12,7 @@ use voku\AgentMap\Build\StructuralOnlySemanticAnalyzer;
 use voku\AgentMap\Index\AgentMapBuilder;
 use voku\AgentMap\Index\AgentMapIndex;
 use voku\AgentMap\Search\ChunkExtractor;
+use voku\AgentMap\Search\ChunkInputs;
 use voku\AgentMap\Search\Embedding\CorpusEmbeddingProvider;
 use voku\AgentMap\Search\Embedding\EmbeddingModel;
 use voku\AgentMap\Search\Embedding\EmbeddingVector;
@@ -319,16 +320,8 @@ final class SearchHostileInputTest extends TestCase
         self::assertArrayHasKey('src/Beta.php', $before);
 
         file_put_contents($this->root . '/src/Beta.php', $this->source('Beta', 'edited'));
-        $index = $this->index();
 
-        $changed = [];
-        foreach ($index->files as $file) {
-            if (($before[$file->path] ?? null) !== $file->sha256) {
-                $changed[] = $file->path;
-            }
-        }
-
-        self::assertSame(['src/Beta.php'], $changed, 'one edited file must not mark the whole repository stale');
+        self::assertSame(['src/Beta.php'], ChunkInputs::changedPaths($this->index(), $store), 'one edited file must not mark the whole repository stale');
     }
 
     /**

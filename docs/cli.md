@@ -75,8 +75,8 @@ vendor/bin/agent-map search-index doctor
 ```
 
 The index is derived state, not a second source of truth: `search-index build` refuses to run against
-a stale map, `refresh` re-chunks only what moved, and `doctor` reports drift between the map snapshot
-and the stored index. `--semantic` adds embedding-backed ranking when a corpus provider is available;
+a stale map, `refresh` re-chunks only the files whose source or signatures changed (a type can change through
+another file), and `doctor` reports drift between the map and the stored index. `--semantic` adds embedding-backed ranking when a corpus provider is available;
 without it the ranking stays lexical.
 
 `search` only reads the index. Without one it exits 1 and names the build command.

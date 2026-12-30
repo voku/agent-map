@@ -26,6 +26,7 @@ use voku\AgentMap\Prepare\MapPreparationRequest;
 use voku\AgentMap\Prepare\MapWatcher;
 use voku\AgentMap\Prepare\MapPreparationService;
 use voku\AgentMap\Search\ChunkExtractor;
+use voku\AgentMap\Search\ChunkInputs;
 use voku\AgentMap\Search\HybridSearch;
 use voku\AgentMap\Search\Embedding\CorpusEmbeddingProvider;
 use voku\AgentMap\Search\SearchBenchmark;
@@ -395,11 +396,11 @@ final readonly class AgentMapApplication
 
         $changedPaths = null;
         if ($subcommand === 'refresh') {
-            $changedPaths = $this->changedSincePaths($index, $store);
+            $changedPaths = ChunkInputs::changedPaths($index, $store);
             if ($changedPaths === []) {
                 // No chunk needs re-extraction, but the map identity can still have
-                // moved: a rebuild produces a new source digest, and files can leave
-                // the scope without any surviving file changing. Returning here
+                // moved: files can leave the scope without any surviving file changing,
+                // and a file without a chunk leaves no row. Returning here
                 // without reconciling left the recorded snapshot stale forever, so
                 // `search doctor` reported a mismatch that no later refresh could
                 // clear, and chunks of dropped files stayed searchable.
@@ -413,8 +414,7 @@ final readonly class AgentMapApplication
                 if ($unembedded !== []) {
                     $this->embedChunks($store, $unembedded);
                 }
-                $store->setMeta('map_snapshot', $index->fingerprint === null ? 'sha256:none' : $index->fingerprint->sourceDigest);
-                $store->setMeta('chunk_policy_version', (string)\voku\AgentMap\Search\ChunkPolicy::VERSION);
+                ChunkInputs::record($index, $store);
 
                 echo 'Search index is up to date: ' . $options->database . "\n";
                 if ($pruned > 0) {
@@ -438,8 +438,7 @@ final readonly class AgentMapApplication
         $pruned = $store->pruneMissingPaths($mapPaths);
         // The snapshot goes last: a refresh that stops while embedding must not pass as current.
         $vectorNote = $this->embedChunks($store, $changedPaths);
-        $store->setMeta('map_snapshot', $index->fingerprint === null ? 'sha256:none' : $index->fingerprint->sourceDigest);
-        $store->setMeta('chunk_policy_version', (string)\voku\AgentMap\Search\ChunkPolicy::VERSION);
+        ChunkInputs::record($index, $store);
 
         echo 'Indexed ' . (count($chunks) - $skipped) . ' chunk(s) from ' . count($index->files) . ' file(s) into ' . $options->database . "\n";
         echo '- ' . $vectorNote . "\n";
@@ -490,6 +489,7 @@ final readonly class AgentMapApplication
     {
         $mapSnapshot = $index->fingerprint === null ? 'sha256:none' : $index->fingerprint->sourceDigest;
         $indexSnapshot = $store->meta('map_snapshot'); // null: the rows belong to no recorded snapshot
+        $inputsMatch = ChunkInputs::match($index, $store);
         $failures = $store->integrityFailures();
 
         echo "[OK] SQLite available\n";
@@ -504,12 +504,15 @@ final readonly class AgentMapApplication
                 . \voku\AgentGraph\Sqlite\SqliteVecBinary::ENVIRONMENT_OVERRIDE . " to point at your own build)\n";
         }
         echo '[' . ($mapSnapshot === $indexSnapshot ? 'OK' : 'FAIL') . '] map snapshot ' . ($mapSnapshot === $indexSnapshot ? 'matches' : 'differs from') . " search index\n";
+        echo $inputsMatch
+            ? "[OK] indexed signatures match the map\n"
+            : "[FAIL] the search index was made from other signatures than the map has, or by another version; run search-index refresh\n";
         echo '[OK] indexed chunks: ' . $store->chunkCount() . "\n";
         foreach ($failures as $failure) {
             echo '[FAIL] ' . $failure . "\n";
         }
 
-        return $failures === [] && $mapSnapshot === $indexSnapshot ? 0 : 1;
+        return $failures === [] && $mapSnapshot === $indexSnapshot && $inputsMatch ? 0 : 1;
     }
 
     private function search(CliOptions $options): int
@@ -623,33 +626,6 @@ final readonly class AgentMapApplication
         }
 
         return 0;
-    }
-
-    /**
-     * Files whose indexed source hash no longer matches the map. The map itself is verified fresh
-     * before this runs, so a difference here means the chunks are behind, not the map.
-     *
-     * @return list<string>
-     */
-    private function changedSincePaths(AgentMapIndex $index, SearchIndexStore $store): array
-    {
-        $indexSnapshot = $store->meta('map_snapshot');
-        $mapSnapshot = $index->fingerprint === null ? 'sha256:none' : $index->fingerprint->sourceDigest;
-        if ($indexSnapshot === $mapSnapshot && $store->chunkCount() > 0) {
-            return [];
-        }
-
-        // Per file, not per map digest: one edited file changes the map digest, and re-extracting
-        // every file because of it turns a refresh into a rebuild.
-        $indexed = $store->sourceHashesByPath();
-        $paths = [];
-        foreach ($index->files as $file) {
-            if (($indexed[$file->path] ?? null) !== $file->sha256) {
-                $paths[] = $file->path;
-            }
-        }
-
-        return $paths;
     }
 
     private function absolute(string $root, string $path): string

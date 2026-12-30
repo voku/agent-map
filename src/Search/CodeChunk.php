@@ -14,6 +14,9 @@ namespace voku\AgentMap\Search;
  * `contentSha256` covers the chunk policy, the source identity and the normalized content, so
  * unchanged source keeps its fingerprint - and its cached embedding - when neighbouring source
  * changes.
+ *
+ * `sourceSha256` is what the file was chunked from. The extractor sets it to `ChunkInputs::ofFile()`, which covers the
+ * map entry of the file and the chunk code as well as its bytes.
  */
 final readonly class CodeChunk
 {
