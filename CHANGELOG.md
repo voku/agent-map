@@ -13,6 +13,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `search-index refresh` renews an index of another chunk policy. Before, only `SearchMaintenanceService` did.
 - Vectors are cached by the whole text they are made from, the signature included. Before, a row whose signature changed while its body did not took the old vector from the cache.
 
+## Unreleased
+
+### Added
+
+- `symbols <name>` finds types, functions, methods, properties and constants by a part of their name (`UserServ`, `US`, `UserService::find`, `App\Service\User`), best match first and each with its current line, for a search that answers while somebody types. It never builds or refreshes the map.
+
 ## 0.26.26 - 2026-12-30
 
 ### Added

@@ -72,7 +72,7 @@ final readonly class CliOptions
         if (in_array($command, ['-h', '--help'], true)) {
             $command = 'help';
         }
-        $commands = ['help', 'build', 'refresh', 'watch', 'query', 'file', 'file-links', 'stale', 'summary', 'changed', 'related', 'stats', 'scope', 'callers', 'callees', 'context', 'search-index', 'search', 'extract-worker'];
+        $commands = ['help', 'build', 'refresh', 'watch', 'query', 'file', 'file-links', 'symbols', 'stale', 'summary', 'changed', 'related', 'stats', 'scope', 'callers', 'callees', 'context', 'search-index', 'search', 'extract-worker'];
         if (!in_array($command, $commands, true)) {
             throw new InvalidArgumentException('Unknown command: ' . $command);
         }
@@ -181,7 +181,7 @@ final readonly class CliOptions
             throw new InvalidArgumentException('--with-search is only supported on refresh and watch.');
         }
 
-        if (in_array($command, ['query', 'file', 'file-links', 'related', 'scope', 'callers', 'callees', 'context', 'search'], true) && !$help && ($argument === null || $argument === '')) {
+        if (in_array($command, ['query', 'file', 'file-links', 'symbols', 'related', 'scope', 'callers', 'callees', 'context', 'search'], true) && !$help && ($argument === null || $argument === '')) {
             throw new InvalidArgumentException('Missing argument for command: ' . $command);
         }
 

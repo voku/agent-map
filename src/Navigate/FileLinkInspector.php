@@ -21,7 +21,6 @@ use voku\AgentMap\IO\PhpFileFinder;
  *
  * @phpstan-import-type Declaration from FileLinks
  * @phpstan-import-type Link from FileLinks
- * @phpstan-import-type Target from FileLinks
  * @phpstan-import-type Usage from FileLinks
  */
 final class FileLinkInspector
@@ -33,14 +32,10 @@ final class FileLinkInspector
 
     private readonly string $root;
 
-    /** @var array<string, ?SourceNames> */
-    private array $names = [];
+    private readonly DeclarationLocator $locator;
 
     /** @var array<string, list<string>> */
     private array $lines = [];
-
-    /** @var array<string, ?Target> */
-    private array $targets = [];
 
     /** @param ?AgentMapIndex $index null when the project has no map */
     public function __construct(string $root, private readonly ?AgentMapIndex $index)
@@ -50,6 +45,7 @@ final class FileLinkInspector
             throw new InvalidArgumentException('The project root does not exist: ' . $root);
         }
         $this->root = FilesystemPath::normalize($real);
+        $this->locator = new DeclarationLocator($this->root, $index);
     }
 
     /**
@@ -62,10 +58,9 @@ final class FileLinkInspector
         if (!PhpFileFinder::isPhpSource($relative)) {
             throw new InvalidArgumentException('file-links reads PHP files only: ' . $relative);
         }
-        $source = $this->source($relative) ?? throw new RuntimeException('Cannot read source file: ' . $relative);
+        $source = $this->locator->source($relative) ?? throw new RuntimeException('Cannot read source file: ' . $relative);
         $sha256 = 'sha256:' . hash('sha256', $source);
-        $names = new SourceNames($source);
-        $this->names[$relative] = $names;
+        $names = $this->locator->read($relative, $source);
 
         $entry = $this->index?->file($relative);
         $current = $entry !== null && hash_equals($entry->sha256, $sha256);
@@ -121,7 +116,7 @@ final class FileLinkInspector
         $found = [];
         $outside = 0;
         foreach ($names->types as $type) {
-            $target = $this->target('type:' . $type['fqn']);
+            $target = $this->locator->locate('type:' . $type['fqn']);
             if ($target === null) {
                 ++$outside;
                 continue;
@@ -143,7 +138,7 @@ final class FileLinkInspector
             foreach ($matches as $relation) {
                 $certain = $certain && $relation->resolution === 'phpstan_resolved';
                 foreach ($relation->targetIds as $targetId) {
-                    $target = $this->target($targetId);
+                    $target = $this->locator->locate($targetId);
                     if ($target === null) {
                         $certain = false;
                         continue;
@@ -210,10 +205,10 @@ final class FileLinkInspector
         $line = $relation->lineStart;
         if (in_array($relation->kind, self::HEIRS, true)) {
             // The map gives the whole declaration, which can begin with an attribute.
-            $line = $this->target($relation->sourceId)['line'] ?? $line;
+            $line = $this->locator->locate($relation->sourceId)['line'] ?? $line;
         }
         if (!isset($this->lines[$relation->file])) {
-            $this->lines[$relation->file] = explode("\n", $this->source($relation->file) ?? '');
+            $this->lines[$relation->file] = explode("\n", $this->locator->source($relation->file) ?? '');
         }
         $code = substr(trim($this->lines[$relation->file][$line - 1] ?? ''), 0, self::CODE_LENGTH);
 
@@ -227,74 +222,9 @@ final class FileLinkInspector
         ];
     }
 
-    /** @return ?Target null when the map or the current text of its file has no such declaration */
-    private function target(string $id): ?array
-    {
-        if (!array_key_exists($id, $this->targets)) {
-            $this->targets[$id] = $this->findTarget($id);
-        }
-
-        return $this->targets[$id];
-    }
-
-    /** @return ?Target */
-    private function findTarget(string $id): ?array
-    {
-        $separator = strpos($id, ':');
-        if ($separator === false || $this->index === null) {
-            return null;
-        }
-        $kind = substr($id, 0, $separator);
-        $identity = substr($id, $separator + 1);
-        $member = strpos($identity, '::');
-        $owner = $member === false ? $identity : substr($identity, 0, $member);
-        $symbol = $kind === 'function' ? $this->index->symbolById($id) : $this->index->symbolById('type:' . $owner);
-        if ($symbol === null) {
-            return null;
-        }
-
-        $fqn = ltrim($symbol['symbol']->fqn, '\\');
-        $key = $member === false ? $fqn : $fqn . substr($identity, $member);
-        if ($kind === 'method' || $kind === 'function') {
-            $key .= '()';
-        }
-        $declaration = $this->namesOf($symbol['file']->path)?->declarations[$key] ?? null;
-        if ($declaration === null) {
-            return null;
-        }
-
-        return ['id' => $kind === 'type' ? $symbol['symbol']->id() : $id, 'file' => $symbol['file']->path, 'line' => $declaration['token']['line']];
-    }
-
-    private function namesOf(string $file): ?SourceNames
-    {
-        if (!array_key_exists($file, $this->names)) {
-            $source = PhpFileFinder::isPhpSource($file) ? $this->source($file) : null;
-            try {
-                $this->names[$file] = $source === null ? null : new SourceNames($source);
-            } catch (RuntimeException) {
-                // Somebody is editing that file. Its names come back when it is valid again.
-                $this->names[$file] = null;
-            }
-        }
-
-        return $this->names[$file];
-    }
-
     private function id(string $kind, string $identity): string
     {
         return ($kind === 'enum_case' ? 'class_constant' : $kind) . ':' . (str_ends_with($identity, '()') ? substr($identity, 0, -2) : $identity);
-    }
-
-    private function source(string $relative): ?string
-    {
-        $real = realpath($this->root . '/' . $relative);
-        if ($real === false || !is_file($real) || !FilesystemPath::isWithin($this->root, FilesystemPath::normalize($real))) {
-            return null;
-        }
-        $source = file_get_contents($real);
-
-        return $source === false ? null : $source;
     }
 
     private function relative(string $path): string
