@@ -9,6 +9,7 @@ use RecursiveCallbackFilterIterator;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 use RuntimeException;
+use voku\AgentMap\Index\BuilderDigest;
 use voku\AgentMap\IO\FilesystemPath;
 use voku\AgentMap\IO\PhpFileFinder;
 use Throwable;
@@ -285,6 +286,7 @@ final readonly class PhpStanSemanticAnalyzer implements SemanticAnalyzer
         if ($configurationFile === null) {
             $content .= "    level: 0\n";
         }
+        $content .= '    agentMapBuilderDigest: ' . json_encode(BuilderDigest::current(), JSON_THROW_ON_ERROR) . "\n";
         // An own result cache directory keeps repeated map builds incremental without invalidating
         // the cache of the surrounding project configuration, which analyses different rules.
         $content .= '    tmpDir: ' . json_encode(FilesystemPath::normalize($cacheDirectory), JSON_THROW_ON_ERROR) . "\n";

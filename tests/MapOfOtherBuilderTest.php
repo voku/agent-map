@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace voku\AgentMap\Tests;
 
 use PHPUnit\Framework\TestCase;
+use voku\AgentMap\Build\PhpStanSemanticAnalyzer;
 use voku\AgentMap\Build\StructuralOnlySemanticAnalyzer;
 use voku\AgentMap\Index\AgentMapBuilder;
 use voku\AgentMap\Index\AgentMapIndex;
@@ -17,6 +18,7 @@ use voku\AgentMap\Prepare\MapPreparationRequest;
 use voku\AgentMap\Prepare\MapPreparationResult;
 use voku\AgentMap\Prepare\MapPreparationService;
 use voku\AgentMap\Rename\MethodRenamePlanner;
+use voku\AgentMap\Tests\Support\AnalysedFilesRule;
 
 /** What a map says depends on the code that built it: other mapping code makes the map stale like a changed source file. */
 final class MapOfOtherBuilderTest extends TestCase
@@ -138,6 +140,34 @@ final class MapOfOtherBuilderTest extends TestCase
         file_put_contents($file, json_encode($cache, JSON_THROW_ON_ERROR));
 
         self::assertCount(1, $this->build()->files[0]->symbols);
+    }
+
+    public function testPhpStanDoesNotReuseTheResultsOfAnotherBuilder(): void
+    {
+        if (!PhpStanSemanticAnalyzer::isAvailable()) {
+            self::markTestSkipped('PHPStan is not installed.');
+        }
+        file_put_contents($this->root . '/phpstan.neon', "parameters:\n    level: 0\nrules:\n    - " . AnalysedFilesRule::class . "\n");
+        $analysed = function (): array {
+            $log = $this->root . '/' . AnalysedFilesRule::LOG;
+            file_put_contents($log, '');
+            (new AgentMapBuilder(semanticAnalyzer: new PhpStanSemanticAnalyzer()))->build($this->root, ['src'], [], 'phpstan.neon');
+            $files = file($log, FILE_IGNORE_NEW_LINES) ?: [];
+            sort($files);
+
+            return $files;
+        };
+        self::assertSame(['Base.php', 'Order.php'], $analysed());
+        self::assertSame([], $analysed(), 'Fixture precondition: PHPStan answers from its cache.');
+
+        $digest = BuilderDigest::current();
+        $current = new \ReflectionProperty(BuilderDigest::class, 'current');
+        $current->setValue(null, 'sha256:other');
+        try {
+            self::assertSame(['Base.php', 'Order.php'], $analysed());
+        } finally {
+            $current->setValue(null, $digest);
+        }
     }
 
     public function testOnlyCodeThatBuildsMapsChangesTheDigest(): void

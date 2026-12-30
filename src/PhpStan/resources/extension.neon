@@ -1,3 +1,11 @@
+# PHPStan ties its result cache to its configuration, but not to every class behind a collector. With this
+# parameter it also drops the results that other mapping code collected. The build sets the value.
+parametersSchema:
+    agentMapBuilderDigest: string()
+
+parameters:
+    agentMapBuilderDigest: ''
+
 services:
     -
         class: voku\AgentMap\PhpStan\ParameterDefaultVisitor
