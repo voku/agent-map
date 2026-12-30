@@ -91,7 +91,7 @@ final class PhpStanConfigurationProvenanceTest extends TestCase
 
     public function testDefaultAndStructuralMapsKeepTheirFingerprintShape(): void
     {
-        $expectedKeys = ['phpstan_version', 'phpstan_reference', 'phpstan_config_sha256', 'composer_lock_sha256', 'source_digest', 'semantic_scope'];
+        $expectedKeys = ['phpstan_version', 'phpstan_reference', 'phpstan_config_sha256', 'composer_lock_sha256', 'source_digest', 'builder_digest', 'semantic_scope'];
 
         $this->build();
         $default = (string) file_get_contents($this->map);
