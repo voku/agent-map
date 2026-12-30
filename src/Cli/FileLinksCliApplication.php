@@ -38,7 +38,11 @@ final readonly class FileLinksCliApplication
             $options = CliOptions::parse(array_slice($argv, 1), $this->artifacts, $this->defaultRoot);
             $index = is_file($options->index) ? (new IndexReader())->readForRoot($options->index, $options->root) : null;
             $links = (new FileLinkInspector($options->root, $index))->inspect((string) $options->argument, $options->limit);
-            echo $options->format === 'text' ? $this->text($links) : (new OutputFormatter())->render($links->toArray(), $options->format);
+            echo match ($options->format) {
+                'text' => $this->text($links),
+                'markdown' => "## File links\n\n" . $this->text($links),
+                default => (new OutputFormatter())->render($links->toArray(), $options->format),
+            };
 
             return 0;
         } catch (Throwable $throwable) {

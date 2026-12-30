@@ -40,6 +40,11 @@ final readonly class CliApplication
             return $fileLinks->run($argv);
         }
 
+        $symbols = new SymbolsCliApplication(artifacts: $artifacts, defaultRoot: $this->projectRoot, commandPrefix: $this->commandPrefix);
+        if ($symbols->supports($argv)) {
+            return $symbols->run($argv);
+        }
+
         $planApplications = $this->planApplications($artifacts);
         if (($argv[1] ?? null) === 'plan-capabilities'
             || (($argv[1] ?? null) === 'help' && ($argv[2] ?? null) === 'plan-capabilities')) {
@@ -91,7 +96,7 @@ final readonly class CliApplication
             echo "Plan capability discovery:\n  plan-capabilities List every governed rename, removal, move, copy, and scaffold contract\n\n";
         }
         if ($generalHelp) {
-            echo "File navigation:\n  file-links  List what every name in one PHP file points to, and where its own declarations are used\n\n";
+            echo "File navigation:\n  file-links  List what every name in one PHP file points to, and where its own declarations are used\n  symbols     Find declarations by a part of their name\n\n";
         }
         if ($temporal->shouldAppendToGeneralHelp($argv)) {
             echo $temporal->helpOverview();

@@ -4,6 +4,20 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.26.28 - 2026-12-30
+
+### Added
+
+- `symbols <name>` finds types, functions, methods, properties and constants by a part of their name (`UserServ`, `US`, `UserService::find`, `App\Service\User`), best match first and each with its current line, for a search that answers while somebody types. It never builds or refreshes the map.
+
+### Changed
+
+- `file-links --format=markdown` prints the links. It printed "No matches".
+
+### Fixed
+
+- `AgentMapIndex::symbolById('type:...')` finds a class whose name a function of the same namespace has too. Before, the one in the first file won, so `file-links` had no links to the members of such a class.
+
 ## 0.26.27 - 2026-12-30
 
 ### Fixed
