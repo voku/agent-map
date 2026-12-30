@@ -58,6 +58,7 @@ The names are read from the current text, and so is the line of a target, also w
 | `no_map` | all links and usages |
 | `file_not_in_map` | links of members; types still lead to files the map has |
 | `file_changed_since_map` | the same, until the next `refresh` |
+| `map_of_other_builder` | links and usages another version of agent-map did not find, until the next `refresh` |
 | `structural_only_map` | links and usages of members, for lack of PHPStan |
 
 In a `partial` answer a missing link proves nothing. `links_outside_map` counts the names whose declaration is not in the map, for example those of a library. `--limit` (default 20) caps the usages of one declaration; `usages_omitted` counts the rest. The command only reads: it never builds or refreshes the map.
@@ -186,7 +187,9 @@ vendor/bin/agent-map stats
 ```
 
 `stale` compares the SHA-256 hashes of the indexed files with the map and names each file that changed or
-is gone. It does not look for new files: `OK` says nothing about a PHP file added since the build, whose
+is gone. After an update that changed how agent-map or its parser builds a map, it names every file with the reason
+`builder`: the sources are the same, but the map can miss relations or hold wrong ones. `refresh` then renews the
+whole map. `stale` does not look for new files: `OK` says nothing about a PHP file added since the build, whose
 symbols and calls are still missing from every answer. A full `build` with the original `--paths` adds
 such files, and so does `refresh` in the places where it looks for new ones (see above). Text output stays
 `OK` or one `STALE <path> <reason>` line per file. `--format=json` and `--format=toon` emit the same

@@ -52,6 +52,8 @@ final class AnalysisFingerprintTest extends TestCase
 
         self::assertSame('unknown', $fingerprint->phpStanReference);
         self::assertSame('unknown', $fingerprint->toArray()['phpstan_reference']);
+        self::assertSame('unknown', $fingerprint->builderDigest);
+        self::assertSame('unknown', $fingerprint->toArray()['builder_digest']);
     }
 
     public function testSemanticScopeRoundTripsWithItsDeterministicIdentity(): void
@@ -105,7 +107,7 @@ final class AnalysisFingerprintTest extends TestCase
             phpStanReference: 'reference',
         );
         self::assertSame(
-            ['phpstan_version', 'phpstan_reference', 'phpstan_config_sha256', 'composer_lock_sha256', 'source_digest'],
+            ['phpstan_version', 'phpstan_reference', 'phpstan_config_sha256', 'composer_lock_sha256', 'source_digest', 'builder_digest'],
             array_keys($default->toArray()),
         );
         self::assertNull(AnalysisFingerprint::fromArray($default->toArray())->phpStanConfigPath);

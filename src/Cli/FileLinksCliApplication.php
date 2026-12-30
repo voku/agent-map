@@ -73,7 +73,8 @@ final readonly class FileLinksCliApplication
         return 'Usage: ' . $this->commandPrefix . " file-links <file.php> [--root=.] [--index=PATH] [--limit=20] [--format=text|json|markdown|toon] [--json]\n\n"
             . "List what every name in one PHP file points to, and where its own declarations are used.\n"
             . "Members need a PHPStan-backed map of the current text. Without one the answer is `partial` and `reason` says why:\n"
-            . "no_map, file_not_in_map, file_changed_since_map or structural_only_map. The map is read, never refreshed.\n"
+            . "no_map, file_not_in_map, file_changed_since_map, map_of_other_builder or structural_only_map.\n"
+            . "The map is read, never refreshed.\n"
             . "--limit caps the usages listed of one declaration; the rest is counted in usages_omitted.\n\n"
             . "Example:\n  " . $this->commandPrefix . " file-links src/Service/UserService.php --format=json\n";
     }

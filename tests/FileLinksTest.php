@@ -7,6 +7,9 @@ namespace voku\AgentMap\Tests;
 use PHPUnit\Framework\TestCase;
 use voku\AgentMap\Build\PhpStanSemanticAnalyzer;
 use voku\AgentMap\Cli\CliApplication;
+use voku\AgentMap\Index\BuilderDigest;
+use voku\AgentMap\Index\IndexReader;
+use voku\AgentMap\MapArtifactPaths;
 
 /**
  * @phpstan-type Links array{type: string, schema_version: string, file: string, sha256: string, status: string, reason: ?string, declarations: list<array{id: string, kind: string, name: string, owner: ?string, text: string, line: int, column: int, line_end: int, usages: list<array{kind: string, file: string, line: int, source_id: string, code: string}>, usages_omitted: int}>, links: list<array{text: string, line: int, column: int, kind: string, certain: bool, targets: list<array{id: string, file: string, line: int}>}>, links_outside_map: int}
@@ -219,6 +222,23 @@ final class FileLinksTest extends TestCase
         // Half-written code of another file must not take this one down.
         file_put_contents($this->root . '/src/Store.php', "<?php\ninterface {");
         self::assertNotContains('save', array_column($this->links('src/Shop.php')['links'], 'text'));
+    }
+
+    public function testAMapOfOtherMappingCodeCanMissUsages(): void
+    {
+        $this->build();
+        $index = MapArtifactPaths::forProject($this->root)->indexJson();
+        foreach ([$index, MapArtifactPaths::relationsFileFor($index)] as $file) {
+            $json = (string) file_get_contents($file);
+            $older = str_replace(BuilderDigest::current(), 'sha256:' . str_repeat('0', 64), $json);
+            self::assertNotSame($json, $older);
+            file_put_contents($file, $older);
+        }
+        IndexReader::clearCache();
+        $links = $this->links('src/Shop.php');
+
+        self::assertSame(['partial', 'map_of_other_builder'], [$links['status'], $links['reason']]);
+        self::assertContains('save', array_column($links['links'], 'text'));
     }
 
     public function testAStructuralMapSaysThatItKnowsNoMembers(): void

@@ -262,7 +262,10 @@ final readonly class AgentMapIndex
     }
 
     /**
-     * The indexed files that changed or are gone. A file added since the build is no entry.
+     * The indexed files that changed, are gone, or were mapped by other code than this agent-map runs (`builder`).
+     * A file added since the build is no entry.
+     *
+     * A map without a fingerprint was not written by the builder, so its builder is not judged.
      *
      * @return list<array{path: string, reason: string}>
      */
@@ -277,6 +280,7 @@ final readonly class AgentMapIndex
 
             return $stale;
         }
+        $otherBuilder = $this->fingerprint !== null && $this->fingerprint->builderDigest !== BuilderDigest::current();
         foreach ($this->files as $file) {
             $absolute = $realRoot . '/' . $file->path;
             clearstatcache(true, $absolute);
@@ -292,6 +296,8 @@ final readonly class AgentMapIndex
             $hash = hash_file('sha256', $realFile);
             if (!is_string($hash) || !hash_equals($file->sha256, 'sha256:' . $hash)) {
                 $stale[] = ['path' => $file->path, 'reason' => 'hash'];
+            } elseif ($otherBuilder) {
+                $stale[] = ['path' => $file->path, 'reason' => 'builder'];
             }
         }
 

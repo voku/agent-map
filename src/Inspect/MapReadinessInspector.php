@@ -21,7 +21,7 @@ final readonly class MapReadinessInspector
         $mapState = 'missing';
         $map = null;
         $mapSnapshot = null;
-        /** @var list<array{path: string, reason: 'missing'|'hash'}> $staleEntries */
+        /** @var list<array{path: string, reason: string}> $staleEntries */
         $staleEntries = [];
         $mapFailure = null;
 
@@ -31,7 +31,7 @@ final readonly class MapReadinessInspector
                 $map = $loadRelations
                     ? $reader->readForRoot($mapPath, $artifacts->projectRoot())
                     : $reader->readForRoot($mapPath, $artifacts->projectRoot(), sections: ['files']);
-                /** @var list<array{path: string, reason: 'missing'|'hash'}> $staleEntries */
+                /** @var list<array{path: string, reason: string}> $staleEntries */
                 $staleEntries = $map->staleEntries();
                 $mapSnapshot = $map->fingerprint?->sourceDigest;
                 if ($mapSnapshot === '') {

@@ -8,6 +8,7 @@ use InvalidArgumentException;
 use RuntimeException;
 use voku\AgentMap\Discovery\CallSites;
 use voku\AgentMap\Index\AgentMapIndex;
+use voku\AgentMap\Index\BuilderDigest;
 use voku\AgentMap\Index\RelationEntry;
 use voku\AgentMap\IO\FilesystemPath;
 use voku\AgentMap\IO\PhpFileFinder;
@@ -72,6 +73,7 @@ final class FileLinkInspector
             $this->index === null => 'no_map',
             $entry === null => 'file_not_in_map',
             !$current => 'file_changed_since_map',
+            $this->index->fingerprint !== null && $this->index->fingerprint->builderDigest !== BuilderDigest::current() => 'map_of_other_builder',
             str_ends_with($this->index->backend, '+structural-only') => 'structural_only_map',
             default => null,
         };
