@@ -240,7 +240,7 @@ final readonly class PhpFileFinder
     /**
      * @param list<string> $patterns
      */
-    private function isExcluded(string $relative, string $absolute, array $patterns): bool
+    public function isExcluded(string $relative, string $absolute, array $patterns): bool
     {
         foreach ($patterns as $pattern) {
             if (preg_match($pattern, $relative) === 1 || preg_match($pattern, $absolute) === 1) {

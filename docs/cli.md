@@ -31,6 +31,8 @@ Both list at most `--limit` relations (default 20). The rest are counted, not dr
 
 A call whose receiver type PHPStan cannot resolve (an untyped parameter, `mixed`) has no target, so it is not a caller edge. `callers` lists the calls that use the method's name on such a receiver in a separate section, "Calls with this method name on a receiver PHPStan could not resolve" (JSON: `unresolved_receiver_calls` and `unresolved_receiver_calls_omitted`). They may or may not reach the method. A dynamic method name (`$object->$name()`) has no name to match and is not listed.
 
+A library can call a method through a contract of its own, for example `NodeVisitor::enterNode`. The map does not index that library, so it records no caller. `callers` then names the contracts under "Code outside this map can call it through a method that it overrides or implements" (JSON: `external_contracts`). No other caller there does not mean that nothing calls the method.
+
 Method edit targets are exact:
 
 ```text

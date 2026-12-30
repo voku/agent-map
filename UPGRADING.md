@@ -1,5 +1,27 @@
 # Upgrading
 
+## Trait methods and constants belong to the trait
+
+Run `agent-map build` once; `refresh` alone keeps the old relations as long as no source file changed.
+
+A relation to or from a method or constant of a trait now names the trait: `method:App\Saves::save` instead of `method:App\Order::save`, and
+the same for constants. The `file` of a relation inside a trait is the file of the trait; a call from elsewhere keeps the file of the caller.
+Code that read such a relation by the using class finds that class through the `uses_trait` relation. A relation inside a trait can have several
+targets, one per using class.
+
+The source of an `overrides` relation need not be a method of a class in the same `file`: for an inherited method, `file` is the class that
+implements the interface.
+
+## Class constants and parameter defaults are in the graph
+
+Run `agent-map build` once. A stored map stays readable, but it misses reads of class constants and names the file for a
+`new` in a parameter default. As long as no source file changed, `refresh` says that the index is up to date and keeps
+that map. The first `refresh` after a change renews all relations.
+
+Code that reads relations can meet two new kinds, `class_constant_access` and `declares_class_constant`. The source of a
+relation can now be a class, interface, trait or enum where it was a file before: for attributes, property defaults and
+the values of constants.
+
 ## PHP files with syntax errors fail the build
 
 agent-map now requires `voku/simple-php-code-parser ^0.22.17`, which reports every syntax error. Before, some errors

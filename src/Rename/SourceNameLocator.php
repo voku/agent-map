@@ -9,7 +9,9 @@ use PhpParser\Node\Expr\MethodCall;
 use PhpParser\Node\Expr\NullsafeMethodCall;
 use PhpParser\Node\Expr\StaticCall;
 use PhpParser\Node\Identifier;
+use PhpParser\Node\Stmt\ClassLike;
 use PhpParser\Node\Stmt\ClassMethod;
+use PhpParser\Node\Stmt\TraitUseAdaptation\Alias;
 use RuntimeException;
 use voku\AgentMap\IO\FilesystemPath;
 use voku\SimplePhpParser\Parsers\PhpCodeParser;
@@ -42,6 +44,34 @@ final class SourceNameLocator
         }
 
         return $this->one($matches, $path, $lineStart, $lineEnd, 'method declaration', $expected);
+    }
+
+    /** @return list<string> the lower-case names that a class gives to methods of its traits */
+    public function traitAliases(string $path, string $fqn): array
+    {
+        $aliases = [];
+        foreach ($this->nodes($path) as $node) {
+            if ($node instanceof ClassLike && strcasecmp($node->namespacedName?->toString() ?? '', ltrim($fqn, '\\')) === 0) {
+                $aliases = [...$aliases, ...self::aliasesOf($node)];
+            }
+        }
+
+        return $aliases;
+    }
+
+    /** @return list<string> */
+    public static function aliasesOf(ClassLike $class): array
+    {
+        $aliases = [];
+        foreach ($class->getTraitUses() as $use) {
+            foreach ($use->adaptations as $adaptation) {
+                if ($adaptation instanceof Alias && $adaptation->newName !== null) {
+                    $aliases[] = $adaptation->newName->toLowerString();
+                }
+            }
+        }
+
+        return $aliases;
     }
 
     /**

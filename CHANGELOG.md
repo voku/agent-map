@@ -24,6 +24,39 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Discovery missing-index and stale recovery commands name `--root`, quote paths, and `impact` reports a missing index before the reader lock.
 - Stale warnings name the configured `--root` and `--out`. Text omission notices include the applied `limit`.
 
+## 0.26.23 - 2026-12-30
+
+### Fixed
+
+- Methods and constants that come from a trait are in the graph under the trait that declares them. Before, `$order->save()` pointed to `Order::save`, a method that no file declares, so `callers`, `impact` and `tests` of the trait method found nothing. This covers aliases, `insteadof`, nested traits, static calls, constants such as `Order::LIMIT`, and constructors. A map of Carbon had 9,639 relation ends without a declaration for this reason; 104 are left, all of them `@method` names.
+- The body of a trait method is recorded once, in the file of the trait. Before, each class that uses the trait had its own copy, with the file of the class and the line of the trait. A call that reaches a different method per class lists all of them. Rename plans for a member that a trait calls or reads now work if only one class uses the trait, and otherwise say what else the call reaches; before, they failed with "Cannot map method call evidence".
+- `overrides` covers every method that a class provides for something it promises. Before, the map knew only methods written in the class itself, and only one promise each. Now it also knows an inherited method or one of a trait that implements an interface, a second interface, a method that both a parent class and an interface declare, and an abstract method of a trait, also of one outside the map. `rename-plan` left these places behind and still said `safe`. `method-removal-plan` is `blocked` for a method that a trait requires.
+- `rename-plan`, `property-rename-plan` and `class-constant-rename-plan` are `blocked` if a trait of the class, or a trait of that trait, already brings the new name. For methods this includes aliases, and for a constant of a trait the classes that use it. `class-constant-rename-plan` is also `blocked` if the class, or a class that uses the trait, inherits a constant of that name. The plan was `safe`, and the class did not load or ran another method afterwards.
+- `build --merge` for a trait, or for a class that uses one, also rebuilds the trait and its other users. What the body of a trait reaches depends on all of them.
+- `build --merge` with a new `--exclude` removes the files it matches from the map. The rule was recorded, but the files stayed in the map until the next full build.
+- `rename-plan` and `property-rename-plan` report `$value::save()` and `$value::$label` on an unknown receiver as `unresolved_receiver`, and `static::save()` if only a subclass has `save()`. They were left out, so the plan was `safe`.
+- `class-constant-rename-plan` no longer edits `self::NAME` in an anonymous class inside the class. It reads a constant of the anonymous class, so the edit broke it. The plan now reports it for review.
+- `$this::NAME`, `(new static())::NAME` and `$object::NAME` are `dynamic` like `static::NAME`, because a subclass can declare its own constant. For a union such as `Leaf|Open`, each class has to rule that out. `@final` in a comment no longer makes such a read certain; only the keyword does.
+- `$value->save()` and `$value::save()` on `A|B` are `dynamic` if one class has `save()` and the other answers it with `__call()` or `__callStatic()`. `rename-plan` of `A::save` is `blocked` there. It was `safe`, or left the static call out, and the magic method would have been asked for the new name. A call from outside to a private or protected method of a class with such a magic method is no longer a call of that method, so `rename-plan` does not edit it.
+- `tests` lists a `new` once. For a file with a class and its subclass it could appear twice, and of several constructors only the first was named.
+
+Run `build` once after the update, as for 0.26.22.
+
+## 0.26.22 - 2026-12-30
+
+### Added
+
+- The map records reads of class constants and enum cases as `class_constant_access`, and the constants that a type declares as `declares_class_constant`. Before, a method that only read `Limits::MAX` or `Mode::On` had no relation to that type. The file impact of the PHP API (`ImpactAnalyzer::forFile()`) now reaches these readers. `static::NAME` is uncertain where a subclass can declare its own constant. A map of this repository has 3% more relations; the build takes the same time.
+- `callers` names the methods outside the map that the target overrides or implements, for example `method:PhpParser\NodeVisitor::enterNode`, because a library can call the target through them. Before, it said only "No matches". JSON has them as `external_contracts`. The exit code stays 1 when the map records no caller.
+
+### Fixed
+
+- `new Dep()` in a parameter default, as in `__construct(private Dep $dep = new Dep())`, belongs to that method or function. It was recorded for the file, so `callers` named the file and `impact` left the method out. What a class declares outside its methods, such as an attribute or the value of a constant, now belongs to the class instead of the file.
+- `impact`, `context` and `tests` of a constructor find the `new` that runs it, as `callers` already does, also through a subclass without its own constructor. Before, `impact 'App\Foo::__construct'` always said that nothing depends on it unless a subclass called `parent::__construct()`.
+- `tests` finds the tests that call a function. It said "No tests found" for every function target unless a test file had a matching name.
+
+Run `build` once after the update. As long as no source file changed, `refresh` says that the index is up to date and keeps the old relations; the first `refresh` after a change renews them all.
+
 ## 0.26.21 - 2026-12-25
 
 ### Fixed

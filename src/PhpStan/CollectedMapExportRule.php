@@ -13,8 +13,11 @@ use voku\AgentMap\PhpStan\Collector\AssignCollector;
 use voku\AgentMap\PhpStan\Collector\AssignOpCollector;
 use voku\AgentMap\PhpStan\Collector\AssignRefCollector;
 use voku\AgentMap\PhpStan\Collector\CatchCollector;
+use voku\AgentMap\PhpStan\Collector\ClassConstantDeclarationCollector;
+use voku\AgentMap\PhpStan\Collector\ClassConstantFetchCollector;
 use voku\AgentMap\PhpStan\Collector\ClassLikeCollector;
 use voku\AgentMap\PhpStan\Collector\ClassMethodCollector;
+use voku\AgentMap\PhpStan\Collector\ContractCollector;
 use voku\AgentMap\PhpStan\Collector\ForeachCollector;
 use voku\AgentMap\PhpStan\Collector\FunctionCallCollector;
 use voku\AgentMap\PhpStan\Collector\FunctionCollector;
@@ -30,6 +33,7 @@ use voku\AgentMap\PhpStan\Collector\StaticCallCollector;
 use voku\AgentMap\PhpStan\Collector\StaticMethodCallableCollector;
 use voku\AgentMap\PhpStan\Collector\StaticPropertyFetchCollector;
 use voku\AgentMap\PhpStan\Collector\ThrowCollector;
+use voku\AgentMap\PhpStan\Collector\TraitCollector;
 
 /** @implements Rule<CollectedDataNode> */
 final readonly class CollectedMapExportRule implements Rule
@@ -49,6 +53,8 @@ final readonly class CollectedMapExportRule implements Rule
         $records = [];
         foreach ([
             ClassLikeCollector::class,
+            TraitCollector::class,
+            ContractCollector::class,
             ClassMethodCollector::class,
             FunctionCollector::class,
             MethodCallCollector::class,
@@ -62,6 +68,8 @@ final readonly class CollectedMapExportRule implements Rule
             PropertyFetchCollector::class,
             NullsafePropertyFetchCollector::class,
             StaticPropertyFetchCollector::class,
+            ClassConstantDeclarationCollector::class,
+            ClassConstantFetchCollector::class,
             AssignCollector::class,
             AssignOpCollector::class,
             AssignRefCollector::class,

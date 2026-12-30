@@ -205,6 +205,75 @@ PHP);
         self::assertNotSame(PropertyRemovalPlan::STATUS_SAFE, $removal->status);
     }
 
+    /** `$any::save()` was recorded without its name, so renaming `save()` was planned as safe and broke the call. */
+    public function testAStaticMemberOnAnUnresolvedReceiverIsReportedToo(): void
+    {
+        file_put_contents($this->root . '/src/Probe.php', <<<'PHP'
+            <?php
+
+            namespace Probe;
+
+            final class Holder
+            {
+                private static int $count = 0;
+
+                public static function save(int $amount): void {}
+
+                public function same(object $any): bool
+                {
+                    $mine = self::$count;
+
+                    return $any::$count === $mine;
+                }
+
+                public static function of($any): int
+                {
+                    return $any::$count;
+                }
+            }
+
+            abstract class Model
+            {
+                public static function create(): void { static::boot(); }
+            }
+
+            final class User extends Model
+            {
+                public static function boot(): void {}
+            }
+
+            final class Caller
+            {
+                public function typed(Holder $holder): void { $holder::save(1); }
+                public function untyped(object $any): void { $any::save(2); }
+                public function other(object $any): void { $any::load(3); }
+                public function named(): void { \Unknown\Store::save(4); }
+            }
+            PHP);
+        $map = $this->map();
+
+        self::assertSame(['method:Probe\Holder::save'], $this->relation($map, 'method:Probe\Caller::typed', 'calls')->targetIds);
+        self::assertSame('save', $this->relation($map, 'method:Probe\Caller::untyped', 'calls')->memberName);
+        // The receiver is known here: it is another class.
+        self::assertNull($this->relation($map, 'method:Probe\Caller::named', 'calls')->memberName);
+
+        $method = (new MethodRenamePlanner())->plan($map, 'Probe\Holder::save', 'store');
+        self::assertSame(MethodRenamePlan::STATUS_REVIEW_REQUIRED, $method->status, implode("\n", $method->blockers));
+        self::assertSame([['unresolved_receiver', $this->line('$any::save(2)')]], $this->spots($method->blindSpots));
+        self::assertContains($this->line('$holder::save(1)'), array_map(static fn ($edit): int => $edit->lineStart, $method->edits));
+
+        $property = (new PropertyRenamePlanner())->plan($map, 'Probe\Holder::$count', 'total');
+        self::assertSame(PropertyRenamePlan::STATUS_REVIEW_REQUIRED, $property->status, implode("\n", $property->blockers));
+        self::assertEqualsCanonicalizing([
+            ['unresolved_receiver', $this->line('$any::$count === $mine')],
+            ['unresolved_receiver', $this->line('$any::$count;')],
+        ], $this->spots($property->blindSpots));
+
+        // Model declares no boot(), so only the class that runs knows the target of `static::boot()`.
+        $late = (new MethodRenamePlanner())->plan($map, 'Probe\User::boot', 'start');
+        self::assertSame([['unresolved_receiver', $this->line('static::boot()')]], $this->spots($late->blindSpots));
+    }
+
     public function testCallersListsSameNameCallsOnUnresolvedReceiversSeparately(): void
     {
         $this->cli(['build', '--paths=src', '--out=' . $this->root . '/map.json']);

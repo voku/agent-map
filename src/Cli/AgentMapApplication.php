@@ -10,9 +10,9 @@ use voku\AgentMap\Build\PhpStanSemanticAnalyzer;
 use voku\AgentMap\Build\StructuralOnlySemanticAnalyzer;
 use voku\AgentMap\Context\EditContextPlanner;
 use voku\AgentMap\Context\EditContextPolicy;
+use voku\AgentMap\Discovery\ConstructorSites;
 use voku\AgentMap\Index\AgentMapBuilder;
 use voku\AgentMap\Index\AgentMapIndex;
-use voku\AgentMap\Index\SymbolEntry;
 use voku\AgentMap\Index\FileEntry;
 use voku\AgentMap\Index\IndexReader;
 use voku\AgentMap\Index\IndexWriter;
@@ -1107,38 +1107,11 @@ final readonly class AgentMapApplication
     }
 
 
-    /**
-     * Whether `new` on this class runs a constructor other than the inherited one: its own, or one composed from a
-     * trait it uses (traits of traits included). A trait the map does not index cannot be proven to leave the
-     * inherited constructor in place, so it counts as a replacement.
-     *
-     * @param array<string, true> $seen
-     */
-    private static function replacesConstructor(AgentMapIndex $index, SymbolEntry $symbol, array $seen = []): bool
-    {
-        foreach ($symbol->methods as $declared) {
-            if (strcasecmp($declared->name, '__construct') === 0) {
-                return true;
-            }
-        }
-        foreach ($symbol->uses as $traitFqn) {
-            $key = strtolower(ltrim($traitFqn, '\\'));
-            if (isset($seen[$key])) {
-                continue;
-            }
-            $seen[$key] = true;
-            $trait = $index->symbolById('type:' . ltrim($traitFqn, '\\'));
-            if ($trait === null || self::replacesConstructor($index, $trait['symbol'], $seen)) {
-                return true;
-            }
-        }
-
-        return false;
-    }
     private function relations(CliOptions $options, bool $incoming): int
     {
         $index = $this->currentIndexForRead($options);
         $method = $index->resolveMethod((string) $options->argument);
+        $externalContracts = [];
         if ($incoming) {
             $targetIds = [$method->id => true];
             foreach ($index->outgoing($method->id, 'overrides') as $contractRelation) {
@@ -1151,33 +1124,15 @@ final readonly class AgentMapApplication
             }
             $relationById = [];
             foreach (array_keys($targetIds) as $targetId) {
+                if (str_starts_with($targetId, 'method:') && $index->resolvedMethodById($targetId) === null) {
+                    $externalContracts[] = $targetId;
+                }
                 foreach ($index->incoming($targetId, 'calls') as $relation) {
                     $relationById[$relation->id] = $relation;
                 }
             }
-            if (strcasecmp($method->method->name, '__construct') === 0) {
-                // `new Foo()` is recorded as `instantiates -> class`, not as a call to `Foo::__construct`. Without
-                // these sites a constructor would read as never called. A subclass without its own constructor
-                // runs this one too.
-                $classIds = [$method->owner->id() => true];
-                for ($queue = [$method->owner->id()]; $queue !== [];) {
-                    foreach ($index->incoming((string) array_shift($queue), 'extends') as $extends) {
-                        $subclass = $index->symbolById($extends->sourceId);
-                        if ($subclass === null || isset($classIds[$extends->sourceId])) {
-                            continue;
-                        }
-                        if (self::replacesConstructor($index, $subclass['symbol'])) {
-                            continue;
-                        }
-                        $classIds[$extends->sourceId] = true;
-                        $queue[] = $extends->sourceId;
-                    }
-                }
-                foreach (array_keys($classIds) as $classId) {
-                    foreach ($index->incoming($classId, 'instantiates') as $relation) {
-                        $relationById[$relation->id] = $relation;
-                    }
-                }
+            foreach (ConstructorSites::of($index, $method->id) as $relation) {
+                $relationById[$relation->id] = $relation;
             }
             ksort($relationById, SORT_STRING);
             $relations = array_values($relationById);
@@ -1193,7 +1148,8 @@ final readonly class AgentMapApplication
         if ($incoming && $method->file->language === SourceLanguage::PHP) {
             foreach ($index->relations as $relation) {
                 if ($relation->kind === 'calls' && $relation->resolution === 'dynamic' && $relation->memberName !== null
-                    && strcasecmp($relation->memberName, $method->method->name) === 0) {
+                    && strcasecmp($relation->memberName, $method->method->name) === 0
+                    && !in_array($method->id, $relation->targetIds, true)) {
                     $unresolved[] = $relation;
                 }
             }
@@ -1219,6 +1175,8 @@ final readonly class AgentMapApplication
             'call_edges_unknown_reason' => $callEdgesUnknownReason,
             'unresolved_receiver_calls' => array_map(static fn ($relation): array => $relation->toArray(), $unresolved),
             'unresolved_receiver_calls_omitted' => $unresolvedTotal - count($unresolved),
+            // Code outside the map calls the method through these, for example a library that runs a visitor.
+            'external_contracts' => $externalContracts,
         ], $options->format);
 
         return $relations === [] && $unresolved === [] ? 1 : 0;

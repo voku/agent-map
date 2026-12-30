@@ -6,6 +6,7 @@ namespace voku\AgentMap\Discovery;
 
 use voku\AgentMap\Index\AgentMapIndex;
 use voku\AgentMap\Index\FileEntry;
+use voku\AgentMap\Index\MethodEntry;
 use voku\AgentMap\Index\RelationEntry;
 use voku\AgentMap\Index\SymbolEntry;
 use voku\AgentMap\Inspect\ScopeSelector;
@@ -76,7 +77,7 @@ final class TestDiscovery
                 if ($t->kind === 'method') {
                     $targetSymbolIds[] = $t->sourceId ?? ('method:' . ltrim($t->label, '\\'));
                 } elseif ($t->kind === 'function') {
-                    $targetSymbolIds[] = 'func:' . ltrim($t->label, '\\');
+                    $targetSymbolIds[] = 'function:' . ltrim($t->label, '\\');
                 } else {
                     $targetSymbolIds[] = $t->sourceId ?? ($t->kind . ':' . ltrim($t->label, '\\'));
                     // Also include all methods of the target symbol
@@ -153,43 +154,37 @@ final class TestDiscovery
             $filesByPath[$f->path] = $f;
         }
 
-        foreach (array_keys($allTargetIds) as $tid) {
-            foreach ($map->incoming($tid, 'calls') as $rel) {
-                if (!$map->looksLikeTestPath($rel->file)) {
-                    continue;
+        $record = function (RelationEntry $relation, string $targetId, string $kind) use ($map, $filesByPath, &$testCalls): void {
+            foreach ($this->callSites($map, $relation, $filesByPath) as [$symbol, $file, $line, $uncertain]) {
+                if ($map->looksLikeTestPath($file)) {
+                    // The number of suggested commands is limited, so an uncertain test comes after the certain ones.
+                    $testCalls[($uncertain ? '1' : '0') . $symbol . '@' . $file . ':' . $line . '->' . $targetId] = [
+                        'test_symbol' => $symbol,
+                        'test_file' => $file,
+                        'line' => $line,
+                        'target_symbol' => $this->cleanTargetSymbolId($targetId),
+                        'kind' => $kind,
+                    ];
                 }
-
-                $testSymbol = $this->resolveEnclosingTestSymbol($rel, $filesByPath[$rel->file] ?? null);
-                $key = $testSymbol . '@' . $rel->file . ':' . $rel->lineStart . '->' . $tid;
-
-                $targetDisplay = $this->cleanTargetSymbolId($tid);
-
-                $testCalls[$key] = [
-                    'test_symbol' => $testSymbol,
-                    'test_file' => $rel->file,
-                    'line' => $rel->lineStart,
-                    'target_symbol' => $targetDisplay,
-                    'kind' => 'call',
-                ];
             }
+        };
 
-            foreach ($map->incoming($tid, 'instantiates') as $rel) {
-                if (!$map->looksLikeTestPath($rel->file)) {
-                    continue;
+        $constructorSites = [];
+        foreach (array_keys($allTargetIds) as $tid) {
+            foreach ($map->incoming($tid, 'calls') as $relation) {
+                $record($relation, $tid, 'call');
+            }
+            foreach ($map->incoming($tid, 'instantiates') as $relation) {
+                $record($relation, $tid, 'instantiation');
+            }
+            $constructorSites[$tid] = ConstructorSites::of($map, $tid);
+        }
+        foreach ($constructorSites as $tid => $relations) {
+            foreach ($relations as $relation) {
+                // One `new` reaches a class and its constructor. The constructor is listed only if no class is.
+                if (array_intersect_key(array_flip($relation->targetIds), $allTargetIds) === []) {
+                    $record($relation, $tid, 'instantiation');
                 }
-
-                $testSymbol = $this->resolveEnclosingTestSymbol($rel, $filesByPath[$rel->file] ?? null);
-                $key = $testSymbol . '@' . $rel->file . ':' . $rel->lineStart . '->' . $tid;
-
-                $targetDisplay = $this->cleanTargetSymbolId($tid);
-
-                $testCalls[$key] = [
-                    'test_symbol' => $testSymbol,
-                    'test_file' => $rel->file,
-                    'line' => $rel->lineStart,
-                    'target_symbol' => $targetDisplay,
-                    'kind' => 'instantiation',
-                ];
             }
         }
 
@@ -255,6 +250,48 @@ final class TestDiscovery
         );
     }
 
+    /**
+     * Where the relation runs. A trait does not run by itself: its call belongs to every class that uses the trait, and
+     * only that class can be a test. If the class, or a trait on the way to it, has its own method of that name, it can still
+     * run this one under an alias. The map does not record aliases, so only the class is named, and it is marked as uncertain.
+     *
+     * @param array<string, FileEntry> $filesByPath
+     * @return list<array{string, string, int, bool}> symbol, file, line and whether it is uncertain
+     */
+    private function callSites(AgentMapIndex $map, RelationEntry $relation, array $filesByPath): array
+    {
+        $method = $map->resolvedMethodById($relation->sourceId);
+        if ($method === null || $method->owner->kind !== 'trait') {
+            return [[$this->resolveEnclosingTestSymbol($relation, $filesByPath[$relation->file] ?? null), $relation->file, $relation->lineStart, false]];
+        }
+
+        $sites = [];
+        $seen = [];
+        $replaced = [];
+        // The ways without a replacement come first: they decide about a class that both kinds reach.
+        for ($traits = [$method->owner->id()]; $traits !== [] || $replaced !== [];) {
+            $isReplaced = $traits === [];
+            $trait = $isReplaced ? array_shift($replaced) : array_shift($traits);
+            foreach ($map->incoming((string) $trait, 'uses_trait') as $use) {
+                $user = $map->symbolById($use->sourceId);
+                if ($user === null || isset($seen[$use->sourceId])) {
+                    continue;
+                }
+                $seen[$use->sourceId] = true;
+                $uncertain = $isReplaced || array_filter($user['symbol']->methods, static fn (MethodEntry $own): bool => strcasecmp($own->name, $method->method->name) === 0) !== [];
+                if ($user['symbol']->kind !== 'trait') {
+                    $sites[] = [$user['symbol']->fqn . ($uncertain ? '' : '::' . $method->method->name), $user['file']->path, $user['symbol']->lineStart, $uncertain];
+                } elseif ($uncertain) {
+                    $replaced[] = $use->sourceId;
+                } else {
+                    $traits[] = $use->sourceId;
+                }
+            }
+        }
+
+        return $sites;
+    }
+
     private function resolveEnclosingTestSymbol(RelationEntry $rel, ?FileEntry $file): string
     {
         if ($rel->sourceId !== '') {
@@ -284,7 +321,7 @@ final class TestDiscovery
         $clean = preg_replace('/^method:/', '', $id);
         $clean = (string) preg_replace('/#m$/', '', (string) $clean);
         $clean = (string) preg_replace('/^type:/', '', $clean);
-        return (string) preg_replace('/^func:/', '', $clean);
+        return (string) preg_replace('/^function:/', '', $clean);
     }
 
     /**

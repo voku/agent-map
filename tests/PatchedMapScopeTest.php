@@ -94,6 +94,12 @@ final class PatchedMapScopeTest extends TestCase
         (new MapPreparationService())->refresh($this->request(paths: ['src/Gen/G.php']));
         self::assertSame(['src/A.php', 'src/B.php', 'src/Gen/G.php'], $this->files($this->read()));
         self::assertSame([self::GENERATED], $this->scope($this->read())->excludes);
+
+        // The recorded rule is not a new one, so it does not take the named file out again. A new rule does.
+        $merged = $this->structuralBuilder()->build($this->root, ['src/A.php'], [self::GENERATED], previous: $this->read());
+        self::assertSame(['src/A.php', 'src/B.php', 'src/Gen/G.php'], $this->files($merged));
+        $merged = $this->structuralBuilder()->build($this->root, ['src/A.php'], ['~/Gen/G~'], previous: $this->read());
+        self::assertSame(['src/A.php', 'src/B.php'], $this->files($merged));
     }
 
     public function testADirectoryNamedLikeAPhpFileStaysUnderTheExcludeRules(): void

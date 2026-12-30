@@ -24,30 +24,20 @@ final readonly class StaticCallCollector implements Collector
     /** @return array<string, mixed> */
     public function processNode(Node $node, Scope $scope): array
     {
-        $targets = [];
-        $receiverType = null;
-        if ($node->class instanceof Node\Name) {
-            $type = $scope->resolveTypeByName($node->class);
-            $receiverType = TypeProjector::describe($type);
-            if ($node->name instanceof Node\Identifier) {
-                $methodName = $node->name->toString();
-                foreach ($type->getObjectClassReflections() as $classReflection) {
-                    if (!$classReflection->hasMethod($methodName)) {
-                        continue;
-                    }
-                    $method = $classReflection->getMethod($methodName, $scope);
-                    $targets[] = 'method:' . $method->getDeclaringClass()->getName() . '::' . $method->getName();
-                }
-            }
-        }
+        $type = $node->class instanceof Node\Name ? $scope->resolveTypeByName($node->class) : $scope->getType($node->class);
+        $methodName = $node->name instanceof Node\Identifier ? $node->name->toString() : null;
+        [$targets, $magic] = Projection::callTargets($type, $methodName, '__callStatic', $scope);
 
         return Projection::relation(
             kind: 'calls',
             scope: $scope,
             node: $node,
             targetIds: $targets,
-            receiverType: $receiverType,
+            receiverType: TypeProjector::describe($type),
             resultType: TypeProjector::describe($scope->getType($node)),
+            // A written class name is a known receiver, even if PHPStan does not find the class.
+            memberName: Projection::namesClass($node->class) ? null : $methodName,
+            reachesMore: $magic,
         );
     }
 }

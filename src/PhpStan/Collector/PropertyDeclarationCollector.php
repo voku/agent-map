@@ -8,6 +8,7 @@ use PhpParser\Node;
 use PHPStan\Analyser\Scope;
 use PHPStan\Collectors\Collector;
 use PHPStan\Node\ClassPropertiesNode;
+use voku\AgentMap\PhpStan\DeclaredMember;
 
 /**
  * Publishes concrete property declaration identities without turning them into mutation instructions.
@@ -40,7 +41,7 @@ final readonly class PropertyDeclarationCollector implements Collector
             'kind' => 'declares_property',
             'source_id' => 'type:' . $className,
             'target_ids' => $targets,
-            'file' => $scope->getFile(),
+            'file' => DeclaredMember::file($scope),
             'line_start' => $node->getClass()->getStartLine(),
             'line_end' => $node->getClass()->getEndLine(),
             'resolution' => 'phpstan_resolved',

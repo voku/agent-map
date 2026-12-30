@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace voku\AgentMap\Context;
 
 use RuntimeException;
+use voku\AgentMap\Discovery\ConstructorSites;
 use voku\AgentMap\Index\AgentMapIndex;
 use voku\AgentMap\Index\FileEntry;
 use voku\AgentMap\Index\ResolvedMethod;
@@ -59,7 +60,7 @@ final readonly class EditContextPlanner
         $directTests = 0;
         $changeCandidateIds = [];
         foreach (array_keys($callTargetIds) as $callTargetId) {
-            foreach ($map->incoming($callTargetId, 'calls') as $relation) {
+            foreach ([...$map->incoming($callTargetId, 'calls'), ...ConstructorSites::of($map, $callTargetId)] as $relation) {
                 $caller = $map->resolvedMethodById($relation->sourceId);
                 if ($caller === null) {
                     continue;
@@ -75,7 +76,7 @@ final readonly class EditContextPlanner
         }
 
         foreach (array_keys($changeCandidateIds) as $callerId) {
-            foreach ($map->incoming($callerId, 'calls') as $relation) {
+            foreach ([...$map->incoming($callerId, 'calls'), ...ConstructorSites::of($map, $callerId)] as $relation) {
                 $testCaller = $map->resolvedMethodById($relation->sourceId);
                 if ($testCaller === null || !$this->looksLikeTestPath($testCaller->file->path)) {
                     continue;

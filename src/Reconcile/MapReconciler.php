@@ -50,7 +50,13 @@ final readonly class MapReconciler
             if ($type === 'symbol' && is_string($record['name'] ?? null) && is_string($record['kind'] ?? null)) {
                 $semanticSymbols[$record['kind'] . ':' . $record['name']] = $record;
             } elseif ($type === 'method' && is_string($record['class'] ?? null) && is_string($record['name'] ?? null)) {
-                $semanticMethods['method:' . $record['class'] . '::' . $record['name']] = $record;
+                $methodId = 'method:' . $record['class'] . '::' . $record['name'];
+                $known = $semanticMethods[$methodId] ?? [];
+                // A trait method is reported once per class that uses the trait, and `parent` differs between them.
+                if (($known['file'] ?? null) === ($record['file'] ?? null) && ($known['line_start'] ?? null) === ($record['line_start'] ?? null)) {
+                    $record['referenced_classes'] = array_values(array_unique([...$known['referenced_classes'] ?? [], ...$record['referenced_classes'] ?? []]));
+                }
+                $semanticMethods[$methodId] = $record;
             } elseif ($type === 'function' && is_string($record['name'] ?? null)) {
                 $semanticFunctions['function:' . $record['name']] = $record;
             } elseif ($type === 'relation') {
@@ -206,7 +212,7 @@ final readonly class MapReconciler
             );
         }
 
-        foreach ($semanticRelations as $record) {
+        foreach ($this->mergeTraitSites($semanticRelations) as $record) {
             $targets = [];
             foreach (is_array($record['target_ids'] ?? null) ? $record['target_ids'] : [] as $targetId) {
                 if (is_string($targetId) && $targetId !== '') {
@@ -275,7 +281,7 @@ final readonly class MapReconciler
         }
 
         $localBindings = [];
-        foreach ($semanticBindings as $record) {
+        foreach ($this->mergeTraitSites($semanticBindings) as $record) {
             $ownerId = (string) ($record['owner_id'] ?? '');
             if (str_starts_with($ownerId, 'file:')) {
                 $sourcePath = substr($ownerId, 5);
@@ -299,7 +305,7 @@ final readonly class MapReconciler
         $localBindings = $this->uniqueBindings($localBindings);
 
         $localExits = [];
-        foreach ($semanticExits as $record) {
+        foreach ($this->mergeTraitSites($semanticExits) as $record) {
             $ownerId = (string) ($record['owner_id'] ?? '');
             if (str_starts_with($ownerId, 'file:')) {
                 $sourcePath = substr($ownerId, 5);
@@ -538,6 +544,51 @@ final readonly class MapReconciler
             templates: $symbol->templates,
             reconciliationStatus: $symbol->reconciliationStatus,
         );
+    }
+
+    /**
+     * PHPStan reads the body of a trait once for each class that uses it. A call in it is one place in the source, so it
+     * becomes one relation, with every target it has in one of the classes. It is certain only if it is in all of them.
+     * In the same way a variable or a return has every type it has in one of the classes.
+     *
+     * @param list<array<string, mixed>> $records
+     * @return list<array<string, mixed>>
+     */
+    private function mergeTraitSites(array $records): array
+    {
+        $sites = [];
+        foreach ($records as $ordinal => $record) {
+            $sites[($record['in_trait'] ?? false) === true && isset($record['start_file_pos'], $record['end_file_pos'])
+                ? implode("\0", [$record['kind'] ?? '', $record['source_id'] ?? $record['owner_id'] ?? '', $record['variable'] ?? '', $record['file'] ?? '', $record['start_file_pos'], $record['end_file_pos']])
+                : $ordinal][] = $record;
+        }
+
+        $merged = [];
+        foreach ($sites as $site) {
+            $record = $site[0];
+            if (count($site) > 1) {
+                if (isset($record['target_ids'])) {
+                    $targets = array_values(array_unique(array_merge(...array_column($site, 'target_ids'))));
+                    $record['target_ids'] = $targets;
+                    $record['resolution'] = in_array('dynamic', array_column($site, 'resolution'), true)
+                        ? 'dynamic'
+                        : (count($targets) === 1 ? 'phpstan_resolved' : 'multiple_targets');
+                }
+                foreach (['receiver_type', 'result_type', 'resolved_type', 'expression_type'] as $type) {
+                    $types = array_unique(array_filter(array_column($site, $type), is_string(...)));
+                    sort($types, SORT_STRING);
+                    $record[$type] = $types === [] ? null : implode('|', $types);
+                }
+                // The name stays with the known targets: where the receiver is unknown, it can be any method of that name.
+                $names = array_column($site, 'member_name');
+                if ($names !== []) {
+                    $record['member_name'] = $names[0];
+                }
+            }
+            $merged[] = $record;
+        }
+
+        return $merged;
     }
 
     /** @param array<string, mixed> $record */
