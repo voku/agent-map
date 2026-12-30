@@ -148,7 +148,8 @@ final readonly class Projection
 
     /**
      * The declarations that a call reaches, and whether one of the classes answers it with its magic method instead.
-     * That method gets the name as text, so the call depends on more than the declarations.
+     * That method gets the name as text, so the call depends on more than the declarations. It also answers a call from
+     * outside to a private or protected method.
      *
      * @return array{list<string>, bool}
      */
@@ -160,10 +161,11 @@ final readonly class Projection
         $targets = [];
         $magic = false;
         foreach ($receiver->getObjectClassReflections() as $class) {
-            if ($class->hasMethod($methodName)) {
-                $method = $class->getMethod($methodName, $scope);
+            $method = $class->hasMethod($methodName) ? $class->getMethod($methodName, $scope) : null;
+            $hasMagic = $class->hasNativeMethod($magicMethod);
+            if ($method !== null && (!$hasMagic || $scope->canCallMethod($method))) {
                 $targets[] = DeclaredMember::methodId($method->getDeclaringClass(), $method->getName());
-            } elseif ($class->hasNativeMethod($magicMethod)) {
+            } elseif ($hasMagic) {
                 $magic = true;
             }
         }

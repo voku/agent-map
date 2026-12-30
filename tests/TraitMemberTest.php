@@ -620,6 +620,28 @@ final class TraitMemberTest extends TestCase
         self::assertSame('phpstan_resolved', $map->incoming('method:App\A::plain', 'calls')[0]->resolution);
     }
 
+    /** PHP gives a call from outside to the magic method if it cannot reach the private one, so the name must stay. */
+    public function testACallThatCannotReachThePrivateMethodIsNotRenamedWithIt(): void
+    {
+        $magic = 'public static function __callStatic(string $name, array $arguments): void {} public function __call(string $name, array $arguments): void {}';
+        $map = $this->build([
+            'src/A.php' => 'final class A { private static function save(): void {} private function store(): void {} public function own(): void { self::save(); $this->store(); } ' . $magic . ' }',
+            'src/B.php' => 'final class B { private static function named(): void {} ' . $magic . ' }',
+            'src/C.php' => 'final class C { private function plain(): void {} }',
+            'src/Caller.php' => 'final class Caller { public function run(A $a, C $c): void { $a::save(); $a->store(); B::named(); $c->plain(); } }',
+        ]);
+
+        $callers = static fn (string $method): array => array_map(static fn (RelationEntry $call): string => $call->sourceId, $map->incoming('method:App\\' . $method, 'calls'));
+        self::assertSame([['method:App\A::own'], ['method:App\A::own'], []], [$callers('A::save'), $callers('A::store'), $callers('B::named')]);
+        // No magic method answers here: the call fails before and after the rename, and stays visible.
+        self::assertSame(['method:App\Caller::run'], $callers('C::plain'));
+
+        foreach (['A::save', 'A::store', 'B::named'] as $method) {
+            $plan = (new MethodRenamePlanner())->plan($map, 'App\\' . $method, 'other');
+            self::assertNotContains('src/Caller.php', array_map(static fn ($edit): string => $edit->path, $plan->edits), $method);
+        }
+    }
+
     public function testParentInATraitNamesTheParentOfEveryClassThatUsesIt(): void
     {
         $map = $this->build([
@@ -653,6 +675,24 @@ final class TraitMemberTest extends TestCase
         self::assertNotContains('vendor/bin/phpunit tests/ATest.php --filter testWork', $report->suggestedTestCommands);
         self::assertContains('vendor/bin/phpunit tests/ATest.php', $report->suggestedTestCommands);
         self::assertSame('vendor/bin/phpunit tests/ZRealTest.php --filter testWork', $report->suggestedTestCommands[0]);
+    }
+
+    /** `Outer` replaces the test of `Checks`, so a class that only has `Outer` does not run it under that name. */
+    public function testATraitBetweenCanReplaceTheTestToo(): void
+    {
+        $test = 'final class %s extends \PHPUnit\Framework\TestCase { use %s }';
+        $report = (new TestDiscovery())->discover($this->build([
+            'src/A.php' => 'final class A { public function go(): void {} }',
+            'tests/Checks.php' => 'trait Checks { public function testWork(): void { (new A())->go(); } }',
+            'tests/Outer.php' => 'trait Outer { use Checks; public function testWork(): void {} }',
+            'tests/Pass.php' => 'trait Pass { use Checks; }',
+            'tests/AOuterTest.php' => sprintf($test, 'AOuterTest', 'Outer;'),
+            'tests/BothTest.php' => sprintf($test, 'BothTest', 'Outer, Pass { Pass::testWork insteadof Outer; }'),
+            'tests/PassTest.php' => sprintf($test, 'PassTest', 'Pass;'),
+        ]), 'App\A::go');
+
+        self::assertSame(['App\BothTest::testWork', 'App\PassTest::testWork', 'App\AOuterTest'], array_column($report->testCalls, 'test_symbol'));
+        self::assertNotContains('vendor/bin/phpunit tests/AOuterTest.php --filter testWork', $report->suggestedTestCommands);
     }
 
     public function testAPropertyThatATraitReadsIsRenamedOnlyWhenTheReadReachesNothingElse(): void
