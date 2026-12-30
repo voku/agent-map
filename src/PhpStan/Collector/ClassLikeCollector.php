@@ -8,6 +8,7 @@ use PhpParser\Node;
 use PHPStan\Analyser\Scope;
 use PHPStan\Collectors\Collector;
 use PHPStan\Node\InClassNode;
+use voku\AgentMap\PhpStan\Projection;
 use voku\AgentMap\PhpStan\TypeProjector;
 
 /**
@@ -24,7 +25,7 @@ final readonly class ClassLikeCollector implements Collector
     public function processNode(Node $node, Scope $scope): array
     {
         $class = $node->getClassReflection();
-        $kind = $class->isInterface() ? 'interface' : ($class->isTrait() ? 'trait' : ($class->isEnum() ? 'enum' : 'class'));
+        $kind = Projection::classKind($class);
 
         $parents = [];
         $parent = $class->getParentClass();

@@ -153,6 +153,7 @@ final class TestDiscovery
             $filesByPath[$f->path] = $f;
         }
 
+        $seenInstantiations = [];
         foreach (array_keys($allTargetIds) as $tid) {
             foreach ($map->incoming($tid, 'calls') as $rel) {
                 if (!$map->looksLikeTestPath($rel->file)) {
@@ -173,10 +174,12 @@ final class TestDiscovery
                 ];
             }
 
-            foreach ($map->incoming($tid, 'instantiates') as $rel) {
-                if (!$map->looksLikeTestPath($rel->file)) {
+            foreach ([...$map->incoming($tid, 'instantiates'), ...ConstructorSites::of($map, $tid)] as $rel) {
+                // One `new` reaches both a class and its constructor.
+                if (isset($seenInstantiations[$rel->id]) || !$map->looksLikeTestPath($rel->file)) {
                     continue;
                 }
+                $seenInstantiations[$rel->id] = true;
 
                 $testSymbol = $this->resolveEnclosingTestSymbol($rel, $filesByPath[$rel->file] ?? null);
                 $key = $testSymbol . '@' . $rel->file . ':' . $rel->lineStart . '->' . $tid;

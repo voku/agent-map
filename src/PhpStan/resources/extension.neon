@@ -1,5 +1,9 @@
 services:
     -
+        class: voku\AgentMap\PhpStan\ParameterDefaultVisitor
+        tags:
+            - phpstan.parser.richParserNodeVisitor
+    -
         class: voku\AgentMap\PhpStan\Collector\ClassLikeCollector
         tags:
             - phpstan.collector
@@ -53,6 +57,14 @@ services:
             - phpstan.collector
     -
         class: voku\AgentMap\PhpStan\Collector\StaticPropertyFetchCollector
+        tags:
+            - phpstan.collector
+    -
+        class: voku\AgentMap\PhpStan\Collector\ClassConstantDeclarationCollector
+        tags:
+            - phpstan.collector
+    -
+        class: voku\AgentMap\PhpStan\Collector\ClassConstantFetchCollector
         tags:
             - phpstan.collector
     -
