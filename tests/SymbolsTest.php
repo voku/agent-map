@@ -99,6 +99,103 @@ final class SymbolsTest extends TestCase
         self::assertSame([], $this->names('Nowhere'));
     }
 
+    /** Each name stands before a shorter one that fits worse, so every step of the order counts. */
+    public function testEveryStepOfTheOrder(): void
+    {
+        $this->write('Order.php', <<<'PHP'
+            namespace A { class USSE {} class UserSessionList {} class ussettle {} class MUsSe {} }
+            namespace B { class UsSettingsCollection {} class Holder { function UsSe() {} } }
+            namespace Z { trait UsSe {} }
+            PHP);
+        $this->build('structural');
+
+        self::assertSame(
+            ['trait:Z\UsSe', 'method:B\Holder::UsSe', 'class:A\USSE', 'class:B\UsSettingsCollection', 'class:A\UserSessionList', 'class:A\ussettle', 'class:A\MUsSe'],
+            array_values(array_filter($this->ids('UsSe'), static fn (string $id): bool => !str_contains($id, ':App\\Service\\'))),
+        );
+    }
+
+    public function testTheOwnerOfAMemberCountsMoreThanItsName(): void
+    {
+        $this->write('Shops.php', 'class Shop { function refind() {} } class ShopList { function find() {} }');
+        $this->build('structural');
+
+        self::assertSame(['method:Shop::refind', 'method:ShopList::find'], $this->ids('Shop::find'));
+    }
+
+    public function testANamespaceOfAnOwnerCounts(): void
+    {
+        $this->write('Bases.php', 'namespace App\A { class Base { function name() {} } } namespace App\B { class Base { function name() {} } } namespace A\App\B { class Base { function name() {} } }');
+        $this->build('structural');
+
+        self::assertSame(['method:App\B\Base::name', 'method:A\App\B\Base::name'], $this->ids('App\B\Base::name'));
+        self::assertSame(['class:App\B\Base', 'class:A\App\B\Base'], $this->ids('App\B\Base'));
+        self::assertSame([], $this->ids('App\Z\Base::name'));
+        self::assertCount(3, $this->ids('Base::name'));
+    }
+
+    public function testAPropertyOfATraitIsFoundInTheTrait(): void
+    {
+        $this->write('Inner.php', 'namespace T; trait Inner { protected $deep = 1; }');
+        $this->write('Loggy.php', 'namespace T; trait Loggy { use Inner; protected $logged = []; }');
+        $this->write('Users.php', 'namespace T; class One { use Loggy; private $own = 1; function f() { return $this->logged; } } class Two { use Loggy; }');
+        $this->build('phpstan');
+
+        foreach (['logged', '$logged', 'Loggy::logged', 'One::logged'] as $query) {
+            $symbols = $this->search($query)['symbols'];
+            self::assertSame([['property:T\Loggy::$logged', 'T\Loggy', 'src/Loggy.php']], array_map(static fn (array $symbol): array => [$symbol['id'], $symbol['owner'], $symbol['file']], $symbols), $query);
+        }
+        self::assertSame(['property:T\Inner::$deep'], $this->ids('deep'));
+        self::assertSame(['property:T\One::$own'], $this->ids('own'));
+    }
+
+    public function testAMapFromBeforeARenameDoesNotReadTheWholeProject(): void
+    {
+        for ($i = 0; $i < 60; ++$i) {
+            $this->write(sprintf('Many%02d.php', $i), sprintf('class Many%02d { function lookedFor() {} }', $i));
+        }
+        $this->build('structural');
+        for ($i = 0; $i < 60; ++$i) {
+            $this->write(sprintf('Many%02d.php', $i), sprintf('class Many%02d { function renamed() {} }', $i));
+        }
+        // Files without the name are not even parsed, so all of them can be looked at.
+        $matches = $this->search('lookedFor');
+        self::assertSame(['structural_only_map', [], 0], [$matches['reason'], $matches['symbols'], $matches['symbols_omitted']]);
+
+        for ($i = 0; $i < 60; ++$i) {
+            $this->write(sprintf('Many%02d.php', $i), sprintf('class Many%02d { function renamed() { return $this->lookedFor(); } }', $i));
+        }
+        $matches = $this->search('lookedFor');
+        self::assertSame(['partial', 'too_many_files', [], 20], [$matches['status'], $matches['reason'], $matches['symbols'], $matches['symbols_omitted']]);
+    }
+
+    public function testAFunctionDoesNotHideATypeOfItsName(): void
+    {
+        $this->write('a_functions.php', 'namespace N; function user() {}');
+        $this->write('b_class.php', 'namespace N; class user { function go() {} }');
+        $this->build('structural');
+
+        self::assertSame(['class:N\user', 'function:N\user'], $this->ids('N\user'));
+        self::assertSame(['method:N\user::go'], $this->ids('user::go'));
+    }
+
+    public function testTheKindIsWhatTheTextSays(): void
+    {
+        $this->write('Suit.php', 'enum Suit { case Hearts; const Best = self::Hearts; }');
+        $this->build('phpstan');
+
+        self::assertSame(['enum_case', 'class_constant'], [$this->search('Hearts')['symbols'][0]['kind'], $this->search('Best')['symbols'][0]['kind']]);
+        // On the way to `Suit::` and `$suit->`.
+        self::assertSame(['Suit', 'Suit'], [$this->names('Suit:')[0], $this->names('Suit-')[0]]);
+    }
+
+    public function testMarkdownHasTheMatches(): void
+    {
+        [$exit, $output] = $this->invoke(['symbols', 'UserServiceF', '--format=markdown']);
+
+        self::assertSame([0, "## Symbols\n\nPartial: structural_only_map\nsrc/UserService.php:23  interface:App\\Service\\UserServiceFactory\n"], [$exit, $output]);
+    }
+
     public function testAMemberIsFoundAloneAndByItsOwner(): void
     {
         $this->build('phpstan');
@@ -168,7 +265,7 @@ final class SymbolsTest extends TestCase
 
     public function testNothingToLookForIsAnError(): void
     {
-        foreach (['\\', '::', '$', '()'] as $query) {
+        foreach (['\\', '::', '$', '()', str_repeat('A', 201)] as $query) {
             self::assertSame([1, ''], $this->invoke(['symbols', $query, '--format=json']), $query);
         }
     }
@@ -181,6 +278,17 @@ final class SymbolsTest extends TestCase
         [$exit] = $this->invoke(['build', '--paths=src', '--backend=' . $backend]);
         self::assertSame(0, $exit);
         IndexReader::clearCache();
+    }
+
+    private function write(string $name, string $code): void
+    {
+        file_put_contents($this->root . '/src/' . $name, "<?php\n" . $code . "\n");
+    }
+
+    /** @return list<string> */
+    private function ids(string ...$arguments): array
+    {
+        return array_column($this->search(...$arguments)['symbols'], 'id');
     }
 
     /** @return list<string> */

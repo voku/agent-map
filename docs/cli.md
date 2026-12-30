@@ -76,9 +76,34 @@ For a search that answers while somebody types. It finds types, functions, metho
 | `UserService`, `userserv`, `service` | the name, its start, or a part of it |
 | `US`, `UsSe` | capitals that start words of the name |
 | `UserService::find`, `::find` | a member of that type, or of any type |
-| `App\Service\User` | a type or function of a namespace |
+| `App\Service\User`, `App\Service\User::find` | a type or function of a namespace, or a member of a type in there |
 
-The best match comes first: the name itself, then its start, its capitals, its start in another case, and a part of it. `symbols_omitted` counts the matches beyond `--limit`. The names come from the map and the lines from the current text, so a declaration written after the last build is missing and a removed one is not listed. `status` is `partial` with the `reason` `no_map`, `map_of_other_builder`, or `structural_only_map`: such a map has no properties and constants. Unlike `query`, which prints whole files with everything they declare, each result is one place.
+```json
+{
+  "type": "symbol_matches",
+  "schema_version": "1.0",
+  "query": "UserServ",
+  "status": "complete",
+  "reason": null,
+  "symbols": [
+    {"id": "class:App\\Service\\UserService", "kind": "class", "name": "UserService", "owner": null, "file": "src/Service/UserService.php", "line": 12}
+  ],
+  "symbols_omitted": 0
+}
+```
+
+`id` is the id other commands use, `kind` what the current text declares (`enum_case` has the id of a `class_constant`), and `owner` the type of a member. A property of a trait has the trait as its owner.
+
+The best match comes first: the name itself, then its start, its capitals, its start in another case, and a part of it. The same map and text always give the same order. `symbols_omitted` counts the names of the map that fit beyond `--limit`; they are not looked up, so some may be gone. The names come from the map and the lines from the current text, so a declaration written after the last build is missing, as is one in a file that is not valid PHP at the moment, and a removed one is not listed. PHPStan reports the properties of a trait only where a class uses it, so those of an unused trait are missing too.
+
+| `reason` of a `partial` answer | What is missing |
+|---|---|
+| `no_map` | everything |
+| `map_of_other_builder` | names another version of agent-map did not record, until the next `refresh` |
+| `structural_only_map` | properties and constants, for lack of PHPStan |
+| `too_many_files` | the rest of the names: 40 files no longer had what the map says, so the search ended; `refresh` the map |
+
+Unlike `query`, which prints whole files with everything they declare, each result is one place.
 
 ## Search when the target is not yet known
 

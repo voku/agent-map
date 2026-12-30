@@ -8,16 +8,27 @@ use InvalidArgumentException;
 use voku\AgentMap\Index\AgentMapIndex;
 use voku\AgentMap\Index\BuilderDigest;
 use voku\AgentMap\IO\FilesystemPath;
+use voku\AgentMap\IO\PhpFileFinder;
 
 /**
  * Finds a declaration by its name while somebody types it: `UserService`, a part of it, its capitals `US`, or
  * `UserService::find` for a member.
  *
  * Names come from the map, lines from the current text. A name that text no longer has is left out.
+ *
+ * `full` is the name with its namespace.
+ *
+ * @phpstan-type Declared array{kind: string, name: string, owner: ?string, full: string}
  */
 final readonly class SymbolFinder
 {
-    private DeclarationLocator $locator;
+    /** Longer than any name somebody types. */
+    private const LONGEST = 200;
+
+    /** So many files are parsed without finding the name in them. A map from before a rename could lead to thousands. */
+    private const FILES_IN_VAIN = 40;
+
+    private string $root;
 
     /** @param ?AgentMapIndex $index null when the project has no map */
     public function __construct(string $root, private ?AgentMapIndex $index)
@@ -26,25 +37,31 @@ final readonly class SymbolFinder
         if ($real === false) {
             throw new InvalidArgumentException('The project root does not exist: ' . $root);
         }
-        $this->locator = new DeclarationLocator(FilesystemPath::normalize($real), $index);
+        $this->root = FilesystemPath::normalize($real);
     }
 
     public function find(string $query, int $limit = 20): SymbolMatches
     {
         $query = trim($query);
-        $parts = preg_split('~::|->~', (string) preg_replace('~\(.*\z~s', '', $query), 2);
+        // `find()` is `find`, and `Name:` is on its way to `Name::`.
+        $parts = preg_split('~::|->~', (string) preg_replace('~\(.*\z|(?<!:):\z|-\z~s', '', $query), 2);
         $parts = array_map(static fn (string $part): string => ltrim(trim($part), '\\$'), $parts === false ? [$query] : $parts);
         if (implode('', $parts) === '') {
             throw new InvalidArgumentException('Type a part of a name to look for.');
+        }
+        if (strlen($query) > self::LONGEST) {
+            throw new InvalidArgumentException(sprintf('No name is looked up by more than %d bytes.', self::LONGEST));
         }
         if ($this->index === null) {
             return new SymbolMatches($query, 'no_map', [], 0);
         }
 
-        $declarations = $this->declarations($this->index);
+        $locator = new DeclarationLocator($this->root, $this->index);
+        $traits = $this->traits($this->index);
+        $declarations = $this->declarations($this->index, $traits);
         $order = [];
         foreach ($declarations as $id => $declared) {
-            $rank = count($parts) === 1 ? $this->rank($id, $declared, $parts[0]) : $this->memberRank($declared, $parts[0], $parts[1]);
+            $rank = count($parts) === 1 ? $this->rank($declared, $parts[0]) : $this->memberRank($declared, $parts[0], $parts[1]);
             if ($rank !== null) {
                 // Of names that fit equally well, a type before a member and a short one before a long one.
                 $order[$id] = [$rank, $declared['owner'] === null ? 0 : 1, strlen($declared['name']), $id];
@@ -54,69 +71,143 @@ final readonly class SymbolFinder
 
         $symbols = [];
         $looked = 0;
+        $tooMany = false;
         foreach ($order as $id => $_) {
             if (count($symbols) >= $limit) {
                 break;
             }
+            if ($locator->parsed() - count($symbols) >= self::FILES_IN_VAIN) {
+                $tooMany = true;
+                break;
+            }
             ++$looked;
-            $target = $this->locator->locate($id);
+            $declared = $declarations[$id];
+            $target = null;
+            // First in the traits, which are few: the classes that use one can be many. PHP lets such a class repeat the
+            // property only unchanged.
+            foreach ($this->traitsOf($declared, $traits) as $trait) {
+                $target = $locator->locate('property:' . $trait . '::$' . $declared['name']);
+                if ($target !== null) {
+                    $id = $target['id'];
+                    $declared['owner'] = $trait;
+                    break;
+                }
+            }
+            $target ??= $locator->locate($id);
             if ($target !== null) {
-                $symbols[] = ['id' => $id, ...$declarations[$id], 'file' => $target['file'], 'line' => $target['line']];
+                $symbols[$id] = ['id' => $id, 'kind' => $locator->kind($id) ?? $declared['kind'], 'name' => $declared['name'], 'owner' => $declared['owner'], 'file' => $target['file'], 'line' => $target['line']];
             }
         }
         $builder = $this->index->fingerprint?->builderDigest;
         $reason = match (true) {
+            $tooMany => 'too_many_files',
             $builder !== null && $builder !== BuilderDigest::current() => 'map_of_other_builder',
             str_ends_with($this->index->backend, '+structural-only') => 'structural_only_map',
             default => null,
         };
 
-        return new SymbolMatches($query, $reason, $symbols, count($order) - $looked);
+        return new SymbolMatches($query, $reason, array_values($symbols), count($order) - $looked);
     }
 
-    /** @return array<string, array{kind: string, name: string, owner: ?string}> by symbol id */
-    private function declarations(AgentMapIndex $index): array
+    /**
+     * @param array<string, list<string>> $traits
+     * @return array<string, Declared> by symbol id
+     */
+    private function declarations(AgentMapIndex $index, array $traits): array
     {
         $declarations = [];
         foreach ($index->relations as $relation) {
-            if ($relation->kind !== 'defines' && !str_starts_with($relation->kind, 'declares_')) {
+            if (($relation->kind !== 'defines' && !str_starts_with($relation->kind, 'declares_')) || !PhpFileFinder::isPhpSource($relation->file)) {
                 continue;
             }
             foreach ($relation->targetIds as $id) {
                 [$kind, $identity] = [...explode(':', $id, 2), ''];
                 $member = strpos($identity, '::');
-                $declarations[$id] = [
+                $declared = $declarations[$id] = [
                     'kind' => $kind,
                     'name' => $member === false ? $this->shortName($identity) : ltrim(substr($identity, $member + 2), '$'),
                     'owner' => $member === false ? null : substr($identity, 0, $member),
+                    'full' => $identity,
                 ];
+                foreach ($this->traitsOf($declared, $traits) as $trait) {
+                    $declarations['property:' . $trait . '::$' . $declared['name']] = ['owner' => $trait] + $declared;
+                }
             }
         }
 
         return $declarations;
     }
 
-    /** @param array{kind: string, name: string, owner: ?string} $declared */
-    private function rank(string $id, array $declared, string $term): ?int
+    /** @return array<string, list<string>> the traits of every type that uses some, also those of its traits */
+    private function traits(AgentMapIndex $index): array
     {
-        if (!str_contains($term, '\\')) {
-            return $this->fit($declared['name'], $term);
+        $uses = [];
+        foreach ($index->files as $file) {
+            foreach ($file->symbols as $symbol) {
+                if ($symbol->uses !== [] && PhpFileFinder::isPhpSource($file->path)) {
+                    $uses[ltrim($symbol->fqn, '\\')] = array_map(static fn (string $trait): string => ltrim($trait, '\\'), $symbol->uses);
+                }
+            }
+        }
+        $all = [];
+        foreach ($uses as $type => $traits) {
+            for ($i = 0; $i < count($traits); ++$i) {
+                $traits = array_values(array_unique([...$traits, ...$uses[$traits[$i]] ?? []]));
+            }
+            $all[$type] = $traits;
+        }
+
+        return $all;
+    }
+
+    /**
+     * The map gives a property of a trait to every class that uses the trait, and not to the trait.
+     *
+     * @param Declared $declared
+     * @param array<string, list<string>> $traits
+     * @return list<string> the traits that can be what declares it
+     */
+    private function traitsOf(array $declared, array $traits): array
+    {
+        return $declared['kind'] === 'property' ? $traits[$declared['owner'] ?? ''] ?? [] : [];
+    }
+
+    /** @param Declared $declared */
+    private function rank(array $declared, string $term): ?int
+    {
+        if ($declared['owner'] === null) {
+            return $this->qualifiedFit($declared['full'], $term);
         }
 
         // A term with a namespace means a type or a function, as in a `use` line.
-        return $declared['owner'] === null && stripos($id, $term) !== false ? $this->fit($declared['name'], $this->shortName($term)) : null;
+        return str_contains($term, '\\') ? null : $this->fit($declared['name'], $term);
     }
 
-    /** @param array{kind: string, name: string, owner: ?string} $declared */
+    /** @param Declared $declared */
     private function memberRank(array $declared, string $owner, string $member): ?int
     {
         if ($declared['owner'] === null) {
             return null;
         }
-        $ownerFit = $owner === '' ? 0 : $this->fit($this->shortName($declared['owner']), $this->shortName($owner));
+        $ownerFit = $owner === '' ? 0 : $this->qualifiedFit($declared['owner'], $owner);
         $memberFit = $member === '' ? 0 : $this->fit($declared['name'], $member);
 
         return $ownerFit === null || $memberFit === null ? null : $ownerFit * 10 + $memberFit;
+    }
+
+    /** As `fit`, for a name with its namespace. A term that has one too fits only in there. */
+    private function qualifiedFit(string $name, string $term): ?int
+    {
+        $fit = $this->fit($this->shortName($name), $this->shortName($term));
+        if ($fit === null || !str_contains($term, '\\')) {
+            return $fit;
+        }
+
+        return match (true) {
+            $name === $term => 0,
+            stripos($name, $term) !== false => max(1, $fit),
+            default => null,
+        };
     }
 
     /** @return ?int 0 for the name itself, more the worse it fits, null when it does not */

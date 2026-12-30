@@ -20,8 +20,8 @@ final class DeclarationLocator
     /** @var array<string, ?SourceNames> */
     private array $names = [];
 
-    /** @var array<string, ?Target> */
-    private array $targets = [];
+    /** @var array<string, ?array{target: Target, kind: string}> */
+    private array $found = [];
 
     /** @param string $root normalized real path */
     public function __construct(private readonly string $root, private readonly ?AgentMapIndex $index)
@@ -31,11 +31,19 @@ final class DeclarationLocator
     /** @return ?Target null when the map or the current text of its file has no such declaration */
     public function locate(string $id): ?array
     {
-        if (!array_key_exists($id, $this->targets)) {
-            $this->targets[$id] = $this->find($id);
-        }
+        return $this->declaration($id)['target'] ?? null;
+    }
 
-        return $this->targets[$id];
+    /** What the declaration is in the current text, for example `enum_case` for the id of a `class_constant`. */
+    public function kind(string $id): ?string
+    {
+        return $this->declaration($id)['kind'] ?? null;
+    }
+
+    /** How many files were parsed so far, which is what makes a lookup slow. */
+    public function parsed(): int
+    {
+        return count($this->names);
     }
 
     /** @throws RuntimeException when the text is not valid PHP */
@@ -56,7 +64,17 @@ final class DeclarationLocator
         return $source === false ? null : $source;
     }
 
-    /** @return ?Target */
+    /** @return ?array{target: Target, kind: string} */
+    private function declaration(string $id): ?array
+    {
+        if (!array_key_exists($id, $this->found)) {
+            $this->found[$id] = $this->find($id);
+        }
+
+        return $this->found[$id];
+    }
+
+    /** @return ?array{target: Target, kind: string} */
     private function find(string $id): ?array
     {
         $separator = strpos($id, ':');
@@ -77,20 +95,28 @@ final class DeclarationLocator
         if ($kind === 'method' || $kind === 'function') {
             $key .= '()';
         }
-        $declaration = $this->namesOf($symbol['file']->path)?->declarations[$key] ?? null;
+        $written = substr($key, (int) max(strrpos($key, '\\'), strrpos($key, ':')));
+        $declaration = $this->namesOf($symbol['file']->path, trim($written, '\\:$()'))?->declarations[$key] ?? null;
         if ($declaration === null) {
             return null;
         }
 
-        return ['id' => $kind === 'type' ? $symbol['symbol']->id() : $id, 'file' => $symbol['file']->path, 'line' => $declaration['token']['line']];
+        return [
+            'target' => ['id' => $kind === 'type' ? $symbol['symbol']->id() : $id, 'file' => $symbol['file']->path, 'line' => $declaration['token']['line']],
+            'kind' => $declaration['kind'],
+        ];
     }
 
-    private function namesOf(string $file): ?SourceNames
+    /** @param string $written a name without which the file is of no interest, and is not parsed */
+    private function namesOf(string $file, string $written): ?SourceNames
     {
         if (!array_key_exists($file, $this->names)) {
             $source = PhpFileFinder::isPhpSource($file) ? $this->source($file) : null;
+            if ($source === null || !str_contains($source, $written)) {
+                return null;
+            }
             try {
-                $this->names[$file] = $source === null ? null : new SourceNames($source);
+                $this->names[$file] = new SourceNames($source);
             } catch (RuntimeException) {
                 // Somebody is editing that file. Its names come back when it is valid again.
                 $this->names[$file] = null;

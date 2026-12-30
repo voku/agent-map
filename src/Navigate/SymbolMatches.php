@@ -16,7 +16,7 @@ final readonly class SymbolMatches
     /**
      * @param ?string $reason why the answer is partial, null when it is complete
      * @param list<Symbol> $symbols
-     * @param int $omitted further names that fit
+     * @param int $omitted further names of the map that fit; they were not looked up in the current text, so some may be gone
      */
     public function __construct(
         public string $query,

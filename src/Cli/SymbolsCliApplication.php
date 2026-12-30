@@ -38,7 +38,11 @@ final readonly class SymbolsCliApplication
             $options = CliOptions::parse(array_slice($argv, 1), $this->artifacts, $this->defaultRoot);
             $index = is_file($options->index) ? (new IndexReader())->readForRoot($options->index, $options->root) : null;
             $matches = (new SymbolFinder($options->root, $index))->find((string) $options->argument, $options->limit);
-            echo $options->format === 'text' ? $this->text($matches) : (new OutputFormatter())->render($matches->toArray(), $options->format);
+            echo match ($options->format) {
+                'text' => $this->text($matches),
+                'markdown' => "## Symbols\n\n" . $this->text($matches),
+                default => (new OutputFormatter())->render($matches->toArray(), $options->format),
+            };
 
             return 0;
         } catch (Throwable $throwable) {
@@ -58,7 +62,7 @@ final readonly class SymbolsCliApplication
             $text .= "No name fits.\n";
         }
 
-        return $matches->omitted === 0 ? $text : $text . sprintf("%d more (--limit).\n", $matches->omitted);
+        return $matches->omitted === 0 ? $text : $text . sprintf("Up to %d more (--limit).\n", $matches->omitted);
     }
 
     private function help(): string
@@ -66,9 +70,11 @@ final readonly class SymbolsCliApplication
         return 'Usage: ' . $this->commandPrefix . " symbols <name> [--root=.] [--index=PATH] [--limit=20] [--format=text|json|markdown|toon] [--json]\n\n"
             . "Find types, functions, methods, properties and constants of PHP files by a part of their name, best match first:\n"
             . "UserService, userserv, the capitals US or UsSe, App\\Service\\User, or UserService::find for a member.\n"
-            . "Lines are read from the current text. A declaration written after the last build is missing.\n"
+            . "Lines are read from the current text. A declaration written after the last build is missing, and so is one in a\n"
+            . "file that is not valid PHP at the moment.\n"
             . "The answer is `partial` without a map (no_map), with one that other mapping code built (map_of_other_builder),\n"
-            . "or with one that knows no properties and constants (structural_only_map).\n"
+            . "with one that knows no properties and constants (structural_only_map), or when many files no longer have the names\n"
+            . "the map says they have (too_many_files): `refresh` helps.\n"
             . "The map is read, never refreshed.\n\n"
             . "Example:\n  " . $this->commandPrefix . " symbols UserService --format=json\n";
     }

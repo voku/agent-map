@@ -151,7 +151,11 @@ final class AgentMapIndexLookup
             $this->symbolsByFqn = [];
             foreach ($index->files as $file) {
                 foreach ($file->symbols as $symbol) {
-                    $this->symbolsByFqn[ltrim($symbol->fqn, '\\')] ??= ['file' => $file, 'symbol' => $symbol];
+                    // A function may have the name of a type. This is the lookup of types, so the type wins.
+                    $known = $this->symbolsByFqn[$name = ltrim($symbol->fqn, '\\')] ?? null;
+                    if ($known === null || ($known['symbol']->kind === 'function' && $symbol->kind !== 'function')) {
+                        $this->symbolsByFqn[$name] = ['file' => $file, 'symbol' => $symbol];
+                    }
                 }
             }
         }
