@@ -6,10 +6,13 @@ namespace voku\AgentMap\PhpStan\Collector;
 
 use PhpParser\Node;
 use PhpParser\Node\Stmt\ClassConst;
+use PhpParser\Node\Stmt\ClassLike;
 use PhpParser\Node\Stmt\EnumCase;
 use PHPStan\Analyser\Scope;
 use PHPStan\Collectors\Collector;
 use PHPStan\Node\InClassNode;
+use PHPStan\Reflection\ClassReflection;
+use voku\AgentMap\PhpStan\DeclaredMember;
 
 /**
  * Publishes the class constants and enum cases that a class-like declares itself.
@@ -26,10 +29,15 @@ final readonly class ClassConstantDeclarationCollector implements Collector
     /** @return array<string, mixed>|null */
     public function processNode(Node $node, Scope $scope): ?array
     {
-        $class = $node->getOriginalNode();
-        $className = $node->getClassReflection()->getName();
+        return self::record($node->getClassReflection(), $node->getOriginalNode(), DeclaredMember::file($scope));
+    }
+
+    /** @return array<string, mixed>|null */
+    public static function record(ClassReflection $class, ClassLike $declaration, string $file): ?array
+    {
+        $className = $class->getName();
         $targets = [];
-        foreach ($class->stmts as $statement) {
+        foreach ($declaration->stmts as $statement) {
             if ($statement instanceof EnumCase) {
                 $targets[] = 'class_constant:' . $className . '::' . $statement->name->toString();
             } elseif ($statement instanceof ClassConst) {
@@ -49,9 +57,9 @@ final readonly class ClassConstantDeclarationCollector implements Collector
             'kind' => 'declares_class_constant',
             'source_id' => 'type:' . $className,
             'target_ids' => $targets,
-            'file' => $scope->getFile(),
-            'line_start' => $class->getStartLine(),
-            'line_end' => $class->getEndLine(),
+            'file' => $file,
+            'line_start' => $declaration->getStartLine(),
+            'line_end' => $declaration->getEndLine(),
             'resolution' => 'phpstan_resolved',
             'receiver_type' => $className,
             'result_type' => null,

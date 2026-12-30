@@ -153,48 +153,36 @@ final class TestDiscovery
             $filesByPath[$f->path] = $f;
         }
 
-        $seenInstantiations = [];
-        foreach (array_keys($allTargetIds) as $tid) {
-            foreach ($map->incoming($tid, 'calls') as $rel) {
-                if (!$map->looksLikeTestPath($rel->file)) {
-                    continue;
+        $record = function (RelationEntry $relation, string $targetId, string $kind) use ($map, $filesByPath, &$testCalls): void {
+            foreach ($this->callSites($map, $relation, $filesByPath) as [$symbol, $file, $line]) {
+                if ($map->looksLikeTestPath($file)) {
+                    $testCalls[$symbol . '@' . $file . ':' . $line . '->' . $targetId] = [
+                        'test_symbol' => $symbol,
+                        'test_file' => $file,
+                        'line' => $line,
+                        'target_symbol' => $this->cleanTargetSymbolId($targetId),
+                        'kind' => $kind,
+                    ];
                 }
-
-                $testSymbol = $this->resolveEnclosingTestSymbol($rel, $filesByPath[$rel->file] ?? null);
-                $key = $testSymbol . '@' . $rel->file . ':' . $rel->lineStart . '->' . $tid;
-
-                $targetDisplay = $this->cleanTargetSymbolId($tid);
-
-                $testCalls[$key] = [
-                    'test_symbol' => $testSymbol,
-                    'test_file' => $rel->file,
-                    'line' => $rel->lineStart,
-                    'target_symbol' => $targetDisplay,
-                    'kind' => 'call',
-                ];
             }
+        };
 
-            $constructorSites = ConstructorSites::of($map, $tid);
-            foreach ([...$map->incoming($tid, 'instantiates'), ...$constructorSites] as $rel) {
-                // One `new` reaches both a class and its constructor. It is listed for the class, or for each of
-                // several classes it can create.
-                if (($constructorSites !== [] && isset($seenInstantiations[$rel->id])) || !$map->looksLikeTestPath($rel->file)) {
-                    continue;
+        $constructorSites = [];
+        foreach (array_keys($allTargetIds) as $tid) {
+            foreach ($map->incoming($tid, 'calls') as $relation) {
+                $record($relation, $tid, 'call');
+            }
+            foreach ($map->incoming($tid, 'instantiates') as $relation) {
+                $record($relation, $tid, 'instantiation');
+            }
+            $constructorSites[$tid] = ConstructorSites::of($map, $tid);
+        }
+        foreach ($constructorSites as $tid => $relations) {
+            foreach ($relations as $relation) {
+                // One `new` reaches a class and its constructor. The constructor is listed only if no class is.
+                if (array_intersect_key(array_flip($relation->targetIds), $allTargetIds) === []) {
+                    $record($relation, $tid, 'instantiation');
                 }
-                $seenInstantiations[$rel->id] = true;
-
-                $testSymbol = $this->resolveEnclosingTestSymbol($rel, $filesByPath[$rel->file] ?? null);
-                $key = $testSymbol . '@' . $rel->file . ':' . $rel->lineStart . '->' . $tid;
-
-                $targetDisplay = $this->cleanTargetSymbolId($tid);
-
-                $testCalls[$key] = [
-                    'test_symbol' => $testSymbol,
-                    'test_file' => $rel->file,
-                    'line' => $rel->lineStart,
-                    'target_symbol' => $targetDisplay,
-                    'kind' => 'instantiation',
-                ];
             }
         }
 
@@ -258,6 +246,40 @@ final class TestDiscovery
             companionTestFiles: $companionList,
             suggestedTestCommands: $suggestedCommands,
         );
+    }
+
+    /**
+     * Where the relation runs. A trait does not run by itself: its call belongs to every class that uses the trait, and
+     * only that class can be a test. A class with its own method of that name counts too: an alias can still run this one.
+     *
+     * @param array<string, FileEntry> $filesByPath
+     * @return list<array{string, string, int}> symbol, file and line
+     */
+    private function callSites(AgentMapIndex $map, RelationEntry $relation, array $filesByPath): array
+    {
+        $method = $map->resolvedMethodById($relation->sourceId);
+        if ($method === null || $method->owner->kind !== 'trait') {
+            return [[$this->resolveEnclosingTestSymbol($relation, $filesByPath[$relation->file] ?? null), $relation->file, $relation->lineStart]];
+        }
+
+        $sites = [];
+        $seen = [];
+        for ($traits = [$method->owner->id()]; $traits !== [];) {
+            foreach ($map->incoming((string) array_shift($traits), 'uses_trait') as $use) {
+                $user = $map->symbolById($use->sourceId);
+                if ($user === null || isset($seen[$use->sourceId])) {
+                    continue;
+                }
+                $seen[$use->sourceId] = true;
+                if ($user['symbol']->kind === 'trait') {
+                    $traits[] = $use->sourceId;
+                } else {
+                    $sites[] = [$user['symbol']->fqn . '::' . $method->method->name, $user['file']->path, $user['symbol']->lineStart];
+                }
+            }
+        }
+
+        return $sites;
     }
 
     private function resolveEnclosingTestSymbol(RelationEntry $rel, ?FileEntry $file): string

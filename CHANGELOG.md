@@ -4,6 +4,23 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Fixed
+
+- Methods and constants that come from a trait are in the graph under the trait that declares them. Before, `$order->save()` pointed to `Order::save`, a method that no file declares, so `callers`, `impact` and `tests` of the trait method found nothing. This covers aliases, `insteadof`, nested traits, static calls, constants such as `Order::LIMIT`, and constructors. A map of Carbon had 9,639 relation ends without a declaration for this reason; 104 are left, all of them `@method` names.
+- The body of a trait method is recorded once, in the file of the trait. Before, each class that uses the trait had its own copy, with the file of the class and the line of the trait. A call that reaches a different method per class lists all of them. Rename plans for a member that a trait calls or reads now work if only one class uses the trait, and otherwise say what else the call reaches; before, they failed with "Cannot map method call evidence".
+- `overrides` covers every method that a class provides for something it promises. Before, the map knew only methods written in the class itself, and only one promise each. Now it also knows an inherited method or one of a trait that implements an interface, a second interface, a method that both a parent class and an interface declare, and an abstract method of a trait, also of one outside the map. `rename-plan` left these places behind and still said `safe`. `method-removal-plan` is `blocked` for a method that a trait requires.
+- `rename-plan`, `property-rename-plan` and `class-constant-rename-plan` are `blocked` if a trait of the class, or a trait of that trait, already brings the new name. For methods this includes aliases, and for a constant of a trait the classes that use it. `class-constant-rename-plan` is also `blocked` if the class, or a class that uses the trait, inherits a constant of that name. The plan was `safe`, and the class did not load or ran another method afterwards.
+- `build --merge` for a trait, or for a class that uses one, also rebuilds the trait and its other users. What the body of a trait reaches depends on all of them.
+- `build --merge` with a new `--exclude` removes the files it matches from the map. The rule was recorded, but the files stayed in the map until the next full build.
+- `rename-plan` and `property-rename-plan` report `$value::save()` and `$value::$label` on an unknown receiver as `unresolved_receiver`, and `static::save()` if only a subclass has `save()`. They were left out, so the plan was `safe`.
+- `class-constant-rename-plan` no longer edits `self::NAME` in an anonymous class inside the class. It reads a constant of the anonymous class, so the edit broke it. The plan now reports it for review.
+- `$this::NAME`, `(new static())::NAME` and `$object::NAME` are `dynamic` like `static::NAME`, because a subclass can declare its own constant. For a union such as `Leaf|Open`, each class has to rule that out. `@final` in a comment no longer makes such a read certain; only the keyword does.
+- `tests` lists a `new` once. For a file with a class and its subclass it could appear twice, and of several constructors only the first was named.
+
+Run `build` once after the update, as for 0.26.22.
+
 ## 0.26.22 - 2026-12-30
 
 ### Added

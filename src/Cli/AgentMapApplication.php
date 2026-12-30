@@ -1123,7 +1123,8 @@ final readonly class AgentMapApplication
         if ($incoming && $method->file->language === SourceLanguage::PHP) {
             foreach ($index->relations as $relation) {
                 if ($relation->kind === 'calls' && $relation->resolution === 'dynamic' && $relation->memberName !== null
-                    && strcasecmp($relation->memberName, $method->method->name) === 0) {
+                    && strcasecmp($relation->memberName, $method->method->name) === 0
+                    && !in_array($method->id, $relation->targetIds, true)) {
                     $unresolved[] = $relation;
                 }
             }

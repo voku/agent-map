@@ -136,7 +136,10 @@ final class ClassConstantAccessTest extends TestCase
         ], $reads, '`Limits::class` reads no constant');
     }
 
-    /** A subclass can declare its own constant, so `static::` is certain only where that is impossible. */
+    /**
+     * The class that runs decides what `static::NAME` and `$object::NAME` read, and a subclass can declare its own
+     * constant. The read is certain only where PHP itself rules that out.
+     */
     public function testALateBoundReadIsNotCertain(): void
     {
         file_put_contents($this->root . '/src/Late.php', <<<'PHP'
@@ -144,50 +147,124 @@ final class ClassConstantAccessTest extends TestCase
 
             namespace App;
 
-            class Base
+            interface Named { public const TITLE = 'title'; final public const KIND = 'kind'; }
+
+            class Base implements Named
             {
                 public const NAME = 'base';
                 final public const FIXED = 'fixed';
+                /** @final */
+                public const SOFT = 'soft';
+                private const SECRET = 'secret';
 
-                public function late(): string
-                {
-                    return static::NAME;
-                }
+                public function late(): string { return static::NAME; }
+                public function upperCase(): string { return STATIC::NAME; }
+                public function ofThis(): string { return $this::NAME; }
+                public function ofNewStatic(): string { return (new static())::NAME; }
+                public function ofAnother(self $other): string { return $other::NAME; }
+                public function inClosure(): \Closure { return static fn (): string => static::NAME; }
+                public function ofInterface(): string { return static::TITLE; }
+                public function ofPrivate(): string { return static::SECRET; }
+                public function softConstant(): string { return static::SOFT; }
 
-                public function own(): string
-                {
-                    return self::NAME;
-                }
-
-                public function fixed(): string
-                {
-                    return static::FIXED;
-                }
+                public function own(): string { return self::NAME; }
+                public function named(): string { return Base::NAME; }
+                public function fixed(): string { return static::FIXED; }
+                public function fixedOfInterface(): string { return static::KIND; }
             }
+
+            /** @final */
+            class Soft extends Base
+            {
+                public function inherited(): string { return static::NAME; }
+                public function ofParent(): string { return parent::NAME; }
+            }
+
+            trait Reads
+            {
+                public function inTrait(): string { return static::NAME; }
+            }
+
+            class Open extends Base { use Reads; }
 
             final class Leaf extends Base
             {
-                public function leaf(): string
-                {
-                    return static::NAME;
-                }
+                public function leaf(self $other): string { return static::NAME . $this::NAME . $other::NAME; }
+                public function ofFinalUnion(Leaf|Twig $any): string { return $any::NAME; }
+                public function ofUnion(Leaf|Open $any): string { return $any::NAME; }
+                public function ofUnionWithFinalLast(Open|Zoned $any): string { return $any::NAME; }
+                public function ofUnionWithoutIt(Leaf|\stdClass $any): string { return $any::NAME; }
+            }
+
+            final class Twig extends Base {}
+
+            final class Zoned extends Base {}
+
+            enum Suit
+            {
+                case Heart;
+                public const WILD = self::Heart;
+                public function wild(): self { return static::WILD; }
             }
             PHP);
 
         $reads = [];
-        foreach ($this->map()->relations as $relation) {
+        $map = $this->map();
+        foreach ($map->relations as $relation) {
             if ($relation->kind === 'class_constant_access' && $relation->file === 'src/Late.php') {
-                $reads[$relation->sourceId] = [$relation->targetIds, $relation->resolution];
+                $reads[str_replace(['method:App\\', 'enum:App\\'], '', $relation->sourceId)][] = str_replace('class_constant:App\\', '', implode(' ', $relation->targetIds)) . ' ' . $relation->resolution;
             }
         }
         ksort($reads);
 
         self::assertSame([
-            'method:App\Base::fixed' => [['class_constant:App\Base::FIXED'], 'phpstan_resolved'],
-            'method:App\Base::late' => [['class_constant:App\Base::NAME'], 'dynamic'],
-            'method:App\Base::own' => [['class_constant:App\Base::NAME'], 'phpstan_resolved'],
-            'method:App\Leaf::leaf' => [['class_constant:App\Base::NAME'], 'phpstan_resolved'],
+            'Base::fixed' => ['Base::FIXED phpstan_resolved'],
+            'Base::fixedOfInterface' => ['Named::KIND phpstan_resolved'],
+            'Base::inClosure' => ['Base::NAME dynamic'],
+            'Base::late' => ['Base::NAME dynamic'],
+            'Base::named' => ['Base::NAME phpstan_resolved'],
+            'Base::ofAnother' => ['Base::NAME dynamic'],
+            'Base::ofInterface' => ['Named::TITLE dynamic'],
+            'Base::ofNewStatic' => ['Base::NAME dynamic'],
+            'Base::ofPrivate' => ['Base::SECRET dynamic'],
+            'Base::ofThis' => ['Base::NAME dynamic'],
+            'Base::own' => ['Base::NAME phpstan_resolved'],
+            'Base::softConstant' => ['Base::SOFT dynamic'],
+            'Base::upperCase' => ['Base::NAME dynamic'],
+            'Leaf::leaf' => ['Base::NAME phpstan_resolved', 'Base::NAME phpstan_resolved', 'Base::NAME phpstan_resolved'],
+            'Leaf::ofFinalUnion' => ['Base::NAME phpstan_resolved'],
+            'Leaf::ofUnion' => ['Base::NAME dynamic'],
+            'Leaf::ofUnionWithFinalLast' => ['Base::NAME dynamic'],
+            'Leaf::ofUnionWithoutIt' => ['Base::NAME dynamic'],
+            'Reads::inTrait' => ['Base::NAME dynamic'],
+            'Soft::inherited' => ['Base::NAME dynamic'],
+            'Soft::ofParent' => ['Base::NAME phpstan_resolved'],
+            'Suit' => ['Suit::Heart phpstan_resolved'],
+            'Suit::wild' => ['Suit::WILD phpstan_resolved'],
         ], $reads);
+    }
+
+    public function testImpactSaysWhichReadsAreUncertain(): void
+    {
+        file_put_contents($this->root . '/src/Parent.php', "<?php\n\nnamespace App;\n\nclass Root { public const NAME = 'root'; }\n");
+        file_put_contents($this->root . '/src/Child.php', <<<'PHP'
+            <?php
+
+            namespace App;
+
+            class Child extends Root
+            {
+                public function late(): string { return static::NAME; }
+                public function own(): string { return self::NAME; }
+            }
+            PHP);
+
+        $uncertain = [];
+        foreach ((new ImpactAnalyzer())->forFile($this->map(), 'src/Parent.php')->impacts as $impact) {
+            $uncertain[$impact->node->id] = $impact->uncertain;
+        }
+        self::assertTrue($uncertain['method:App\Child::late'] ?? null);
+        self::assertFalse($uncertain['method:App\Child::own'] ?? null);
     }
 
     public function testAReadThatCannotBeResolvedKeepsItsName(): void

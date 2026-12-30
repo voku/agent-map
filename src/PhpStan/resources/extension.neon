@@ -8,6 +8,14 @@ services:
         tags:
             - phpstan.collector
     -
+        class: voku\AgentMap\PhpStan\Collector\TraitCollector
+        tags:
+            - phpstan.collector
+    -
+        class: voku\AgentMap\PhpStan\Collector\ContractCollector
+        tags:
+            - phpstan.collector
+    -
         class: voku\AgentMap\PhpStan\Collector\ClassMethodCollector
         tags:
             - phpstan.collector

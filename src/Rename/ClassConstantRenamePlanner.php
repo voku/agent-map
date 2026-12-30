@@ -46,6 +46,24 @@ final readonly class ClassConstantRenamePlanner
             return $this->result($map, $symbol, $original, $replacement, [], [], $stale, $blockers);
         }
 
+        // PHP composes the constants of a trait into each class that uses it, next to those of the class and of its other traits.
+        $composed = [$symbol->id()];
+        for ($i = 0; isset($composed[$i]); ++$i) {
+            $composed = [...$composed, ...array_diff(array_column($map->incoming($composed[$i], 'uses_trait'), 'sourceId'), $composed)];
+        }
+        // What these classes inherit counts too: PHP refuses a trait constant next to it, and a constant of the class hides it.
+        for ($i = 0; isset($composed[$i]); ++$i) {
+            foreach (['uses_trait', 'extends', 'implements'] as $kind) {
+                $composed = [...$composed, ...array_diff(array_merge(...array_column($map->outgoing($composed[$i], $kind), 'targetIds')), $composed)];
+            }
+        }
+        foreach (array_slice($composed, 1) as $id) {
+            $fqn = substr($id, (int) strpos($id, ':') + 1);
+            if ($map->incoming('class_constant:' . $fqn . '::' . $replacement, 'declares_class_constant') !== []) {
+                $blockers[] = sprintf('Replacement class constant %s::%s already exists in %s.', $symbol->fqn, $replacement, $fqn);
+            }
+        }
+
         $locator = new ClassConstantNameLocator($map->root);
         $edits = [];
         $blindSpots = [];

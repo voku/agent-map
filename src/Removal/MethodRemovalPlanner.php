@@ -72,6 +72,10 @@ final readonly class MethodRemovalPlanner
             $blockers[] = 'Cannot remove a method whose structural and semantic declarations conflict.';
         }
 
+        foreach ($map->outgoing($method->id, 'overrides') as $relation) {
+            $blockers[] = 'Method is required by ' . implode(', ', $relation->targetIds) . '.';
+        }
+
         foreach ($map->relations as $relation) {
             if ($relation->kind !== 'calls') {
                 continue;

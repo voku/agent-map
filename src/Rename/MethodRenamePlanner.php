@@ -297,6 +297,9 @@ final readonly class MethodRenamePlanner
                     $blockers[] = sprintf('Replacement name would collide with method %s of anonymous class %s.', $method->name->toString(), $anonymousId);
                 }
             }
+            if (in_array(strtolower($replacementName), SourceNameLocator::aliasesOf($owners[0]['class']), true)) {
+                $blockers[] = sprintf('Replacement name would collide with a trait alias in anonymous class %s.', $anonymousId);
+            }
             $blockers = [...$blockers, ...$this->anonymousRelatedTypeCollisions($map, $anonymousId, $replacementName)];
         }
 
@@ -347,7 +350,7 @@ final readonly class MethodRenamePlanner
 
     /**
      * Replacement-name collisions matter only in the type hierarchy that can inherit the renamed
-     * method, plus directly implemented contracts and directly composed traits. An unrelated class
+     * method, plus directly implemented contracts and composed traits with their aliases. An unrelated class
      * that merely shares some second interface is not part of this rename family.
      *
      * @param array<string, ResolvedMethod> $family
@@ -398,23 +401,27 @@ final readonly class MethodRenamePlanner
         }
 
         $scan = $traversal;
-        foreach ($map->relations as $relation) {
-            if (!isset($traversal[$relation->sourceId])) {
-                continue;
+        do {
+            $known = count($scan);
+            foreach ($map->relations as $relation) {
+                // A trait brings the methods of its own traits along.
+                if (($relation->kind === 'implements' && isset($traversal[$relation->sourceId])) || ($relation->kind === 'uses_trait' && isset($scan[$relation->sourceId]))) {
+                    foreach ($relation->targetIds as $targetId) {
+                        $this->addIndexedType($map, $scan, $targetId);
+                    }
+                }
             }
-            if (!in_array($relation->kind, ['implements', 'uses_trait'], true)) {
-                continue;
-            }
-            foreach ($relation->targetIds as $targetId) {
-                $this->addIndexedType($map, $scan, $targetId);
-            }
-        }
+        } while (count($scan) !== $known);
 
         $blockers = [];
+        $locator = new SourceNameLocator($map->root);
         foreach (array_keys($scan) as $typeId) {
             $resolved = $map->symbolById($typeId);
             if ($resolved === null) {
                 continue;
+            }
+            if ($resolved['symbol']->uses !== [] && in_array(strtolower($replacementName), $locator->traitAliases($resolved['file']->path, $resolved['symbol']->fqn), true)) {
+                $blockers[] = sprintf('Replacement name would collide with a trait alias in %s.', $resolved['symbol']->fqn);
             }
             foreach ($resolved['symbol']->methods as $method) {
                 if (strcasecmp($method->name, $replacementName) !== 0) {

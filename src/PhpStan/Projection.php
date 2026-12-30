@@ -46,23 +46,22 @@ final readonly class Projection
     {
         $function = $scope->getFunction();
         if ($function instanceof ExtendedMethodReflection) {
-            return 'method:' . $function->getDeclaringClass()->getName() . '::' . $function->getName();
+            return DeclaredMember::methodId($function->getDeclaringClass(), $function->getName());
         }
         if ($function instanceof FunctionReflection) {
             return 'function:' . ltrim($function->getName(), '\\');
         }
 
-        $class = $scope->getClassReflection();
+        $class = $scope->getTraitReflection() ?? $scope->getClassReflection();
         $defaultOf = $node->getAttribute(ParameterDefaultVisitor::ATTRIBUTE);
         if (is_string($defaultOf)) {
             return $class !== null && str_starts_with($defaultOf, '::') ? 'method:' . $class->getName() . $defaultOf : $defaultOf;
         }
-        $class = $scope->getTraitReflection() ?? $class;
         if ($class !== null) {
             return self::classKind($class) . ':' . $class->getName();
         }
 
-        return 'file:' . str_replace('\\', '/', $scope->getFile());
+        return 'file:' . str_replace('\\', '/', DeclaredMember::file($scope));
     }
 
     public static function classKind(ClassReflection $class): string
@@ -91,7 +90,7 @@ final readonly class Projection
             'kind' => $kind,
             'source_id' => self::callerId($scope, $node),
             'target_ids' => $targetIds,
-            'file' => $scope->getFile(),
+            'file' => DeclaredMember::file($scope),
             'line_start' => $node->getStartLine(),
             'line_end' => $node->getEndLine(),
             'start_file_pos' => $node->getStartFilePos() >= 0 ? $node->getStartFilePos() : null,
@@ -99,12 +98,28 @@ final readonly class Projection
             'resolution' => $targetIds === [] ? 'dynamic' : (count($targetIds) === 1 ? 'phpstan_resolved' : 'multiple_targets'),
             'receiver_type' => $receiverType,
             'result_type' => $resultType,
+            'in_trait' => $scope->isInTrait(),
         ];
         if ($targetIds === [] && $memberName !== null) {
             $record['member_name'] = $memberName;
         }
 
         return $record;
+    }
+
+    /** @return array<string, mixed> */
+    public static function overrides(string $methodId, string $overriddenId, string $file, int $lineStart, int $lineEnd): array
+    {
+        return [
+            'record_type' => 'relation',
+            'kind' => 'overrides',
+            'source_id' => $methodId,
+            'target_ids' => [$overriddenId],
+            'file' => $file,
+            'line_start' => $lineStart,
+            'line_end' => $lineEnd,
+            'resolution' => 'phpstan_resolved',
+        ];
     }
 
     /** @return array<string, mixed> */
@@ -123,7 +138,7 @@ final readonly class Projection
                     continue;
                 }
                 $method = $classReflection->getMethod($methodName, $scope);
-                $targets[] = 'method:' . $method->getDeclaringClass()->getName() . '::' . $method->getName();
+                $targets[] = DeclaredMember::methodId($method->getDeclaringClass(), $method->getName());
             }
         }
 
@@ -176,9 +191,13 @@ final readonly class Projection
             ? $scope->resolveTypeByName($node->class)
             : $scope->getType($node->class);
         $targets = [];
+        $propertyName = null;
         if ($node->name instanceof Node\VarLikeIdentifier) {
             $propertyName = $node->name->toString();
-            $property = $scope->getStaticPropertyReflection($receiverType, $propertyName);
+            // As in propertyAccess(): PHPStan answers for an unknown receiver with a stand-in.
+            $property = TypeCombinator::removeNull($receiverType)->getObjectClassReflections() === []
+                ? null
+                : $scope->getStaticPropertyReflection($receiverType, $propertyName);
             if ($property !== null) {
                 $targets[] = 'property:' . $property->getDeclaringClass()->getName() . '::$' . $propertyName;
             }
@@ -191,6 +210,7 @@ final readonly class Projection
             targetIds: $targets,
             receiverType: TypeProjector::describe($receiverType),
             resultType: TypeProjector::describe($scope->getType($node)),
+            memberName: self::namesClass($node->class) ? null : $propertyName,
         );
     }
 
@@ -208,16 +228,18 @@ final readonly class Projection
         $receiverType = $node->class instanceof Node\Name
             ? $scope->resolveTypeByName($node->class)
             : $scope->getType($node->class);
-        // `static::NAME` reads the constant of the class that runs, and a subclass can declare its own.
-        $lateBound = $node->class instanceof Node\Name && $node->class->toLowerString() === 'static';
+        // `static::NAME` and `$object::NAME` read the constant of the class that runs, and a subclass can declare its own.
+        $lateBound = !self::namesClass($node->class);
         $targets = [];
+        $certain = true;
         if ($constantName !== null) {
             foreach ($receiverType->getObjectClassReflections() as $classReflection) {
-                if ($classReflection->hasConstant($constantName)) {
-                    $constant = $classReflection->getConstant($constantName);
-                    $targets[] = 'class_constant:' . $constant->getDeclaringClass()->getName() . '::' . $constantName;
-                    $lateBound = $lateBound && !$classReflection->isFinal() && !$constant->isFinal();
+                $constant = $classReflection->hasConstant($constantName) ? $classReflection->getConstant($constantName) : null;
+                if ($constant !== null) {
+                    $targets[] = DeclaredMember::constantId($constant->getDeclaringClass(), $constantName);
                 }
+                // Each class of a union has to rule out a subclass. PHP does not enforce `@final`, which isFinal() counts as well.
+                $certain = $certain && ($classReflection->isFinalByKeyword() || $constant?->isFinalByKeyword() === true);
             }
         }
 
@@ -232,7 +254,13 @@ final readonly class Projection
             memberName: $constantName,
         );
 
-        return $lateBound ? [...$record, 'resolution' => 'dynamic'] : $record;
+        return $lateBound && !$certain ? [...$record, 'resolution' => 'dynamic'] : $record;
+    }
+
+    /** `static` and an expression depend on the class that runs; any other written name is one known class. */
+    public static function namesClass(Node $class): bool
+    {
+        return $class instanceof Node\Name && $class->toLowerString() !== 'static';
     }
 
     /**
@@ -357,10 +385,11 @@ final readonly class Projection
             'record_type' => 'local_binding',
             'owner_id' => self::callerId($scope, $node),
             'variable' => $variable,
-            'file' => $scope->getFile(),
+            'file' => DeclaredMember::file($scope),
             'line_start' => $node->getStartLine(),
             'line_end' => $node->getEndLine(),
             'resolved_type' => TypeProjector::describe($rhsType),
+            'in_trait' => $scope->isInTrait(),
             'expression_kind' => self::expressionKind($node->expr),
             'literal_value' => self::extractLiteral($node->expr),
             'start_file_pos' => $startFilePos,
@@ -374,7 +403,7 @@ final readonly class Projection
     public static function foreach(Foreach_ $node, Scope $scope): array
     {
         $ownerId = self::callerId($scope, $node);
-        $file = $scope->getFile();
+        $file = DeclaredMember::file($scope);
         $records = [];
 
         $valueVar = self::extractVariableName($node->valueVar);
@@ -387,6 +416,7 @@ final readonly class Projection
                 'line_start' => $node->valueVar->getStartLine(),
                 'line_end' => $node->valueVar->getEndLine(),
                 'resolved_type' => TypeProjector::describe($scope->getType($node->valueVar)),
+                'in_trait' => $scope->isInTrait(),
                 'expression_kind' => 'foreach',
                 'literal_value' => null,
                 'start_file_pos' => $node->valueVar->getStartFilePos() >= 0 ? $node->valueVar->getStartFilePos() : null,
@@ -407,6 +437,7 @@ final readonly class Projection
                     'line_start' => $node->keyVar->getStartLine(),
                     'line_end' => $node->keyVar->getEndLine(),
                     'resolved_type' => TypeProjector::describe($scope->getType($node->keyVar)),
+                    'in_trait' => $scope->isInTrait(),
                     'expression_kind' => 'foreach',
                     'literal_value' => null,
                     'start_file_pos' => $node->keyVar->getStartFilePos() >= 0 ? $node->keyVar->getStartFilePos() : null,
@@ -433,10 +464,11 @@ final readonly class Projection
             'record_type' => 'local_binding',
             'owner_id' => self::callerId($scope, $node),
             'variable' => $variable,
-            'file' => $scope->getFile(),
+            'file' => DeclaredMember::file($scope),
             'line_start' => $node->var->getStartLine(),
             'line_end' => $node->var->getEndLine(),
             'resolved_type' => TypeProjector::describe($type),
+            'in_trait' => $scope->isInTrait(),
             'expression_kind' => 'catch',
             'literal_value' => null,
             'start_file_pos' => $node->var->getStartFilePos() >= 0 ? $node->var->getStartFilePos() : null,
@@ -459,9 +491,10 @@ final readonly class Projection
             'record_type' => 'local_exit',
             'owner_id' => self::callerId($scope, $node),
             'kind' => 'return',
-            'file' => $scope->getFile(),
+            'file' => DeclaredMember::file($scope),
             'line_start' => $node->getStartLine(),
             'line_end' => $node->getEndLine(),
+            'in_trait' => $scope->isInTrait(),
             'expression_type' => $exprType,
             'literal_value' => $literal,
             'variable' => $var,
@@ -485,9 +518,10 @@ final readonly class Projection
             'record_type' => 'local_exit',
             'owner_id' => self::callerId($scope, $node),
             'kind' => 'throw',
-            'file' => $scope->getFile(),
+            'file' => DeclaredMember::file($scope),
             'line_start' => $node->getStartLine(),
             'line_end' => $node->getEndLine(),
+            'in_trait' => $scope->isInTrait(),
             'expression_type' => $exprType,
             'literal_value' => $literal,
             'variable' => $var,

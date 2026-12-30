@@ -76,6 +76,11 @@ final readonly class PropertyRenamePlanner
             );
         }
 
+        // PHP composes the properties of a trait, and of its traits, into the class.
+        foreach ($map->incoming('property:' . $ownerFqn . '::$' . $replacementName, 'declares_property') as $relation) {
+            $blockers[] = sprintf('Replacement property $%s already exists on %s, declared in %s.', $replacementName, $ownerFqn, $relation->file);
+        }
+
         $locator = new PropertyNameLocator($map->root);
         $declaration = null;
         try {
@@ -146,7 +151,7 @@ final readonly class PropertyRenamePlanner
                 );
                 continue;
             }
-            if ($relation->resolution === 'dynamic' && $relation->memberName === $originalName) {
+            if ($relation->resolution === 'dynamic' && $relation->memberName === $originalName && !in_array($targetId, $relation->targetIds, true)) {
                 $blindSpots[] = new PlanBlindSpot(
                     kind: 'unresolved_receiver',
                     message: sprintf(
