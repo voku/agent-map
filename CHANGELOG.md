@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## Unreleased
+
+### Added
+
+- `file-links` reads pages, stylesheets and scripts too (HTML, Twig, Smarty, Vue, Svelte, CSS, SCSS, Less, JavaScript, TypeScript): `links` has the files that one loads or imports, `loaded_by` the files that load it, and `unresolved` every address that the text does not decide, with the reason. For a PHP page, `links` has the files its HTML loads. It needs neither a map nor Node.
+
 ## 0.26.29 - 2026-12-31
 
 ### Added

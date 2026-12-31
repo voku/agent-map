@@ -14,7 +14,8 @@ use voku\AgentMap\IO\FilesystemPath;
 use voku\AgentMap\IO\PhpFileFinder;
 
 /**
- * Answers "where does this name lead?" for every name of one PHP file, for a reader that jumps between files.
+ * Answers "where does this name lead?" for every name of one PHP file, for a reader that jumps between files. Of a page,
+ * a stylesheet or a script it answers only which files it loads and which load it.
  *
  * Places are read from the current text, targets only from the map. A line of the map is never used for a target whose
  * file changed since: its declaration is looked up in the current text instead.
@@ -22,6 +23,7 @@ use voku\AgentMap\IO\PhpFileFinder;
  * @phpstan-import-type Declaration from FileLinks
  * @phpstan-import-type Link from FileLinks
  * @phpstan-import-type Usage from FileLinks
+ * @phpstan-import-type Found from LoadedFiles
  */
 final class FileLinkInspector
 {
@@ -49,17 +51,32 @@ final class FileLinkInspector
     }
 
     /**
-     * @param string $path of a PHP file, absolute or relative to the root
+     * @param string $path absolute or relative to the root
      * @param int $limit usages listed of one declaration
      */
     public function inspect(string $path, int $limit = 20): FileLinks
     {
         $relative = $this->relative($path);
-        if (!PhpFileFinder::isPhpSource($relative)) {
-            throw new InvalidArgumentException('file-links reads PHP files only: ' . $relative);
+        if (LoadScanner::language($relative) === null) {
+            throw new InvalidArgumentException('file-links reads PHP files and what a page loads (' . implode(', ', LoadScanner::extensions()) . '): ' . $relative);
         }
         $source = $this->locator->source($relative) ?? throw new RuntimeException('Cannot read source file: ' . $relative);
         $sha256 = 'sha256:' . hash('sha256', $source);
+        $files = new LoadedFiles($this->root);
+        $loaded = $files->of($relative, $source);
+        if (!PhpFileFinder::isPhpSource($relative)) {
+            return new FileLinks(
+                file: $relative,
+                sha256: $sha256,
+                status: FileLinks::STATUS_PARTIAL,
+                reason: 'loaded_files_only',
+                declarations: [],
+                links: self::loads($loaded['found']),
+                outside: $loaded['outside'],
+                unresolved: $loaded['unresolved'],
+                loadedBy: $files->loadersOf($relative),
+            );
+        }
         $names = $this->locator->read($relative, $source);
 
         $entry = $this->index?->file($relative);
@@ -74,6 +91,8 @@ final class FileLinkInspector
         };
 
         [$links, $outside] = $this->links($relative, $names, $current);
+        $links = [...$links, ...self::loads($loaded['found'])];
+        usort($links, static fn (array $left, array $right): int => [$left['line'], $left['column']] <=> [$right['line'], $right['column']]);
 
         return new FileLinks(
             file: $relative,
@@ -82,8 +101,26 @@ final class FileLinkInspector
             reason: $reason,
             declarations: $this->declarations($names, $limit),
             links: $links,
-            outside: $outside,
+            outside: $outside + $loaded['outside'],
+            unresolved: $loaded['unresolved'],
         );
+    }
+
+    /**
+     * @param list<Found> $found
+     *
+     * @return list<Link>
+     */
+    private static function loads(array $found): array
+    {
+        return array_map(static fn (array $load): array => [
+            'text' => $load['text'],
+            'line' => $load['line'],
+            'column' => $load['column'],
+            'kind' => $load['kind'],
+            'certain' => $load['certain'],
+            'targets' => array_map(static fn (string $file): array => ['id' => 'file:' . $file, 'file' => $file, 'line' => 1], $load['files']),
+        ], $found);
     }
 
     /** @return list<Declaration> */
