@@ -68,9 +68,8 @@ final class LoadScanner
     public function scan(string $path, string $source): array
     {
         $loads = match (self::language($path)) {
-            self::HTML, self::COMPONENT => $this->page($source, false),
-            self::TEMPLATE => $this->page($source, true),
-            self::PHP => $this->page(self::withoutCode($source), false),
+            self::HTML, self::COMPONENT, self::TEMPLATE => $this->page($source, self::language($path)),
+            self::PHP => $this->page(self::withoutCode($source), self::PHP),
             self::CSS => $this->style($source, 0, !str_ends_with(strtolower($path), '.css')),
             self::SCRIPT => $this->script($source, 0),
             default => [],
@@ -95,12 +94,12 @@ final class LoadScanner
     }
 
     /** @return list<Load> */
-    private function page(string $source, bool $template): array
+    private function page(string $source, string $language): array
     {
         $loads = [];
         $offset = 0;
         // A comment, also of Twig and Smarty, or the start of a tag.
-        $comment = '<!--(?:[^-]++|-(?!->))*+(?:-->|\z)' . ($template ? '|\{#(?:[^#]++|#(?!\}))*+(?:#\}|\z)|\{\*(?:[^*]++|\*(?!\}))*+(?:\*\}|\z)' : '');
+        $comment = '<!--(?:[^-]++|-(?!->))*+(?:-->|\z)' . ($language === self::TEMPLATE ? '|\{#(?:[^#]++|#(?!\}))*+(?:#\}|\z)|\{\*(?:[^*]++|\*(?!\}))*+(?:\*\}|\z)' : '');
         while (preg_match('~' . $comment . '|<([a-z][a-z0-9:-]*)(?=[\s/>\x01])~is', $source, $match, PREG_OFFSET_CAPTURE, $offset) === 1) {
             $offset = $match[0][1] + strlen($match[0][0]);
             if (!isset($match[1])) {
@@ -108,17 +107,20 @@ final class LoadScanner
             }
             $tag = strtolower($match[1][0]);
             $attributes = $this->attributes($source, $offset);
-            $kind = self::kind($tag, $attributes);
-            $address = $attributes[self::ATTRIBUTES[$tag] ?? ''] ?? null;
+            $component = $language === self::COMPONENT;
+            // Only a component takes its template from another file.
+            $external = $component && $tag === 'template';
+            $kind = $external ? 'asset' : self::kind($tag, $attributes);
+            $address = $attributes[$external ? 'src' : self::ATTRIBUTES[$tag] ?? ''] ?? null;
             if ($kind !== null && $address !== null) {
                 $loads[] = ['kind' => $kind, 'text' => $address['text'], 'start' => $address['start'], 'dynamic' => self::isExpression($address['text'])];
             }
-            // What stands in these is text for the browser, not markup.
-            if (!in_array($tag, ['script', 'style', 'textarea', 'title'], true)) {
+            // What stands in these is text for the browser, not markup. In a component one of them can end at once.
+            if (!in_array($tag, ['script', 'style', 'textarea', 'title'], true) || ($component && substr($source, $offset - 2, 2) === '/>')) {
                 continue;
             }
-            $end = stripos($source, '</' . $tag, $offset);
-            $body = substr($source, $offset, ($end === false ? strlen($source) : $end) - $offset);
+            $end = preg_match('~</' . $tag . '(?=[\s/>])~i', $source, $closing, PREG_OFFSET_CAPTURE, $offset) === 1 ? $closing[0][1] : strlen($source);
+            $body = substr($source, $offset, $end - $offset);
             if ($tag === 'style') {
                 array_push($loads, ...$this->style($body, $offset, isset($attributes['lang'])));
             } elseif ($tag === 'script' && preg_match('~^(?:module|(?:text|application)/(?:javascript|babel|typescript))?$~i', $attributes['type']['text'] ?? '') === 1) {
