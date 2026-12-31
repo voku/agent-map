@@ -57,6 +57,9 @@ final class LoadedFiles
     /** @var array<string, list<string>> by directory */
     private array $packages = [];
 
+    /** @var array<string, bool> by directory */
+    private array $checkouts = [];
+
     public function __construct(string $root)
     {
         $real = realpath($root);
@@ -282,7 +285,17 @@ final class LoadedFiles
      */
     private function filesWith(array $endings): array
     {
-        return $this->files[implode('|', $endings)] ??= (new PhpFileFinder($endings))->find($this->root, ['.']);
+        return $this->files[implode('|', $endings)] ??= array_values(array_filter(
+            (new PhpFileFinder($endings))->find($this->root, ['.']),
+            fn (string $file): bool => !$this->isOtherCheckout(dirname($file)),
+        ));
+    }
+
+    /** A worktree or a repository inside the project has files of the same names, which belong to another state of it. */
+    private function isOtherCheckout(string $directory): bool
+    {
+        return $directory !== '.'
+            && ($this->checkouts[$directory] ??= file_exists($this->root . '/' . $directory . '/.git') || $this->isOtherCheckout(dirname($directory)));
     }
 
     /** The text of a file of the project, null for one that is not there, a link that leaves the project, or a library. */

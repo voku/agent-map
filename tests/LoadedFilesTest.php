@@ -168,6 +168,8 @@ final class LoadedFilesTest extends TestCase
         $this->write('web/js/app.js', "import './dir'; import './app.js';");
         $this->write('web/js/dir/index.js', '');
         $this->write('node_modules/x/index.js', "import '../../web/js/app.js'");
+        $this->write('.agent/tree/view/head.php', '<script src="/js/app.js"></script>');
+        $this->write('.agent/tree/.git', 'gitdir: x');
         $files = new LoadedFiles($this->root);
 
         self::assertSame([
