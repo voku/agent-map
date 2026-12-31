@@ -538,6 +538,54 @@ final class TraitMemberTest extends TestCase
         self::assertSame(['method:App\Base::label', 'method:App\Both::label', 'method:App\Named::label', 'method:App\Shown::label'], $plan->family);
     }
 
+    public function testAMethodThatHidesOneOfATraitIsNotRenamedAwayFromIt(): void
+    {
+        $map = $this->build([
+            'src/Traits.php' => <<<'PHP'
+                trait Inner { public function hook(): string { return 'inner'; } }
+                trait Outer { use Inner; }
+                trait Other { public function work(): string { return 'other'; } }
+                PHP,
+            'src/Users.php' => <<<'PHP'
+                class Direct { use Inner; public function hook(): string { return 'class'; } }
+                class Nested { use Outer; public function Hook(): string { return 'class'; } }
+                class Aliased { use Other { work as hook; } public function hook(): string { return 'class'; } }
+                class Above { private function hook(): string { return 'class'; } }
+                class Below extends Above { use Inner; }
+                class Parented { use Inner; }
+                class Free { public function hook(): string { return 'class'; } }
+                class Sibling extends Free { public function hook(): string { return 'sibling'; } }
+                class Base {}
+                class Left extends Base { use Inner; }
+                class Right extends Base { public function hook(): string { return 'right'; } }
+                interface Shape { public function area(): string; }
+                trait Area { public function area(): string { return 'trait'; } }
+                function shape(): Shape { return new class implements Shape { use Area; public function area(): string { return 'class'; } }; }
+                interface Size { public function size(): string; }
+                function size(): Size { return new class implements Size { use Other { work as size; } public function size(): string { return 'class'; } }; }
+                PHP,
+        ]);
+
+        $blockers = [];
+        foreach (['Direct::hook', 'Nested::Hook', 'Aliased::hook', 'Above::hook', 'Free::hook', 'Right::hook', 'Shape::area', 'Size::size'] as $method) {
+            $plan = (new MethodRenamePlanner())->plan($map, 'App\\' . $method, 'renamed');
+            self::assertSame($plan->blockers === [] ? MethodRenamePlan::STATUS_SAFE : MethodRenamePlan::STATUS_BLOCKED, $plan->status);
+            $blockers[$method] = preg_replace('/AnonymousClass[0-9a-f]{32}/', 'AnonymousClass', $plan->blockers);
+        }
+        self::assertSame([
+            'Direct::hook' => ['The rename would uncover a method of a trait with the old name: method:App\Inner::hook.'],
+            'Nested::Hook' => ['The rename would uncover a method of a trait with the old name: method:App\Inner::hook.'],
+            'Aliased::hook' => ['The rename would uncover a trait alias with the old name in App\Aliased.'],
+            // PHP checks the methods of the traits against each other only after the private method is gone.
+            'Above::hook' => ['The rename would uncover a method of a trait with the old name: method:App\Inner::hook.'],
+            'Free::hook' => [],
+            // A class beside it is not concerned.
+            'Right::hook' => [],
+            'Shape::area' => ['The rename would uncover a method of a trait with the old name: method:App\Area::area.'],
+            'Size::size' => ['The rename would uncover a trait alias with the old name in anonymous class method:AnonymousClass::size.'],
+        ], $blockers);
+    }
+
     public function testANewNameMustNotBeOneThatATraitBrings(): void
     {
         $map = $this->build([

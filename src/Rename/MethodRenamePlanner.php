@@ -61,6 +61,7 @@ final readonly class MethodRenamePlanner
                 $blockers[] = 'Trait method rename is blocked until trait alias and insteadof adaptations are represented as rename evidence: ' . $method->id;
             }
         }
+        $blockers = [...$blockers, ...$this->uncoveredTraitMethodBlockers($map, $family, $anonymous, $originalName)];
         $blockers = [...$blockers, ...$this->collisionBlockers($map, $family, $replacementName)];
         $blockers = [...$blockers, ...$this->anonymousCollisionBlockers($map, $anonymous, $originalName, $replacementName)];
 
@@ -300,6 +301,9 @@ final readonly class MethodRenamePlanner
             if (in_array(strtolower($replacementName), SourceNameLocator::aliasesOf($owners[0]['class']), true)) {
                 $blockers[] = sprintf('Replacement name would collide with a trait alias in anonymous class %s.', $anonymousId);
             }
+            if (in_array(strtolower($originalName), SourceNameLocator::aliasesOf($owners[0]['class']), true)) {
+                $blockers[] = sprintf('The rename would uncover a trait alias with the old name in anonymous class %s.', $anonymousId);
+            }
             $blockers = [...$blockers, ...$this->anonymousRelatedTypeCollisions($map, $anonymousId, $replacementName)];
         }
 
@@ -346,6 +350,75 @@ final readonly class MethodRenamePlanner
         }
 
         return $blockers;
+    }
+
+    /**
+     * A method hides the one of the same name that a trait brings into its class. Without it the class has the method of the
+     * trait: PHP refuses the class if that one clashes with another trait, a parent or a child, and otherwise a use of the
+     * old name that the map does not see runs the wrong body. PHP compares the traits of a child class only if no private
+     * method of a parent has the name, so the parents and children of the class count too.
+     *
+     * @param array<string, ResolvedMethod> $family
+     * @param array<string, array{path: string, line_start: int, line_end: int}> $anonymous
+     * @return list<string>
+     */
+    private function uncoveredTraitMethodBlockers(AgentMapIndex $map, array $family, array $anonymous, string $originalName): array
+    {
+        $owners = [];
+        foreach ($family as $method) {
+            $owners[$method->owner->id()] = true;
+        }
+        foreach (array_keys($anonymous) as $anonymousId) {
+            $owners['class:' . AnonymousMethod::ownerFqn($anonymousId)] = true;
+        }
+        $types = $this->follow($map, $owners, 'extends') + $this->follow($map, $owners, 'extends', toSource: true);
+
+        $blockers = [];
+        $locator = new SourceNameLocator($map->root);
+        foreach (array_keys($this->follow($map, $types, 'uses_trait')) as $typeId) {
+            $resolved = $map->symbolById($typeId);
+            if ($resolved === null) {
+                continue;
+            }
+            $symbol = $resolved['symbol'];
+            if ($symbol->uses !== [] && in_array(strtolower($originalName), $locator->traitAliases($resolved['file']->path, $symbol->fqn), true)) {
+                $blockers[] = sprintf('The rename would uncover a trait alias with the old name in %s.', $symbol->fqn);
+            }
+            foreach ($symbol->kind === 'trait' ? $symbol->methods : [] as $method) {
+                if (strcasecmp($method->name, $originalName) === 0 && !isset($family[$symbol->methodId($method)])) {
+                    $blockers[] = sprintf('The rename would uncover a method of a trait with the old name: %s.', $symbol->methodId($method));
+                }
+            }
+        }
+        sort($blockers, SORT_STRING);
+
+        return $blockers;
+    }
+
+    /**
+     * The types and all that relations of the kind lead to from them, or from which they lead to them.
+     *
+     * @param array<string, true> $types
+     * @return array<string, true>
+     */
+    private function follow(AgentMapIndex $map, array $types, string $kind, bool $toSource = false): array
+    {
+        do {
+            $known = count($types);
+            foreach ($map->relations as $relation) {
+                if ($relation->kind !== $kind) {
+                    continue;
+                }
+                foreach ($relation->targetIds as $targetId) {
+                    [$from, $to] = $toSource ? [$targetId, $relation->sourceId] : [$relation->sourceId, $targetId];
+                    if (isset($types[$from])) {
+                        $types[$to] = true;
+                    }
+                }
+            }
+        } while (count($types) !== $known);
+
+        return $types;
     }
 
     /**
