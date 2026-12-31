@@ -14,6 +14,7 @@ use ReflectionClass;
 use ReflectionMethod;
 use RuntimeException;
 use Throwable;
+use voku\AgentMap\Build\PhpStanSemanticAnalyzer;
 use voku\AgentMap\Index\AgentMapBuilder;
 use voku\AgentMap\Index\AgentMapIndex;
 use voku\AgentMap\Rename\MethodRenamePlan;
@@ -29,16 +30,23 @@ final class MethodRenameSmallProgramsTest extends TestCase
 {
     private const TYPES = 3;
 
-    private string $root;
+    private string $root = '';
 
     protected function setUp(): void
     {
+        if (!PhpStanSemanticAnalyzer::isAvailable()) {
+            self::markTestSkipped('Method renames need phpstan/phpstan.');
+        }
         $this->root = sys_get_temp_dir() . '/agent-map-small-' . bin2hex(random_bytes(6));
         mkdir($this->root . '/src', 0o775, true);
     }
 
     protected function tearDown(): void
     {
+        // The test was skipped.
+        if ($this->root === '') {
+            return;
+        }
         $entries = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($this->root, FilesystemIterator::SKIP_DOTS), RecursiveIteratorIterator::CHILD_FIRST);
         foreach ($entries as $entry) {
             $entry->isDir() ? rmdir($entry->getPathname()) : unlink($entry->getPathname());
