@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## Unreleased
+
+### Fixed
+
+- `overrides` has a relation from an abstract method of a class to every interface method and abstract trait method that it stands for. Before, it had only one of them, or none if the class inherits the method. A rename of one of two interface methods left out the other and was `safe`.
+
 ## 0.26.28 - 2026-12-30
 
 ### Added

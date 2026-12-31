@@ -504,6 +504,40 @@ final class TraitMemberTest extends TestCase
         }
     }
 
+    public function testAnAbstractMethodOfAClassOverridesEveryContractItStandsFor(): void
+    {
+        $map = $this->build([
+            'src/Named.php' => 'interface Named { public function label(): string; }',
+            'src/Shown.php' => 'interface Shown { public function label(): string; }',
+            'src/Needs.php' => 'trait Needs { abstract public function label(): string; }',
+            'src/Both.php' => 'abstract class Both implements Named, Shown { abstract public function label(): string; }',
+            'src/Base.php' => 'abstract class Base { abstract public function label(): string; }',
+            'src/Later.php' => 'abstract class Later extends Base implements Shown {}',
+            'src/Same.php' => 'abstract class Same extends Later {}',
+            'src/User.php' => 'abstract class User { use Needs; abstract public function label(): string; }',
+            'src/Open.php' => 'abstract class Open implements Named, Shown { use Needs; }',
+        ]);
+
+        $overrides = [];
+        foreach ($map->relations as $relation) {
+            if ($relation->kind === 'overrides') {
+                $overrides[] = $relation->file . ' ' . $relation->sourceId . ' ' . implode(' ', $relation->targetIds);
+            }
+        }
+        sort($overrides);
+        // Same adds no contract, and Open has no method of its own that could keep one.
+        self::assertSame([
+            'src/Both.php method:App\Both::label method:App\Named::label',
+            'src/Both.php method:App\Both::label method:App\Shown::label',
+            'src/Later.php method:App\Base::label method:App\Shown::label',
+            'src/User.php method:App\User::label method:App\Needs::label',
+        ], $overrides);
+
+        $plan = (new MethodRenamePlanner())->plan($map, 'App\Named::label', 'text');
+        self::assertSame(MethodRenamePlan::STATUS_SAFE, $plan->status, implode("\n", $plan->blockers));
+        self::assertSame(['method:App\Base::label', 'method:App\Both::label', 'method:App\Named::label', 'method:App\Shown::label'], $plan->family);
+    }
+
     public function testANewNameMustNotBeOneThatATraitBrings(): void
     {
         $map = $this->build([
