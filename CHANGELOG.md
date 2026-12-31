@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Fixed
+
+- `file-links` reads more of what a page or a component loads: the `<template src>` of a Vue component, what stands behind a `<style … />` or `<script … />` without a body in a component, and a script that holds a text such as `</scriptfoo>`.
+- `loaded_by` names a loader whose ending is written in capitals (`INDEX.HTML`), and one that names the file through a symbolic link of the project.
+- The address `0` is shown as it is, no longer as an empty text.
+
 ## 0.26.30 - 2026-12-31
 
 ### Added

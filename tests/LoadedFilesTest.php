@@ -149,6 +149,13 @@ final class LoadedFilesTest extends TestCase
             <style lang="scss">@use "./vars";</style>
             VUE, ['src/a.png', 'public/c.png', 'src/B.vue', 'src/_vars.scss'],
             ['asset ./a.png -> src/a.png', 'asset /c.png ~> public/c.png', 'import ./B.vue -> src/B.vue', 'stylesheet ./vars -> src/_vars.scss', 'unknown_name @/d.png', 'dynamic {e}']];
+        yield 'blocks of a component without a body' => ['src/A.vue', '<template src="./a.html" /><style src="./a.css" /><script src="./a.js" /><script>import "./b.js"</script>',
+            ['src/a.html', 'src/a.css', 'src/a.js', 'src/b.js'],
+            ['asset ./a.html -> src/a.html', 'stylesheet ./a.css -> src/a.css', 'script ./a.js -> src/a.js', 'import ./b.js -> src/b.js']];
+        yield 'a template of a page has no address' => ['i.html', '<template src="a.html"></template><script src="a.js" />', ['a.html', 'a.js'], ['script a.js -> a.js']];
+        yield 'a longer tag does not end a script' => ['i.html', '<script>x = "</scriptfoo>"; import "./a.js"</script ><script src="b.js"></script>', ['a.js', 'b.js'],
+            ['import ./a.js -> a.js', 'script b.js -> b.js']];
+        yield 'an address that PHP takes for false' => ['i.html', '<img src="0">', ['0'], ['asset 0 -> 0']];
         yield 'a block of Svelte is no comment' => ['src/A.svelte', '{#if a}<img src="./a.png">{/if}<p>#}</p>', ['src/a.png'], ['asset ./a.png -> src/a.png']];
         yield 'a type before an import' => ['a.ts', "export type { A }\nimport b from './b'\nexport { c as import } from './c'", ['b.ts', 'c.ts'],
             ['import ./b -> b.ts', 'import ./c -> c.ts']];
@@ -192,6 +199,17 @@ final class LoadedFilesTest extends TestCase
         ], $files->loadersOf('web/js/app.js'));
         self::assertSame(['web/js/app.js'], array_column($files->loadersOf('web/js/dir/index.js'), 'file'));
         self::assertSame([], $files->loadersOf('web/js/gone.js'));
+    }
+
+    public function testFindsTheLoaderThroughALinkAndWithAnyCaseOfItsEnding(): void
+    {
+        $this->write('releases/1/app.js', '');
+        symlink('releases/1', $this->root . '/current');
+        $this->write('INDEX.HTML', '<script src="current/app.js"></script>');
+        $files = new LoadedFiles($this->root);
+
+        self::assertSame(['INDEX.HTML'], array_column($files->loadersOf('releases/1/app.js'), 'file'));
+        self::assertSame(['INDEX.HTML'], array_column($files->loadersOf('current/app.js'), 'file'));
     }
 
     public function testFileLinksOfAPageNeedNoMap(): void

@@ -88,7 +88,7 @@ final class LoadedFiles
             $line = substr_count($before, "\n") + 1;
             $column = $load['start'] - (int) strrpos("\n" . $before, "\n") + 1;
             // An expression can go over lines and hold anything: its first line says where it is.
-            $text = strtok($load['text'], "\n") ?: '';
+            $text = explode("\n", $load['text'], 2)[0];
             $place = ['text' => mb_check_encoding($text, 'UTF-8') ? mb_strcut(str_replace("\x01", '', $text), 0, self::CODE_LENGTH, 'UTF-8') : '', 'line' => $line, 'column' => $column];
             $target = $load['dynamic'] ? self::DYNAMIC : $this->resolve($path, $load['kind'], $load['text'], $moved);
             if (is_array($target)) {
@@ -114,13 +114,16 @@ final class LoadedFiles
         // Most files do not even hold the name. `index` can be left out, and `_x.scss` is named without its underscore.
         $name = ltrim((string) preg_replace('~(?:\.d)?\.[^.]*$~', '', basename($path)), '_');
         $source = $this->read($path);
-        foreach ($source === null ? [] : $this->filesWith(LoadScanner::extensions()) as $file) {
+        // A loader can name the file through a link to it or to its directory.
+        $real = realpath($this->root . '/' . $path);
+        $endings = LoadScanner::extensions();
+        foreach ($source === null ? [] : $this->filesWith([...$endings, ...array_map(strtoupper(...), $endings)]) as $file) {
             $text = $file === $path ? null : $this->read($file);
             if ($text === null || ($name !== 'index' && !self::names($text, $name))) {
                 continue;
             }
             foreach ($this->of($file, $text)['found'] as $found) {
-                if (in_array($path, $found['files'], true)) {
+                if (in_array($real, array_map(fn (string $target): string|false => realpath($this->root . '/' . $target), $found['files']), true)) {
                     $code = substr(trim(explode("\n", $text)[$found['line'] - 1] ?? ''), 0, self::CODE_LENGTH);
                     $loaders[] = [
                         'kind' => $found['kind'],
