@@ -17,9 +17,12 @@ use voku\SimplePhpParser\Parsers\Helper\AstNodeInspector;
 use voku\SimplePhpParser\Parsers\PhpCodeParser;
 
 /** Maps a method declaration to a whole-line byte deletion, including its PHPDoc and attributes. */
-final readonly class MethodNodeRemover
+final class MethodNodeRemover
 {
-    public function __construct(private string $root)
+    /** @var array{path: string, name: string, nodes: array<int, Node>}|null the last answer of nodesNaming() */
+    private ?array $last = null;
+
+    public function __construct(private readonly string $root)
     {
     }
 
@@ -72,7 +75,7 @@ final readonly class MethodNodeRemover
     public function hasClassStringStaticCall(string $path, string $name): bool
     {
         return (new NodeFinder())->findFirst(
-            PhpCodeParser::getAstFromString($this->source($path)),
+            $this->nodesNaming($path, $name),
             fn (Node $node): bool => $this->isClassStringStaticCall($node, $name),
         ) !== null;
     }
@@ -90,7 +93,7 @@ final readonly class MethodNodeRemover
     public function hasCallableReference(string $path, string $name): bool
     {
         return (new NodeFinder())->findFirst(
-            PhpCodeParser::getAstFromString($this->source($path)),
+            $this->nodesNaming($path, $name),
             fn (Node $node): bool => $this->isCallableReference($node, $name),
         ) !== null;
     }
@@ -105,7 +108,7 @@ final readonly class MethodNodeRemover
     {
         $ranges = [];
         foreach ((new NodeFinder())->find(
-            PhpCodeParser::getAstFromString($this->source($path)),
+            $this->nodesNaming($path, $name),
             fn (Node $node): bool => $node instanceof Node\Expr\CallLike && $node->isFirstClassCallable() && $this->callLikeNamesMethod($node, $name),
         ) as $node) {
             $ranges[] = ['start_file_pos' => $node->getStartFilePos(), 'end_file_pos' => $node->getEndFilePos()];
@@ -118,7 +121,7 @@ final readonly class MethodNodeRemover
     public function hasNonFirstClassCallableReference(string $path, string $name): bool
     {
         return (new NodeFinder())->findFirst(
-            PhpCodeParser::getAstFromString($this->source($path)),
+            $this->nodesNaming($path, $name),
             fn (Node $node): bool => $this->isCallableReference($node, $name)
                 && !($node instanceof Node\Expr\CallLike && $node->isFirstClassCallable()),
         ) !== null;
@@ -185,6 +188,31 @@ final readonly class MethodNodeRemover
 
 
         return false;
+    }
+
+    /**
+     * The nodes of a file, or none if its text cannot name the method. The planners ask several questions about every file
+     * of the map, and to parse them all takes far longer than the rest of a plan.
+     *
+     * @return array<int, Node>
+     */
+    private function nodesNaming(string $path, string $name): array
+    {
+        if ($this->last === null || $this->last['path'] !== $path || $this->last['name'] !== $name) {
+            $source = $this->source($path);
+            $this->last = ['path' => $path, 'name' => $name, 'nodes' => $this->canName($source, $name) ? PhpCodeParser::getAstFromString($source) : []];
+        }
+
+        return $this->last['nodes'];
+    }
+
+    /** Whether a call or a string of the source can have the name. A search that fails counts as yes. */
+    private function canName(string $source, string $name): bool
+    {
+        return preg_match('/(?<![A-Za-z0-9_\x80-\xff])' . preg_quote($name, '/') . '(?![A-Za-z0-9_\x80-\xff])/i', $source) !== 0
+            // "\x66oo" is a name too. Only an escape for a letter, a digit, `_` or `:` can hide one, and "\0" or "\033" cannot.
+            || preg_match('/\\\\(?:[04]?[67][0-7]|[15][0-7]{2}|x[3-7][0-9a-f]|u\{0*[3-7][0-9a-f]\})/i', $source) !== 0
+            || preg_match('/[\x80-\xff]/', $name) !== 0;
     }
 
     private function source(string $path): string
