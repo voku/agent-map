@@ -26,7 +26,7 @@ final class DeclarationLocator
     /** @var array<string, ?array{target: Target, kind: string}> */
     private array $found = [];
 
-    /** @var array<string, ?list<string>> the lines of a file that is not PHP, null when the map read the same text */
+    /** @var array<string, ?string> the code of a file that is not PHP, null when the map read the same text */
     private array $changed = [];
 
     /** @param string $root normalized real path */
@@ -42,8 +42,8 @@ final class DeclarationLocator
 
     /**
      * A declaration in a file that is not PHP: on the line of the map while the file is the one the map read, else on the
-     * nearest line that declares the name, for a method on the first one after its class. Parsing the file again would run
-     * the compiler of the project, only to look.
+     * nearest line that declares the name, for a method in its class or interface. Parsing the file again would run the
+     * compiler of the project, only to look.
      *
      * @return ?Target null when the current text does not declare the name
      */
@@ -51,36 +51,73 @@ final class DeclarationLocator
     {
         if (!array_key_exists($file, $this->changed)) {
             $source = $this->source($file) ?? '';
-            $this->changed[$file] = $this->index?->file($file)?->sha256 === 'sha256:' . hash('sha256', $source) ? null : explode("\n", $source);
+            $this->changed[$file] = $this->index?->file($file)?->sha256 === 'sha256:' . hash('sha256', $source) ? null : self::codeOnly($source);
         }
-        $lines = $this->changed[$file];
-        if ($lines === null) {
+        $code = $this->changed[$file];
+        if ($code === null) {
             return ['id' => $id, 'file' => $file, 'line' => $line];
         }
 
         [$kind, $identity] = explode(':', $id, 2);
         if ($kind === 'method') {
+            $owner = null;
             foreach ($this->index?->file($file)->symbols ?? [] as $symbol) {
                 if (str_starts_with($identity, $symbol->fqn . '::') && in_array($symbol->kind, ['class', 'interface'], true)) {
-                    $line = $this->near($symbol->kind . ':' . $symbol->fqn, $symbol->name, $file, $symbol->lineStart)['line'] ?? PHP_INT_MAX;
+                    $owner = $this->near($symbol->kind . ':' . $symbol->fqn, $symbol->name, $file, $symbol->lineStart);
+                    // The method moved along with its class.
+                    $line += ($owner['line'] ?? 0) - $symbol->lineStart;
                 }
             }
+            $code = $owner === null ? '' : self::membersOnly($code, $owner['line']);
         }
         $word = ['type_alias' => 'type', 'constant' => 'const|let|var', 'function' => 'function|const|let|var'][$kind] ?? $kind;
+        $written = preg_quote($name, '~');
         $pattern = match (true) {
-            $name === 'default' => '~\bexport\s+default\b~',
-            $kind === 'method' => '~^\s*(?:(?:public|private|protected|static|abstract|override|readonly|async|get|set)\s+)*\*?\s*' . preg_quote($name, '~') . '\s*(?:[(<=?!]|:.*=)~',
-            default => '~\b(?:' . $word . ')\b[\s*]+' . preg_quote($name, '~') . '(?![\w$])~',
+            $name === 'default' && $kind !== 'method' => '~\bexport\s+(?<name>default)\b~',
+            $kind === 'method' => '~(?:^|[;{}])\s*(?:(?:public|private|protected|static|abstract|override|readonly|async|get|set)\s+)*\*?\s*(?<name>' . $written . ')\s*(?:[(<=?!]|:.*=)~m',
+            // `const a = 1, b = 2` declares both.
+            default => '~\b(?:' . $word . ')\b(?:[\s*]+|[^;]*?,\s*(?=' . $written . '\s*(?::[^=;,]*)?=[^=>]))(?<name>' . $written . ')(?![\w$])~',
         };
+        preg_match_all($pattern, $code, $matches, PREG_OFFSET_CAPTURE);
         $found = [];
-        foreach (preg_grep($pattern, $lines) ?: [] as $index => $_) {
-            if ($kind !== 'method' || $index + 1 >= $line) {
-                $found[$index + 1] = abs($index + 1 - $line);
-            }
+        foreach ($matches['name'] as [, $offset]) {
+            $at = substr_count($code, "\n", 0, $offset) + 1;
+            $found[$at] = abs($at - $line);
         }
         asort($found);
 
         return $found === [] ? null : ['id' => $id, 'file' => $file, 'line' => array_key_first($found)];
+    }
+
+    /** The text with spaces for what is in comments, strings and regular expressions, so that every line and column stays. */
+    private static function codeOnly(string $source): string
+    {
+        $noCode = '~//[^\n]*|/\*.*?\*/|"(?:\\\\.|[^"\\\\\n])*"|\'(?:\\\\.|[^\'\\\\\n])*\'|`(?:\\\\.|[^`\\\\])*`|(?:[=(,:!&|?\[;{]|\breturn)\s*\K/(?![*/])(?:\\\\.|\[(?:\\\\.|[^\]\\\\\n])*\]|[^/\\\\\n\[])+/~s';
+
+        return preg_replace_callback($noCode, static fn (array $match): string => (string) preg_replace('~[^\n]~', ' ', $match[0]), $source) ?? $source;
+    }
+
+    /** The code with spaces for all but the members of the class or interface on this line, and for what is in these members. */
+    private static function membersOnly(string $code, int $line): string
+    {
+        $members = '';
+        $depth = $around = 0;
+        foreach (explode("\n", $code) as $index => $text) {
+            foreach ($index + 1 < $line || $depth < 0 ? [] : str_split($text) as $column => $char) {
+                // `class A extends B<{ c: string }> {`: the first brace is not the one of the class.
+                $around += $depth > 0 ? 0 : (int) in_array($char, ['<', '('], true) - (int) ($char === ')' || ($char === '>' && ($text[$column - 1] ?? '') !== '='));
+                $depth -= $char === '}' && $around === 0 ? 1 : 0;
+                $members .= $depth === 1 ? $char : ' ';
+                $depth += $char === '{' && $around === 0 ? 1 : 0;
+                if ($char === '}' && $depth === 0 && $around === 0) {
+                    $depth = -1;
+                    break;
+                }
+            }
+            $members .= "\n";
+        }
+
+        return $members;
     }
 
     /** What the declaration is in the current text, for example `enum_case` for the id of a `class_constant`. */

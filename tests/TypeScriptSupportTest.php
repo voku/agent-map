@@ -476,6 +476,41 @@ final class TypeScriptSupportTest extends TestCase
         self::assertSame(['src/cart.ts:5 method:src/cart.ts#Shelf::total'], $find('Shelf::total'));
     }
 
+    public function testSymbolSearchReadsAChangedTypeScriptFileAsCode(): void
+    {
+        $file = $this->root . '/src/cart.ts';
+        $cart = "export class A extends Base<{ run(): void }> {\n  run() { return this.stop('}'); }\n  \$emit() { return /[}\"]/; }\n  /** a/b's { */ default() {}\n}\n"
+            . "export class B {\n  run(a: string): void;\n  run(a: string, b = { c: 1 }): void {\n    run(a);\n  }\n}\n"
+            . "export function total() { return 1; }\nexport const first = 1, second = (id: string) => id;\nexport class Inline { stop() {} }\n";
+        file_put_contents($file, $cart);
+        file_put_contents($this->root . '/src/other.ts', "export function total() { return 2; }\n");
+        $index = $this->builder([SourceLanguage::TYPESCRIPT])->build($this->root, ['src/cart.ts', 'src/other.ts'], []);
+        $find = fn (string $query): array => array_map(
+            static fn (array $symbol): string => $symbol['file'] . ':' . $symbol['line'] . ' ' . $symbol['name'],
+            (new SymbolFinder($this->root, $index))->find($query, 20)->symbols,
+        );
+
+        self::assertSame(['src/cart.ts:12 total', 'src/other.ts:1 total'], $find('total'));
+        self::assertSame(['src/other.ts:1 total'], $find('src/other.ts#total'));
+        self::assertSame([], $find('src/missing.ts#total'));
+        self::assertSame(['src/cart.ts:2 run'], $find('src/cart.ts#A::run'));
+
+        file_put_contents($file, "// The cart.\n" . $cart);
+        self::assertSame(['src/cart.ts:3 run'], $find('A::run'));
+        self::assertSame(['src/cart.ts:4 $emit'], $find('A::$emit'));
+        self::assertSame(['src/cart.ts:5 default'], $find('A::default'));
+        self::assertSame(['src/cart.ts:9 run'], $find('B::run'), 'the line that moved along with the class, not the first signature');
+        self::assertSame(['src/cart.ts:14 second'], $find('second'));
+        self::assertSame(['src/cart.ts:15 stop'], $find('Inline::stop'));
+
+        // `A` lost its method, and what is commented out or in a text declares nothing.
+        file_put_contents($file, str_replace(["  run() { return this.stop('}'); }\n", 'export function total()', 'export const first'], ['', '// export function total()', "`\nexport class Inline { stop() {} }`;\nconst first"], $cart));
+        self::assertSame([], $find('A::run'));
+        self::assertSame(['src/cart.ts:7 run'], $find('B::run'));
+        self::assertSame(['src/other.ts:1 total'], $find('total'));
+        self::assertSame(['src/cart.ts:15 stop'], $find('Inline::stop'));
+    }
+
     public function testCliOptionsParseLanguagesAndKeepPhpStanOutOfTypeScriptOnlyMaps(): void
     {
         self::assertSame(['php'], CliOptions::parse(['build', '--root=' . $this->root])->languages);

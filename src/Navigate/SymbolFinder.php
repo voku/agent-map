@@ -134,7 +134,12 @@ final readonly class SymbolFinder
                 $member = strpos($identity, '::');
                 $declared = [
                     'kind' => $kind,
-                    'name' => $member === false ? $this->shortName($identity) : ltrim(substr($identity, $member + 2), '$'),
+                    'name' => match (true) {
+                        $member === false => $this->shortName($identity),
+                        // In TypeScript the `$` of a method is a part of its name.
+                        $kind === 'property' => ltrim(substr($identity, $member + 2), '$'),
+                        default => substr($identity, $member + 2),
+                    },
                     'owner' => $member === false ? null : substr($identity, 0, $member),
                     'full' => $identity,
                     'place' => PhpFileFinder::isPhpSource($relation->file) ? null : [$relation->file, $relation->lineStart],
@@ -193,8 +198,8 @@ final readonly class SymbolFinder
             return $this->qualifiedFit($declared['full'], $term);
         }
 
-        // A term with a namespace means a type or a function, as in a `use` line.
-        return str_contains($term, '\\') ? null : $this->fit($declared['name'], $term);
+        // A term with a namespace or a file means a type or a function, as in a `use` line.
+        return strpbrk($term, '\\#') !== false ? null : $this->fit($declared['name'], $term);
     }
 
     /** @param Declared $declared */
@@ -209,11 +214,11 @@ final readonly class SymbolFinder
         return $ownerFit === null || $memberFit === null ? null : $ownerFit * 10 + $memberFit;
     }
 
-    /** As `fit`, for a name with its namespace. A term that has one too fits only in there. */
+    /** As `fit`, for a name with its namespace, or with its file in TypeScript. A term that has one too fits only in there. */
     private function qualifiedFit(string $name, string $term): ?int
     {
         $fit = $this->fit($this->shortName($name), $this->shortName($term));
-        if ($fit === null || !str_contains($term, '\\')) {
+        if ($fit === null || strpbrk($term, '\\#') === false) {
             return $fit;
         }
 
