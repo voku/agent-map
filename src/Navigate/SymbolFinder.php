@@ -198,8 +198,8 @@ final readonly class SymbolFinder
             return $this->qualifiedFit($declared['full'], $term);
         }
 
-        // A term with a namespace or a file means a type or a function, as in a `use` line.
-        return strpbrk($term, '\\#') !== false ? null : $this->fit($declared['name'], $term);
+        // A term with a namespace or a file means a type or a function, as in a `use` line. `#run` is a private method.
+        return strpbrk(substr($term, 1), '\\#') !== false || str_starts_with($term, '\\') ? null : $this->fit($declared['name'], $term);
     }
 
     /** @param Declared $declared */

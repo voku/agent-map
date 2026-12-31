@@ -511,6 +511,45 @@ final class TypeScriptSupportTest extends TestCase
         self::assertSame(['src/cart.ts:15 stop'], $find('Inline::stop'));
     }
 
+    public function testSymbolSearchFollowsDeclarationsThatPatternsMisread(): void
+    {
+        $file = $this->root . '/src/cart.ts';
+        $cart = "export const target = 1, other = (a, late = 2) => a;\n"
+            . "export class A extends factory(x > y ? B : C)<{ run(): void }> {\n  'quoted'() {}\n  @Log() async run() { late = 3; }\n  #hidden() {}\n"
+            . "  stop = (at = 1) => at\n  static get<T>(id: T) { return `\${id}{`; }\n}\n"
+            . "export default class extends A { only() {} }\nexport function pick(id: string): string;\nexport function pick(id: number): number;\nexport function pick(id: any) { return id; }\nexport const text = `" . str_repeat("a\n", 100_000) . "`;\nexport type Late = { run(): void };\n";
+        file_put_contents($file, $cart);
+        $index = $this->builder([SourceLanguage::TYPESCRIPT])->build($this->root, ['src/cart.ts'], []);
+        $find = fn (string $query): array => array_map(
+            static fn (array $symbol): string => $symbol['line'] . ' ' . $symbol['name'],
+            (new SymbolFinder($this->root, $index))->find($query, 20)->symbols,
+        );
+        self::assertSame(['5 #hidden'], $find('#hidden'));
+
+        file_put_contents($file, "// The cart.\n" . $cart);
+        self::assertSame(['2 other'], $find('other'));
+        self::assertSame(['4 quoted'], $find('A::quoted'));
+        self::assertSame(['5 run'], $find('A::run'));
+        self::assertSame(['6 #hidden'], $find('#hidden'));
+        self::assertSame(['7 stop'], $find('A::stop'));
+        self::assertSame(['8 get'], $find('A::get'));
+        self::assertSame(['10 only'], $find('default::only'));
+        self::assertSame(['13 pick'], $find('pick'), 'the signature with the body');
+        self::assertSame(['100015 Late'], $find('Late'));
+
+        // A parameter with a default, a local name and a member that is gone declare nothing.
+        file_put_contents($file, str_replace(['target = 1, other', '@Log() async run()', 'export type Late'], ['other', 'walk()', "function f() { type Late = 1; }\ntype Other"], str_replace('late', 'target', $cart)));
+        self::assertSame([], $find('target'));
+        self::assertSame([], $find('A::run'));
+        self::assertSame([], $find('Late'));
+
+        // One pass for a file without semicolons, however many names it has.
+        file_put_contents($file, implode("\n", array_map(static fn (int $id): string => 'const v' . $id . ' = 1', range(1, 20_000))));
+        $start = hrtime(true);
+        self::assertSame([], $find('target'));
+        self::assertLessThan(5.0, (hrtime(true) - $start) / 1e9);
+    }
+
     public function testCliOptionsParseLanguagesAndKeepPhpStanOutOfTypeScriptOnlyMaps(): void
     {
         self::assertSame(['php'], CliOptions::parse(['build', '--root=' . $this->root])->languages);

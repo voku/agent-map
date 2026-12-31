@@ -72,7 +72,7 @@ final readonly class SymbolsCliApplication
             . "UserService, userserv, the capitals US or UsSe, App\\Service\\User, or UserService::find for a member.\n"
             . "Lines are read from the current text. A declaration written after the last build is missing, and so is one in a\n"
             . "file that is not valid PHP at the moment. TypeScript and JavaScript files that changed since are not parsed again: the\n"
-            . "line is the nearest that declares the name, for a method in its class. With overloads it can be another signature.\n"
+            . "line is the nearest that declares the name, for a method in its class. For an overloaded method it can be another signature.\n"
             . "Their properties are not in the map.\n"
             . "The answer is `partial` without a map (no_map), with one that holds no file (empty_map), with one that other mapping code built (map_of_other_builder),\n"
             . "with one that knows no properties and constants (structural_only_map), or when many files no longer have the names\n"
