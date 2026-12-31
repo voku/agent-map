@@ -16,9 +16,10 @@ use voku\AgentMap\IO\PhpFileFinder;
  *
  * Names come from the map, lines from the current text. A name that text no longer has is left out.
  *
- * `full` is the name with its namespace.
+ * `full` is the name with its namespace, in TypeScript and JavaScript with its file: `src/user.ts#UserService`. Only there the
+ * map's own place is needed.
  *
- * @phpstan-type Declared array{kind: string, name: string, owner: ?string, full: string}
+ * @phpstan-type Declared array{kind: string, name: string, owner: ?string, full: string, place: ?array{string, int}}
  */
 final readonly class SymbolFinder
 {
@@ -93,7 +94,7 @@ final readonly class SymbolFinder
                     break;
                 }
             }
-            $target ??= $locator->locate($id);
+            $target ??= $declared['place'] === null ? $locator->locate($id) : $locator->near($id, $declared['name'], ...$declared['place']);
             if ($target !== null) {
                 $symbols[$id] = ['id' => $id, 'kind' => $locator->kind($id) ?? $declared['kind'], 'name' => $declared['name'], 'owner' => $declared['owner'], 'file' => $target['file'], 'line' => $target['line']];
             }
@@ -124,7 +125,7 @@ final readonly class SymbolFinder
     {
         $declarations = [];
         foreach ($index->relations as $relation) {
-            if (($relation->kind !== 'defines' && !str_starts_with($relation->kind, 'declares_')) || !PhpFileFinder::isPhpSource($relation->file)) {
+            if ($relation->kind !== 'defines' && !str_starts_with($relation->kind, 'declares_')) {
                 continue;
             }
             foreach ($relation->targetIds as $id) {
@@ -135,6 +136,7 @@ final readonly class SymbolFinder
                     'name' => $member === false ? $this->shortName($identity) : ltrim(substr($identity, $member + 2), '$'),
                     'owner' => $member === false ? null : substr($identity, 0, $member),
                     'full' => $identity,
+                    'place' => PhpFileFinder::isPhpSource($relation->file) ? null : [$relation->file, $relation->lineStart],
                 ];
                 // The name of an anonymous class stands in no file, so nothing of it can be located.
                 if (preg_match('~\AAnonymousClass[0-9a-f]{32}(?:::|\z)~', $identity) !== 1) {
@@ -252,7 +254,8 @@ final readonly class SymbolFinder
 
     private function shortName(string $name): string
     {
-        $separator = strrpos($name, '\\');
+        $file = strrpos($name, '#');
+        $separator = $file === false ? strrpos($name, '\\') : $file;
 
         return $separator === false ? $name : substr($name, $separator + 1);
     }

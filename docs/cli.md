@@ -69,7 +69,7 @@ In a `partial` answer a missing link proves nothing. `links_outside_map` counts 
 vendor/bin/agent-map symbols UserServ --format=json
 ```
 
-For a search that answers while somebody types. It finds types, functions, methods, properties and constants of PHP files:
+For a search that answers while somebody types. It finds types, functions, methods, properties and constants. For TypeScript and JavaScript that is what stands at the top of a file and the methods in there, not the properties:
 
 | Query | Finds |
 |---|---|

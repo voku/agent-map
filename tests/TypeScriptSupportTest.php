@@ -29,6 +29,7 @@ use voku\AgentMap\Index\SymbolEntry;
 use voku\AgentMap\IO\PhpFileFinder;
 use voku\AgentMap\IO\SourceLanguage;
 use voku\AgentMap\MapArtifactPaths;
+use voku\AgentMap\Navigate\SymbolFinder;
 use voku\AgentMap\Prepare\MapPreparationException;
 use voku\AgentMap\Prepare\MapPreparationRequest;
 use voku\AgentMap\Prepare\MapPreparationService;
@@ -447,6 +448,32 @@ final class TypeScriptSupportTest extends TestCase
         [$exit, $stdout] = $this->runCli(['query', 'src/shapes/base.ts#BaseShape', '--root=' . $this->root, '--index=' . $out, '--format=json']);
         self::assertSame(0, $exit, $stdout);
         self::assertStringContainsString('src/shapes/base.ts#BaseShape', $stdout);
+    }
+
+    public function testSymbolSearchFindsTypeScriptNamesWhereTheyAreNow(): void
+    {
+        $file = $this->root . '/src/cart.ts';
+        $cart = "export interface Cart { total(): number }\nexport const Cart = 1;\nclass Shelf {\n  total(): number { return 1; }\n}\n"
+            . "export class BigCart {\n  #sum = 0;\n  async total(): Promise<number> { return this.#sum; }\n}\nexport const addToCart = (id: string) => id;\n";
+        file_put_contents($file, $cart);
+        $index = $this->builder([SourceLanguage::PHP, SourceLanguage::TYPESCRIPT])->build($this->root, ['.'], []);
+        $find = fn (string $query): array => array_map(
+            static fn (array $symbol): string => $symbol['file'] . ':' . $symbol['line'] . ' ' . $symbol['id'],
+            (new SymbolFinder($this->root, $index))->find($query, 20)->symbols,
+        );
+
+        self::assertSame(['src/cart.ts:10 function:src/cart.ts#addToCart'], $find('addTo'));
+        self::assertSame(['src/cart.ts:2 constant:src/cart.ts#Cart', 'src/cart.ts:1 interface:src/cart.ts#Cart'], array_slice($find('Cart'), 0, 2));
+        self::assertSame(['src/cart.ts:8 method:src/cart.ts#BigCart::total'], $find('BigCart::total'));
+        // A path has slashes and dots, so a name of PHP with its namespace stays one.
+        self::assertSame(['src/Php/Greeter.php:7 method:App\Php\Greeter::greet'], $find('Greeter::gre'));
+
+        // Somebody edited since: a line more above, and `addToCart` is only used, no longer declared.
+        file_put_contents($file, "// The cart.\n" . str_replace('export const addToCart = (id: string) => id;', 'export const keep = addToCart;', $cart));
+        self::assertSame([], $find('addTo'));
+        self::assertSame(['src/cart.ts:3 constant:src/cart.ts#Cart', 'src/cart.ts:2 interface:src/cart.ts#Cart'], array_slice($find('Cart'), 0, 2));
+        self::assertSame(['src/cart.ts:9 method:src/cart.ts#BigCart::total'], $find('BigCart::total'));
+        self::assertSame(['src/cart.ts:5 method:src/cart.ts#Shelf::total'], $find('Shelf::total'));
     }
 
     public function testCliOptionsParseLanguagesAndKeepPhpStanOutOfTypeScriptOnlyMaps(): void
