@@ -7,6 +7,7 @@ namespace voku\AgentMap\PhpStan\Collector;
 use PhpParser\Node;
 use PHPStan\Analyser\Scope;
 use PHPStan\BetterReflection\Reflection\ReflectionClass;
+use PHPStan\BetterReflection\Reflection\ReflectionMethod;
 use PHPStan\Collectors\Collector;
 use PHPStan\Node\InClassNode;
 use PHPStan\Reflection\ClassReflection;
@@ -43,7 +44,7 @@ final readonly class ContractCollector implements Collector
         foreach (self::promises($class) as [$name, $promisedId]) {
             $method = $reflection->getMethod($name);
             $providerId = DeclaredMember::methodId($class, $name);
-            if ($method === null || $method->isAbstract() || $providerId === $promisedId) {
+            if ($method === null || $providerId === $promisedId || ($method->isAbstract() && !self::standsFor($class, $method, $promisedId))) {
                 continue;
             }
             // PHP itself writes `cases()` of an enum, and `from()` and `tryFrom()` if its cases have values. These have no line.
@@ -53,6 +54,21 @@ final readonly class ContractCollector implements Collector
         }
 
         return $records;
+    }
+
+    /**
+     * An abstract method that a class declares stands for every contract of the same name, so it is renamed or removed only
+     * with them. What the parent class already promised, its own records say. The abstract method of an interface or a
+     * trait is only one more contract.
+     */
+    private static function standsFor(ClassReflection $class, ReflectionMethod $method, string $promisedId): bool
+    {
+        $declaring = $method->getDeclaringClass();
+        $parent = $class->getParentClass();
+
+        return !$declaring->isInterface()
+            && !$declaring->isTrait()
+            && ($parent === null || $declaring->getName() === $class->getName() || !in_array([$method->getName(), $promisedId], self::promises($parent), true));
     }
 
     /** @return list<array{non-empty-string, string}> name and id of each method that the class has to provide or replaces */
