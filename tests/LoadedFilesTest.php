@@ -53,6 +53,19 @@ final class LoadedFilesTest extends TestCase
     /** @return iterable<string, array{string, string, list<string>, list<string>}> */
     public static function texts(): iterable
     {
+        yield 'text in a page is no markup' => ['i.html', <<<'HTML'
+            <!-- <base href="/x/"> --><textarea><script src="b.js"></script></textarea><script src="a.js"></script>
+            HTML, ['a.js', 'b.js', 'x/a.js'], ['script a.js -> a.js']];
+        yield 'a base moves the addresses' => ['i.html', '<base href="/x/"><script src="a.js"></script>', ['a.js', 'x/a.js'], ['script a.js ~> a.js,x/a.js']];
+        yield 'built files' => ['i.html', '<script src="/build/a.js"></script><script src="/assets/../js/b.js"></script>',
+            ['build/a.js', 'js/b.js'], ['script /build/a.js ~> build/a.js', 'script /assets/../js/b.js ~> js/b.js']];
+        yield 'expressions of Svelte before the address' => ['A.svelte', '<img on:click={() => { go("}") }} {...rest} src="./a.png">', ['a.png'], ['asset ./a.png -> a.png']];
+        yield 'plain stylesheet' => ['a.css', '@import "base"; @import "b"; x{background:url("a&amp;b.png")}', ['base.scss', 'b.css', 'a&b.png'],
+            ['stylesheet b -> b.css', 'no_such_file base', 'no_such_file a&amp;b.png']];
+        yield 'settings of a Sass module' => ['a.scss', '@use "lib" with ($a: #222, $font: "Helvetica"); @import "lib", "two";',
+            ['lib.scss', 'Helvetica.scss', 'two.scss'], ['stylesheet lib -> lib.scss', 'stylesheet lib -> lib.scss', 'stylesheet two -> two.scss']];
+        yield 'fragment, expression and JSX' => ['a.jsx', 'import "./b.js#v1"; import(["./b.js"][0]); const a = <p><b>x</b>{require("./b.js")}</p>;', ['b.js'],
+            ['import ./b.js#v1 -> b.js', 'import ./b.js -> b.js', 'dynamic import']];
         yield 'page' => ['web/index.html', <<<'HTML'
             <!-- <script src="old.js"></script> -->
             <link rel="stylesheet" href="css/app.css?v=3"><link rel=canonical href="other.html">
@@ -202,6 +215,32 @@ final class LoadedFilesTest extends TestCase
         self::assertSame(['no_map', null], [$php['reason'], $php['loaded_by']]);
         self::assertSame(['a.js'], array_column($php['links'], 'text'));
         self::assertSame(['f'], array_column($php['declarations'], 'name'));
+    }
+
+    public function testOneOddFileDoesNotEndTheAnswer(): void
+    {
+        $this->write('a.css', '');
+        $this->write('long.css', 'x{content:"' . str_repeat('x', 200_000) . '"} @import "a.css";');
+        $this->write('page.html', '<link rel="stylesheet" href="/x/' . str_repeat('a', 196) . 'é.css"><link rel="stylesheet" href="a.css">');
+        $this->write('d&e.css', '');
+        $this->write('named.html', '<link rel="stylesheet" href="d&amp;e.css">');
+        $loaded = new LoadedFiles($this->root);
+
+        self::assertSame(['long.css', 'page.html'], array_column($loaded->loadersOf('a.css'), 'file'));
+        self::assertSame(['named.html'], array_column($loaded->loadersOf('d&e.css'), 'file'));
+        $open = $loaded->of('page.html', (string) file_get_contents($this->root . '/page.html'))['unresolved'];
+        self::assertTrue(mb_check_encoding($open[0]['text'], 'UTF-8'));
+    }
+
+    public function testKeepsOnlyTheTokensOfOneStatement(): void
+    {
+        $this->write('a.js', '');
+        $bundle = str_repeat('f(a,b);x={y:1};', 20_000) . 'import "./a.js";';
+        memory_reset_peak_usage();
+        $before = memory_get_usage();
+
+        self::assertCount(1, (new LoadedFiles($this->root))->of('bundle.js', $bundle)['found']);
+        self::assertLessThan(20 * strlen($bundle), memory_get_peak_usage() - $before);
     }
 
     private function write(string $path, string $text): void

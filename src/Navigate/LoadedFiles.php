@@ -78,9 +78,10 @@ final class LoadedFiles
     public function of(string $path, string $source): array
     {
         $result = ['found' => [], 'unresolved' => [], 'outside' => 0];
-        $moved = LoadScanner::hasBase($source);
-        foreach ($this->scanner->scan($path, $source) as $load) {
-            if (stripos($load['text'], 'data:') === 0) {
+        $loads = $this->scanner->scan($path, $source);
+        $moved = in_array(LoadScanner::BASE, array_column($loads, 'kind'), true);
+        foreach ($loads as $load) {
+            if ($load['kind'] === LoadScanner::BASE || stripos($load['text'], 'data:') === 0) {
                 continue;
             }
             $before = substr($source, 0, $load['start']);
@@ -88,7 +89,7 @@ final class LoadedFiles
             $column = $load['start'] - (int) strrpos("\n" . $before, "\n") + 1;
             // An expression can go over lines and hold anything: its first line says where it is.
             $text = strtok($load['text'], "\n") ?: '';
-            $place = ['text' => mb_check_encoding($text, 'UTF-8') ? substr(str_replace("\x01", '', $text), 0, self::CODE_LENGTH) : '', 'line' => $line, 'column' => $column];
+            $place = ['text' => mb_check_encoding($text, 'UTF-8') ? mb_strcut(str_replace("\x01", '', $text), 0, self::CODE_LENGTH, 'UTF-8') : '', 'line' => $line, 'column' => $column];
             $target = $load['dynamic'] ? self::DYNAMIC : $this->resolve($path, $load['kind'], $load['text'], $moved);
             if (is_array($target)) {
                 $result['found'][] = ['kind' => $load['kind'], ...$place, ...$target];
@@ -115,7 +116,7 @@ final class LoadedFiles
         $source = $this->read($path);
         foreach ($source === null ? [] : $this->filesWith(LoadScanner::extensions()) as $file) {
             $text = $file === $path ? null : $this->read($file);
-            if ($text === null || ($name !== 'index' && !str_contains($text, $name) && !str_contains($text, rawurlencode($name)))) {
+            if ($text === null || ($name !== 'index' && !self::names($text, $name))) {
                 continue;
             }
             foreach ($this->of($file, $text)['found'] as $found) {
@@ -136,6 +137,13 @@ final class LoadedFiles
         return $loaders;
     }
 
+    /** Whether the name stands in the text, as it is or as a page or an address writes it. */
+    private static function names(string $text, string $name): bool
+    {
+        return str_contains($text, $name)
+            || (preg_match('~^[\w.-]+$~', $name) !== 1 && str_contains(rawurldecode(html_entity_decode($text, ENT_QUOTES | ENT_HTML5)), rawurldecode($name)));
+    }
+
     /** @return array{certain: bool, files: non-empty-list<string>}|string|null the files, `outside`, a reason, or null for no address */
     private function resolve(string $path, string $kind, string $address, bool $moved): array|string|null
     {
@@ -143,7 +151,8 @@ final class LoadedFiles
         // The compiler of a component follows these as it follows an import, and leaves any other address as it is.
         $imports = $kind === 'import' || ($language === LoadScanner::COMPONENT && preg_match('~^[.@\~]~', $address) === 1);
         if (!$imports) {
-            $address = trim(html_entity_decode($address, ENT_QUOTES | ENT_HTML5));
+            $markup = $language !== LoadScanner::CSS && $language !== LoadScanner::SCRIPT;
+            $address = trim($markup ? html_entity_decode($address, ENT_QUOTES | ENT_HTML5) : $address);
         }
         if ($address === '' || ($address[0] === '#' && !$imports)) {
             return null;
@@ -151,7 +160,7 @@ final class LoadedFiles
         if (str_starts_with($address, '//') || preg_match('~^[a-z][a-z0-9+.-]*:~i', $address) === 1) {
             return 'outside';
         }
-        $address = (string) preg_replace($imports ? '~\?.*~s' : '~[?#].*~s', '', $address);
+        $address = (string) preg_replace($imports ? '~(?<!^)[?#].*~s' : '~[?#].*~s', '', $address);
         $address = $imports ? $address : rawurldecode($address);
         if ($address === '') {
             return null;
@@ -176,7 +185,7 @@ final class LoadedFiles
         $files = [];
         $outside = false;
         $stylesheet = $kind === 'stylesheet' && in_array($language, [LoadScanner::CSS, LoadScanner::COMPONENT], true);
-        foreach ($this->candidates($target, $imports, $stylesheet) as $candidate) {
+        foreach ($this->candidates($target, $imports, $stylesheet, str_ends_with(strtolower($path), '.css')) as $candidate) {
             if ($this->read($candidate, false) === null) {
                 $outside = $outside || is_file($this->root . '/' . $candidate);
                 continue;
@@ -199,8 +208,12 @@ final class LoadedFiles
     }
 
     /** @return list<string> */
-    private function candidates(string $target, bool $import, bool $stylesheet): array
+    private function candidates(string $target, bool $import, bool $stylesheet, bool $plain): array
     {
+        if ($stylesheet && $plain) {
+            // The browser takes the address as it is, a bundler adds the ending.
+            return [$target, $target . '.css'];
+        }
         if ($stylesheet) {
             $partial = (dirname($target) === '.' ? '' : dirname($target) . '/') . '_' . basename($target);
 
@@ -230,7 +243,7 @@ final class LoadedFiles
     /** @return array{certain: bool, files: non-empty-list<string>}|string */
     private function served(string $address): array|string
     {
-        $path = preg_replace('~^(?:\.{0,2}/)+~', '', $address) ?? '';
+        $path = self::normalize(preg_replace('~^(?:\.{0,2}/)+~', '', $address) ?? '') ?? '';
         $ending = strrchr(basename($path), '.');
         if ($path === '' || $ending === false) {
             return self::NO_SUCH_FILE;
@@ -286,7 +299,8 @@ final class LoadedFiles
     private function filesWith(array $endings): array
     {
         return $this->files[implode('|', $endings)] ??= array_values(array_filter(
-            (new PhpFileFinder($endings))->find($this->root, ['.']),
+            // Named, because the finder leaves out the scripts of these two for a map. A page loads them all the same.
+            (new PhpFileFinder($endings))->find($this->root, ['.', 'build', 'dist']),
             fn (string $file): bool => !$this->isOtherCheckout(dirname($file)),
         ));
     }
