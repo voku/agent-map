@@ -26,6 +26,9 @@ final class DeclarationLocator
     /** @var array<string, ?array{target: Target, kind: string}> */
     private array $found = [];
 
+    /** @var array<string, ?ScriptDeclarations> of a file that is not PHP, null when the map read the same text */
+    private array $changed = [];
+
     /** @param string $root normalized real path */
     public function __construct(private readonly string $root, private readonly ?AgentMapIndex $index)
     {
@@ -35,6 +38,34 @@ final class DeclarationLocator
     public function locate(string $id): ?array
     {
         return $this->declaration($id)['target'] ?? null;
+    }
+
+    /**
+     * A declaration in a file that is not PHP: on the line of the map while the file is the one the map read, else on the
+     * nearest line that declares the name, for a method in its class or interface.
+     *
+     * @return ?Target null when the current text does not declare the name
+     */
+    public function near(string $id, string $name, string $file, int $line): ?array
+    {
+        if (!array_key_exists($file, $this->changed)) {
+            $source = $this->source($file) ?? '';
+            $this->changed[$file] = $this->index?->file($file)?->sha256 === 'sha256:' . hash('sha256', $source) ? null : new ScriptDeclarations($source);
+        }
+        $changed = $this->changed[$file];
+        if ($changed === null) {
+            return ['id' => $id, 'file' => $file, 'line' => $line];
+        }
+
+        [$kind, $identity] = explode(':', $id, 2);
+        $now = $kind === 'method' ? null : $changed->line($kind, $name, $line);
+        foreach ($kind === 'method' ? $this->index?->file($file)->symbols ?? [] : [] as $owner) {
+            if (str_starts_with($identity, $owner->fqn . '::')) {
+                $now ??= $changed->memberLine($owner->kind, $owner->name, $owner->lineStart, $name, $line);
+            }
+        }
+
+        return $now === null ? null : ['id' => $id, 'file' => $file, 'line' => $now];
     }
 
     /** What the declaration is in the current text, for example `enum_case` for the id of a `class_constant`. */

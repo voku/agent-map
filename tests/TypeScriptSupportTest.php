@@ -29,6 +29,7 @@ use voku\AgentMap\Index\SymbolEntry;
 use voku\AgentMap\IO\PhpFileFinder;
 use voku\AgentMap\IO\SourceLanguage;
 use voku\AgentMap\MapArtifactPaths;
+use voku\AgentMap\Navigate\SymbolFinder;
 use voku\AgentMap\Prepare\MapPreparationException;
 use voku\AgentMap\Prepare\MapPreparationRequest;
 use voku\AgentMap\Prepare\MapPreparationService;
@@ -180,6 +181,43 @@ final class TypeScriptSupportTest extends TestCase
         );
         self::assertNull($legacy['function:src/tools/legacy.mjs#legacyHelper']->parameters[0]->nativeType);
         self::assertTrue($legacy['class:src/tools/legacy.mjs#LegacyBox']->methods[1]->static);
+    }
+
+    /** TypeScript 7 parses in a native process and has another API and tree. The map must not show which one read the project. */
+    public function testTypeScript7GivesTheDeclarationsAndErrorsOfTypeScript6(): void
+    {
+        $sources = [
+            // What a JSDoc comment says stands in the tree of TypeScript 7 like code.
+            'jsdoc.js' => "/** @typedef {{a: number}} Shape */\n/**\n * @extends {Base<number>}\n * @implements {Other}\n */\nexport class Box extends Base {\n"
+                . "  /** @private @param {string} a @returns {Promise<void>} */\n  open(a) {}\n}\n/** @param {string} a @returns {number} */\nexport function size(a) { return 1; }\n",
+            'generics.ts' => "interface Row extends Known<string>, ns.Named, import('x').Far {}\nclass Table extends mix(Row) implements Known<number>, ns.Named {}\ninterface Known<T> { readonly at: T }\n",
+            'typed.js' => "export const typed: number = 1;\n",
+            'ambient.d.ts' => "declare function ambient(a: string): void;\nexport interface Ambient { run(): void }\n",
+            // TypeScript 7 does not mark the tree of this one as broken.
+            'comma.ts' => "import { A type B } from './a.ts';\nexport const fine = 1;\n",
+            'open.tsx' => "export const Open = () => <b>;\n",
+            'broken.d.ts' => "declare function broken(a: string: void;\n",
+        ];
+        mkdir($this->root . '/more');
+        foreach ($sources as $name => $source) {
+            file_put_contents($this->root . '/more/' . $name, $source);
+        }
+        $files = array_map(fn (string $name): string => $this->root . '/more/' . $name, array_keys($sources));
+        foreach (['kinds.ts', 'ring.ts', 'types.d.ts', 'shapes/base.ts', 'shapes/circle.ts', 'shapes/index.ts', 'tools/legacy.mjs', 'view/Widget.tsx'] as $name) {
+            $files[] = $this->root . '/src/' . $name;
+        }
+
+        $six = (new TypeScriptSymbolExtractor($this->root, $this->typeScriptPath()))->extractMany($files);
+        $seven = (new TypeScriptSymbolExtractor($this->root, $this->typeScript7Path()))->extractMany($files);
+
+        foreach ($files as $file) {
+            self::assertSame($six[$file]->error, $seven[$file]->error, $file);
+            self::assertEquals($six[$file]->symbols, $seven[$file]->symbols, $file);
+        }
+        self::assertStringStartsWith('7.', (string) $seven[$files[0]]->toolVersion);
+        self::assertSame('Syntax error at line 1, column 12: \',\' expected.', $seven[$this->root . '/more/comma.ts']->error);
+        self::assertSame(['more/generics.ts#Known', 'ns.Named', "import('x').Far"], $seven[$this->root . '/more/generics.ts']->symbols[0]->extends);
+        self::assertNull($seven[$this->root . '/more/jsdoc.js']->symbols[1]->nativeReturnType);
     }
 
     /**
@@ -412,6 +450,106 @@ final class TypeScriptSupportTest extends TestCase
         self::assertStringContainsString('src/shapes/base.ts#BaseShape', $stdout);
     }
 
+    public function testSymbolSearchFindsTypeScriptNamesWhereTheyAreNow(): void
+    {
+        $file = $this->root . '/src/cart.ts';
+        $cart = "export interface Cart { total(): number }\nexport const Cart = 1;\nclass Shelf {\n  total(): number { return 1; }\n}\n"
+            . "export class BigCart {\n  #sum = 0;\n  async total(): Promise<number> { return this.#sum; }\n}\nexport const addToCart = (id: string) => id;\n";
+        file_put_contents($file, $cart);
+        $index = $this->builder([SourceLanguage::PHP, SourceLanguage::TYPESCRIPT])->build($this->root, ['.'], []);
+        $find = fn (string $query): array => array_map(
+            static fn (array $symbol): string => $symbol['file'] . ':' . $symbol['line'] . ' ' . $symbol['id'],
+            (new SymbolFinder($this->root, $index))->find($query, 20)->symbols,
+        );
+
+        self::assertSame(['src/cart.ts:10 function:src/cart.ts#addToCart'], $find('addTo'));
+        self::assertSame(['src/cart.ts:2 constant:src/cart.ts#Cart', 'src/cart.ts:1 interface:src/cart.ts#Cart'], array_slice($find('Cart'), 0, 2));
+        self::assertSame(['src/cart.ts:8 method:src/cart.ts#BigCart::total'], $find('BigCart::total'));
+        // A path has slashes and dots, so a name of PHP with its namespace stays one.
+        self::assertSame(['src/Php/Greeter.php:7 method:App\Php\Greeter::greet'], $find('Greeter::gre'));
+
+        // Somebody edited since: a line more above, and `addToCart` is only used, no longer declared.
+        file_put_contents($file, "// The cart.\n" . str_replace('export const addToCart = (id: string) => id;', 'export const keep = addToCart;', $cart));
+        self::assertSame([], $find('addTo'));
+        self::assertSame(['src/cart.ts:3 constant:src/cart.ts#Cart', 'src/cart.ts:2 interface:src/cart.ts#Cart'], array_slice($find('Cart'), 0, 2));
+        self::assertSame(['src/cart.ts:9 method:src/cart.ts#BigCart::total'], $find('BigCart::total'));
+        self::assertSame(['src/cart.ts:5 method:src/cart.ts#Shelf::total'], $find('Shelf::total'));
+    }
+
+    public function testSymbolSearchReadsAChangedTypeScriptFileAsCode(): void
+    {
+        $file = $this->root . '/src/cart.ts';
+        $cart = "export class A extends Base<{ run(): void }> {\n  run() { return this.stop('}'); }\n  \$emit() { return /[}\"]/; }\n  /** a/b's { */ default() {}\n}\n"
+            . "export class B {\n  run(a: string): void;\n  run(a: string, b = { c: 1 }): void {\n    run(a);\n  }\n}\n"
+            . "export function total() { return 1; }\nexport const first = 1, second = (id: string) => id;\nexport class Inline { stop() {} }\n";
+        file_put_contents($file, $cart);
+        file_put_contents($this->root . '/src/other.ts', "export function total() { return 2; }\n");
+        $index = $this->builder([SourceLanguage::TYPESCRIPT])->build($this->root, ['src/cart.ts', 'src/other.ts'], []);
+        $find = fn (string $query): array => array_map(
+            static fn (array $symbol): string => $symbol['file'] . ':' . $symbol['line'] . ' ' . $symbol['name'],
+            (new SymbolFinder($this->root, $index))->find($query, 20)->symbols,
+        );
+
+        self::assertSame(['src/cart.ts:12 total', 'src/other.ts:1 total'], $find('total'));
+        self::assertSame(['src/other.ts:1 total'], $find('src/other.ts#total'));
+        self::assertSame([], $find('src/missing.ts#total'));
+        self::assertSame(['src/cart.ts:2 run'], $find('src/cart.ts#A::run'));
+
+        file_put_contents($file, "// The cart.\n" . $cart);
+        self::assertSame(['src/cart.ts:3 run'], $find('A::run'));
+        self::assertSame(['src/cart.ts:4 $emit'], $find('A::$emit'));
+        self::assertSame(['src/cart.ts:5 default'], $find('A::default'));
+        self::assertSame(['src/cart.ts:9 run'], $find('B::run'), 'the line that moved along with the class, not the first signature');
+        self::assertSame(['src/cart.ts:14 second'], $find('second'));
+        self::assertSame(['src/cart.ts:15 stop'], $find('Inline::stop'));
+
+        // `A` lost its method, and what is commented out or in a text declares nothing.
+        file_put_contents($file, str_replace(["  run() { return this.stop('}'); }\n", 'export function total()', 'export const first'], ['', '// export function total()', "`\nexport class Inline { stop() {} }`;\nconst first"], $cart));
+        self::assertSame([], $find('A::run'));
+        self::assertSame(['src/cart.ts:7 run'], $find('B::run'));
+        self::assertSame(['src/other.ts:1 total'], $find('total'));
+        self::assertSame(['src/cart.ts:15 stop'], $find('Inline::stop'));
+    }
+
+    public function testSymbolSearchFollowsDeclarationsThatPatternsMisread(): void
+    {
+        $file = $this->root . '/src/cart.ts';
+        $cart = "export const target = 1, other = (a, late = 2) => a;\n"
+            . "export class A extends factory(x > y ? B : C)<{ run(): void }> {\n  'quoted'() {}\n  @Log() async run() { late = 3; }\n  #hidden() {}\n"
+            . "  stop = (at = 1) => at\n  static get<T>(id: T) { return `\${id}{`; }\n}\n"
+            . "export default class extends A { only() {} }\nexport function pick(id: string): string;\nexport function pick(id: number): number;\nexport function pick(id: any) { return id; }\nexport const text = `" . str_repeat("a\n", 100_000) . "`;\nexport type Late = { run(): void };\n";
+        file_put_contents($file, $cart);
+        $index = $this->builder([SourceLanguage::TYPESCRIPT])->build($this->root, ['src/cart.ts'], []);
+        $find = fn (string $query): array => array_map(
+            static fn (array $symbol): string => $symbol['line'] . ' ' . $symbol['name'],
+            (new SymbolFinder($this->root, $index))->find($query, 20)->symbols,
+        );
+        self::assertSame(['5 #hidden'], $find('#hidden'));
+
+        file_put_contents($file, "// The cart.\n" . $cart);
+        self::assertSame(['2 other'], $find('other'));
+        self::assertSame(['4 quoted'], $find('A::quoted'));
+        self::assertSame(['5 run'], $find('A::run'));
+        self::assertSame(['6 #hidden'], $find('#hidden'));
+        self::assertSame(['7 stop'], $find('A::stop'));
+        self::assertSame(['8 get'], $find('A::get'));
+        self::assertSame(['10 only'], $find('default::only'));
+        self::assertSame(['13 pick'], $find('pick'), 'the signature with the body');
+        self::assertSame(['100015 Late'], $find('Late'));
+
+        // A parameter with a default, a local name and a member that is gone declare nothing.
+        file_put_contents($file, str_replace(['target = 1, other', '@Log() async run()', 'export type Late'], ['other', 'walk()', "function f() { type Late = 1; }\ntype Other"], str_replace('late', 'target', $cart)));
+        self::assertSame([], $find('target'));
+        self::assertSame([], $find('A::run'));
+        self::assertSame([], $find('Late'));
+
+        // One pass for a file without semicolons, however many names it has.
+        file_put_contents($file, implode("\n", array_map(static fn (int $id): string => 'const v' . $id . ' = 1', range(1, 20_000))));
+        $start = hrtime(true);
+        self::assertSame([], $find('target'));
+        self::assertLessThan(5.0, (hrtime(true) - $start) / 1e9);
+    }
+
     public function testCliOptionsParseLanguagesAndKeepPhpStanOutOfTypeScriptOnlyMaps(): void
     {
         self::assertSame(['php'], CliOptions::parse(['build', '--root=' . $this->root])->languages);
@@ -598,9 +736,13 @@ final class TypeScriptSupportTest extends TestCase
         mkdir($this->root . '/not-typescript', 0o775, true);
         file_put_contents($this->root . '/not-typescript/package.json', '{"name":"other","version":"9.9.9","main":"index.js"}');
         file_put_contents($this->root . '/not-typescript/index.js', "module.exports = { version: '9.9.9' };\n");
-        // TypeScript 7 is installed but resolves only through "exports": requiring its directory throws.
+        // TypeScript 7.0 has only `typescript/unstable/*`.
         mkdir($this->root . '/typescript-7', 0o775, true);
-        file_put_contents($this->root . '/typescript-7/package.json', '{"name":"typescript","version":"7.0.2","type":"module","exports":{".":"./lib/version.cjs"}}');
+        file_put_contents($this->root . '/typescript-7/package.json', '{"name":"typescript","version":"7.0.2","type":"module","exports":{".":"./lib/version.cjs","./unstable/sync":"./sync.js"}}');
+        // A path without an API leads to no other copy, not even to one that Node.js would find from there.
+        mkdir($this->root . '/other-7/node_modules', 0o775, true);
+        file_put_contents($this->root . '/other-7/package.json', '{"name":"other","version":"7.1.2"}');
+        self::assertTrue(symlink($this->typeScript7Path(), $this->root . '/other-7/node_modules/typescript'));
         // A readable version proves nothing about the API when loading fails for another reason.
         mkdir($this->root . '/broken-typescript', 0o775, true);
         file_put_contents($this->root . '/broken-typescript/package.json', '{"name":"typescript","version":"5.9.3","main":"index.js"}');
@@ -609,6 +751,7 @@ final class TypeScriptSupportTest extends TestCase
             $this->root . '/no-such-directory' => '(not found)',
             $this->root . '/not-typescript' => '(version 9.9.9 has no createSourceFile compiler API)',
             $this->root . '/typescript-7' => '(version 7.0.2 could not be loaded: Cannot find module ',
+            $this->root . '/other-7' => '(version 7.1.2 could not be loaded: Cannot find module ',
             $this->root . '/broken-typescript' => '(version 5.9.3 could not be loaded: missing part)',
         ] as $path => $reason) {
             $viaArgument = (new TypeScriptSymbolExtractor($this->root, $path))->extractMany([$file, $this->root . '/src/ring.ts']);
@@ -622,6 +765,7 @@ final class TypeScriptSupportTest extends TestCase
             }
         }
         self::assertFileDoesNotExist($this->root . '/node_modules/typescript/executed', 'A rejected explicit path must not fall back to the project copy.');
+        unlink($this->root . '/other-7/node_modules/typescript');
 
         // Without any configured path the project copy is used (and here, executed).
         self::assertFalse((new TypeScriptSymbolExtractor($this->root))->extract($file)->ok);
@@ -890,6 +1034,17 @@ final class TypeScriptSupportTest extends TestCase
         $path = dirname(__DIR__) . '/node_modules/typescript';
         if (!is_file($path . '/package.json')) {
             $this->unavailable('The typescript npm package is missing at ' . $path . '; run `npm ci` in the agent-map checkout.');
+        }
+
+        return $path;
+    }
+
+    private function typeScript7Path(): string
+    {
+        $this->requireNode();
+        $path = dirname(__DIR__) . '/node_modules/typescript-7';
+        if (!is_file($path . '/package.json')) {
+            $this->unavailable('TypeScript 7 is missing at ' . $path . '; run `npm ci` in the agent-map checkout.');
         }
 
         return $path;

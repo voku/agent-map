@@ -91,7 +91,7 @@ For HTML, Twig, Smarty, Vue, Svelte, CSS, SCSS, Less, JavaScript and TypeScript 
 vendor/bin/agent-map symbols UserServ --format=json
 ```
 
-For a search that answers while somebody types. It finds types, functions, methods, properties and constants of PHP files:
+For a search that answers while somebody types. It finds types, functions, methods, properties and constants. For TypeScript and JavaScript that is what stands at the top of a file and the methods in there, not the properties:
 
 | Query | Finds |
 |---|---|
@@ -121,6 +121,7 @@ The best match comes first: the name itself, then its start, its capitals, its s
 | `reason` of a `partial` answer | What is missing |
 |---|---|
 | `no_map` | everything |
+| `empty_map` | everything: `build` found no file of a language it reads |
 | `map_of_other_builder` | names another version of agent-map did not record, until the next `refresh` |
 | `structural_only_map` | properties and constants, for lack of PHPStan |
 | `too_many_files` | the rest of the names: 40 files no longer had what the map says, so the search ended; `refresh` the map |

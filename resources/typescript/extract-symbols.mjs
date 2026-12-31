@@ -4,13 +4,16 @@
 //   request:  {"root": "/abs/project", "files": ["/abs/project/src/a.ts", ...], "typescriptPaths": ["/abs/.../typescript", ...]}
 //   response: {"typescriptVersion": "5.9.3", "files": {"/abs/project/src/a.ts": {"ok": true, "symbols": [...]} | {"ok": false, "error": "..."}}}
 //
-// Only `ts.createSourceFile` is used: no program, no type checker, no module resolution beyond
-// relative imports inside the project root. A non-zero exit means the whole batch failed; the
-// reason is on stderr.
+// Files are only parsed: no program, no type checker, no module resolution beyond relative imports
+// inside the project root. A non-zero exit means the whole batch failed; the reason is on stderr.
+//
+// TypeScript up to 6 parses in this process (`ts.createSourceFile`). From 7.1 on the package has
+// `typescript/sync`, which asks its native compiler and returns the same syntax tree.
 
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 const EXTENSIONS = ['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs'];
 const JS_TO_TS = { '.js': ['.ts', '.tsx'], '.jsx': ['.tsx'], '.mjs': ['.mts'], '.cjs': ['.cts'] };
@@ -42,21 +45,94 @@ function installedVersion(candidate) {
 }
 
 const require = createRequire(import.meta.url);
+
+/** The parser of TypeScript up to 6. */
+function inProcessParser(ts) {
+    return {
+        version: String(ts.version ?? 'unknown'),
+        SyntaxKind: ts.SyntaxKind,
+        ScriptKind: ts.ScriptKind,
+        NodeFlags: ts.NodeFlags,
+        parse(file, text, kind) {
+            const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, false, kind);
+
+            return {
+                source,
+                errors: (source.parseDiagnostics ?? []).map((diagnostic) => ({
+                    start: diagnostic.start ?? 0,
+                    message: ts.flattenDiagnosticMessageText(diagnostic.messageText, ' '),
+                })),
+            };
+        },
+        close() {},
+    };
+}
+
+/** The parser of TypeScript 7.1 and later, or null when the package has none. */
+async function nativeParser(candidate, version) {
+    if (version === null) {
+        return null;
+    }
+    const directory = fs.realpathSync(candidate);
+    const resolve = createRequire(path.join(directory, 'package.json')).resolve;
+    const modules = [];
+    for (const name of ['typescript/sync', 'typescript/ast']) {
+        let file;
+        try {
+            file = fs.realpathSync(resolve(name));
+        } catch {
+            return null;
+        }
+        // A package of another name would lead to a copy that nobody chose.
+        if (!file.startsWith(directory + path.sep)) {
+            return null;
+        }
+        modules.push(await import(pathToFileURL(file)));
+    }
+    const [{ API }, { SyntaxKind, ScriptKind, NodeFlags }] = modules;
+    const api = new API({ cwd: directory });
+
+    return {
+        version,
+        SyntaxKind,
+        ScriptKind,
+        NodeFlags,
+        parse(file, text, kind) {
+            const lease = api.createSourceFile(file, text, { scriptKind: kind });
+            const source = lease.sourceFile;
+            lease.dispose();
+            // The tree does not carry its syntax errors, and its error flag misses some. Nothing is emitted for a
+            // declaration file, so it is asked for as a normal one. 8xxx: types in a JavaScript file, which the tree has.
+            const { diagnostics } = api.transpileModule(text, { fileName: file.replace(/\.d(\.[cm]?ts)$/, '$1'), reportDiagnostics: true });
+
+            return {
+                source,
+                errors: (diagnostics ?? [])
+                    .filter((diagnostic) => diagnostic.code < 8000 || diagnostic.code > 8999)
+                    .map((diagnostic) => ({ start: diagnostic.pos, message: diagnostic.text })),
+            };
+        },
+        close: () => api.close(),
+    };
+}
+
 let ts = null;
 const rejected = [];
 for (const candidate of typescriptPaths) {
+    const version = installedVersion(candidate);
     try {
+        ts = await nativeParser(candidate, version);
+        if (ts !== null) {
+            break;
+        }
         const loaded = require(candidate);
         if (loaded && typeof loaded.createSourceFile === 'function') {
-            ts = loaded;
+            ts = inProcessParser(loaded);
             break;
         }
         rejected.push(candidate + ' (version ' + String(loaded?.version ?? 'unknown') + ' has no createSourceFile compiler API)');
     } catch (error) {
-        // An installed package can fail to load: TypeScript 7 resolves only
-        // through "exports", so requiring its directory throws. The exception
-        // says nothing about which API the package offers.
-        const version = installedVersion(candidate);
+        // An installed package can fail to load: requiring TypeScript 7.0 throws, it has only `typescript/unstable/*`.
         const reason = String(error?.message ?? error).split('\n', 1)[0];
         rejected.push(candidate + (version === null ? ' (not found)' : ' (version ' + version + ' could not be loaded: ' + reason + ')'));
     }
@@ -65,13 +141,19 @@ if (ts === null) {
     fail(
         'The "typescript" npm package could not be loaded. Looked in: '
         + (rejected.length > 0 ? rejected.join(', ') : '(no candidates)')
-        + '. Install it in the analysed project (npm install --save-dev typescript@6; TypeScript 7 has no compiler API)'
+        + '. Install it in the analysed project (npm install --save-dev typescript; any version but 7.0)'
         + ' or point AGENT_MAP_TYPESCRIPT_PATH at a typescript package directory.',
         3,
     );
 }
 
 const SK = ts.SyntaxKind;
+const REPARSED = ts.NodeFlags.Reparsed ?? 0;
+
+/** In a JavaScript file TypeScript 7 adds what a JSDoc comment says as if it were code. The map holds only the code. */
+function isCode(node) {
+    return (node.flags & REPARSED) === 0;
+}
 
 function scriptKind(file) {
     switch (path.extname(file).toLowerCase()) {
@@ -96,24 +178,24 @@ function parse(file) {
     if (entry !== undefined) {
         return entry;
     }
+    let problem = 'Unable to read file: ';
     try {
         const text = fs.readFileSync(file, 'utf8');
-        const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, false, scriptKind(file));
-        const diagnostics = source.parseDiagnostics ?? [];
-        if (diagnostics.length > 0) {
-            const first = diagnostics[0];
-            const position = source.getLineAndCharacterOfPosition(first.start ?? 0);
+        problem = 'TypeScript ' + ts.version + ' could not parse this file: ';
+        const { source, errors } = ts.parse(file, text, scriptKind(file));
+        if (errors.length > 0) {
+            const position = source.getLineAndCharacterOfPosition(errors[0].start);
             entry = {
                 source: null,
                 error: 'Syntax error at line ' + (position.line + 1) + ', column ' + (position.character + 1) + ': '
-                    + ts.flattenDiagnosticMessageText(first.messageText, ' ')
-                    + (diagnostics.length > 1 ? ' (+' + (diagnostics.length - 1) + ' more)' : ''),
+                    + errors[0].message
+                    + (errors.length > 1 ? ' (+' + (errors.length - 1) + ' more)' : ''),
             };
         } else {
             entry = { source, error: null };
         }
     } catch (error) {
-        entry = { source: null, error: 'Unable to read file: ' + error.message };
+        entry = { source: null, error: problem + String(error?.message ?? error).split('\n', 1)[0] };
     }
     parsed.set(file, entry);
 
@@ -121,7 +203,7 @@ function parse(file) {
 }
 
 function hasModifier(node, kind) {
-    return (node.modifiers ?? []).some((modifier) => modifier.kind === kind);
+    return (node.modifiers ?? []).some((modifier) => modifier.kind === kind && isCode(modifier));
 }
 
 function lines(source, node) {
@@ -132,7 +214,7 @@ function lines(source, node) {
 }
 
 function text(source, node) {
-    return node === undefined ? null : node.getText(source).replace(/\s+/g, ' ').trim();
+    return node === undefined || !isCode(node) ? null : node.getText(source).replace(/\s+/g, ' ').trim();
 }
 
 function parameters(source, node) {
@@ -164,7 +246,7 @@ function memberName(source, name) {
 function methods(source, declaration) {
     /** @type {Map<string, any>} */
     const byName = new Map();
-    for (const member of declaration.members ?? []) {
+    for (const member of (declaration.members ?? []).filter(isCode)) {
         let name;
         let signature;
         if (member.kind === SK.Constructor) {
@@ -233,7 +315,7 @@ function declarations(source) {
         symbols.push({ kind, name, ...lines(source, node), attributes, ...extra });
     };
 
-    for (const statement of source.statements) {
+    for (const statement of source.statements.filter(isCode)) {
         switch (statement.kind) {
             case SK.ImportDeclaration: {
                 const specifier = statement.moduleSpecifier?.text;
@@ -258,10 +340,11 @@ function declarations(source) {
             case SK.InterfaceDeclaration: {
                 const isClass = statement.kind === SK.ClassDeclaration;
                 const heritage = { extends: [], implements: [] };
-                for (const clause of statement.heritageClauses ?? []) {
+                for (const clause of (statement.heritageClauses ?? []).filter(isCode)) {
                     const target = clause.token === SK.ImplementsKeyword ? heritage.implements : heritage.extends;
                     for (const type of clause.types) {
-                        target.push(text(source, type.expression));
+                        // TypeScript 7 has a type reference where only a type can stand.
+                        target.push(text(source, type.expression ?? type.typeName));
                     }
                 }
                 push(isClass ? 'class' : 'interface', statement.name?.text ?? 'default', statement, statement, {
@@ -466,7 +549,7 @@ function resolveHeritage(file, own, written, kinds, self) {
     return written;
 }
 
-const response = { typescriptVersion: String(ts.version ?? 'unknown'), files: {} };
+const response = { typescriptVersion: ts.version, files: {} };
 for (const file of files) {
     const entry = parse(file);
     if (entry.source === null) {
@@ -487,4 +570,5 @@ for (const file of files) {
     };
 }
 
+ts.close();
 process.stdout.write(JSON.stringify(response));
