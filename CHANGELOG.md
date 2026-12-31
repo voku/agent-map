@@ -6,8 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+### Added
+
+- TypeScript/JavaScript maps can be built with TypeScript 7.1 and later, through its `typescript/sync` API. The declarations and syntax errors are the same as with TypeScript 6. TypeScript 7.0 has no such API and is refused, like before.
+- `symbols <name>` finds the declarations of TypeScript and JavaScript files too. In a file that changed since the map was built, the line is the nearest one that declares the name, for a method in its class. `src/cart.ts#total` finds only what that file declares.
+
 ### Fixed
 
+- `build` in a project without a file of its languages says that the map is empty, and no longer that PHPStan is missing. `symbols` then gives the reason `empty_map`.
 - `rename-plan` is `blocked` if the method hides one of a trait, or a trait alias, with the same name in its class, or in a parent or child of the class. Such a plan was `safe`, but without the old name PHP uses the method of the trait instead, and it refuses to load the class if that one clashes with another trait, a parent or a child.
 - `overrides` has a relation from an abstract method of a class to every interface method and abstract trait method that it stands for. Before, it had only one of them, or none if the class inherits the method. A rename of one of two interface methods left out the other and was `safe`.
 

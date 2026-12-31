@@ -10,9 +10,11 @@ use voku\AgentMap\Cli\CliApplication;
 use voku\AgentMap\Cli\CliOptions;
 use voku\AgentMap\Index\AgentMapIndex;
 use voku\AgentMap\Index\FileEntry;
+use voku\AgentMap\Index\IndexReader;
 use voku\AgentMap\Index\IndexWriter;
 use voku\AgentMap\Index\MethodEntry;
 use voku\AgentMap\Index\SymbolEntry;
+use voku\AgentMap\Navigate\SymbolFinder;
 
 final class CliBackendSelectionTest extends TestCase
 {
@@ -67,6 +69,22 @@ final class CliBackendSelectionTest extends TestCase
         $map = json_decode((string) file_get_contents($out), true, 512, JSON_THROW_ON_ERROR);
         self::assertIsArray($map);
         self::assertSame('simple-php-code-parser+structural-only', $map['backend'] ?? null);
+    }
+
+    public function testAProjectWithoutAFileOfTheLanguagesIsToldThatItsMapIsEmpty(): void
+    {
+        unlink($this->root . '/src/Foo.php');
+        file_put_contents($this->root . '/src/main.go', "package main\n");
+        $index = $this->root . '/map.json';
+
+        ob_start();
+        $exit = (new AgentMapApplication())->run(['agent-map', 'build', '--root=' . $this->root, '--paths=src', '--out=' . $index]);
+        $output = (string) ob_get_clean();
+
+        self::assertSame(0, $exit);
+        self::assertStringContainsString("The map is empty: no php file was found in src. agent-map reads php and typescript.\n", $output);
+        $matches = (new SymbolFinder($this->root, (new IndexReader())->read($index)))->find('main');
+        self::assertSame('empty_map', $matches->reason);
     }
 
     public function testCallersOnAStructuralOnlyMapSayCallEdgesAreUnknown(): void

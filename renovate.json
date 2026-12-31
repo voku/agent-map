@@ -13,8 +13,8 @@
       "allowedVersions": "<13"
     },
     {
-      "description": "TypeScript 7 ships no createSourceFile compiler API (only unstable/*), which the symbol extractor needs; keep TypeScript 5/6 until the extractor supports a stable v7 API.",
-      "matchPackageNames": [
+      "description": "The extractor reads TypeScript up to 6 and from 7.1 on through different APIs, and the tests need one of each: typescript stays on 6, typescript-7 is the alias for the newer one.",
+      "matchDepNames": [
         "typescript"
       ],
       "allowedVersions": "<7"

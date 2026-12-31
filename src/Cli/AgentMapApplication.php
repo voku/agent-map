@@ -114,7 +114,11 @@ final readonly class AgentMapApplication
         );
         (new IndexWriter())->write($index, $options->out, $options->format);
         echo 'Wrote ' . count($index->files) . ' file(s), ' . count($index->relations) . ' relation(s), and ' . count($index->diagnostics) . ' diagnostic(s) to ' . $options->out . "\n";
-        if ($options->backend === 'auto' && str_ends_with($index->backend, '+structural-only')
+        if ($index->files === []) {
+            // PHPStan would not change that.
+            echo 'The map is empty: no ' . implode(' or ', $options->languages) . ' file was found in '
+                . implode(', ', $options->paths) . '. agent-map reads ' . implode(' and ', array_keys(SourceLanguage::EXTENSIONS)) . ".\n";
+        } elseif ($options->backend === 'auto' && str_ends_with($index->backend, '+structural-only')
             && in_array(SourceLanguage::PHP, $options->languages, true)) {
             // Without this, a PHP map silently loses its semantic layer: every file then reports
             // "no semantic records" as if PHPStan had run and found nothing.

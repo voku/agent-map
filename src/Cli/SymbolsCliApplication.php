@@ -68,11 +68,13 @@ final readonly class SymbolsCliApplication
     private function help(): string
     {
         return 'Usage: ' . $this->commandPrefix . " symbols <name> [--root=.] [--index=PATH] [--limit=20] [--format=text|json|markdown|toon] [--json]\n\n"
-            . "Find types, functions, methods, properties and constants of PHP files by a part of their name, best match first:\n"
+            . "Find types, functions, methods, properties and constants by a part of their name, best match first:\n"
             . "UserService, userserv, the capitals US or UsSe, App\\Service\\User, or UserService::find for a member.\n"
             . "Lines are read from the current text. A declaration written after the last build is missing, and so is one in a\n"
-            . "file that is not valid PHP at the moment.\n"
-            . "The answer is `partial` without a map (no_map), with one that other mapping code built (map_of_other_builder),\n"
+            . "file that is not valid PHP at the moment. TypeScript and JavaScript files that changed since are not parsed again: the\n"
+            . "line is the nearest that declares the name, for a method in its class. For an overloaded method it can be another signature.\n"
+            . "Their properties are not in the map.\n"
+            . "The answer is `partial` without a map (no_map), with one that holds no file (empty_map), with one that other mapping code built (map_of_other_builder),\n"
             . "with one that knows no properties and constants (structural_only_map), or when many files no longer have the names\n"
             . "the map says they have (too_many_files): `refresh` helps.\n"
             . "The map is read, never refreshed.\n\n"
