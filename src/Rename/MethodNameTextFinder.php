@@ -85,7 +85,7 @@ final readonly class MethodNameTextFinder
         return $spots;
     }
 
-    /** The method name in an argument of the call, alone or as a key or a value of an array. */
+    /** The method name in an argument of the call, alone or in an array: `['save']` or, with what the mock returns, `['save' => true]`. */
     private function text(Expr\CallLike $call, string $name): ?Node\Scalar\String_
     {
         if (!in_array(strtolower($this->calledName($call)), [...self::WITH_CLASS, ...self::ON_OBJECT], true)) {
@@ -94,8 +94,7 @@ final readonly class MethodNameTextFinder
         foreach ($call->getArgs() as $argument) {
             $values = [$argument->value];
             foreach ($argument->value instanceof Expr\Array_ ? $argument->value->items : [] as $item) {
-                $values[] = $item->key;
-                $values[] = $item->value;
+                $values[] = $item->key instanceof Node\Scalar\String_ ? $item->key : $item->value;
             }
             foreach ($values as $value) {
                 if ($value instanceof Node\Scalar\String_ && strcasecmp($value->value, $name) === 0) {
@@ -158,15 +157,24 @@ final readonly class MethodNameTextFinder
     /** @return list<string> */
     private function classesOf(string $receiverType): array
     {
-        preg_match_all('/[A-Za-z_\x80-\xff][A-Za-z0-9_\x80-\xff]*(?:\\\\[A-Za-z0-9_\x80-\xff]+)*/', $receiverType, $matches);
-        $classes = array_values(array_filter($matches[0], static fn (string $type): bool => preg_match(self::API_TYPE, $type) !== 1));
-        if (count($classes) === count($matches[0])) {
-            return []; // neither a mock nor a reflection class, so the type does not say whose method is meant
+        $classes = [];
+        $isApi = false;
+        // `ReflectionClass<A>|ReflectionObject<object>` can be about any class, because one part names none.
+        foreach (explode('|', $receiverType) as $part) {
+            preg_match_all('/[A-Za-z_\x80-\xff][A-Za-z0-9_\x80-\xff]*(?:\\\\[A-Za-z0-9_\x80-\xff]+)*/', $part, $matches);
+            $api = preg_grep(self::API_TYPE, $matches[0]) ?: [];
+            $named = array_filter(
+                array_diff($matches[0], $api),
+                fn (string $type): bool => str_contains($type, '\\') || $this->map->symbolById('type:' . $type) !== null,
+            );
+            if ($named === [] && $matches[0] !== ['null']) {
+                return [];
+            }
+            $isApi = $isApi || $api !== [];
+            $classes = [...$classes, ...array_map(strtolower(...), array_values($named))];
         }
 
-        return array_values(array_map(strtolower(...), array_filter(
-            $classes,
-            fn (string $type): bool => str_contains($type, '\\') || $this->map->symbolById('type:' . $type) !== null,
-        )));
+        // Neither a mock nor a reflection class, so the type does not say whose method is meant.
+        return $isApi ? $classes : [];
     }
 }

@@ -64,13 +64,14 @@ PHP;
         $mock->method('pay'); // a mock of a card can be declared as one of the parent class
         self::getMethod('pay'); // a helper of the test, nothing says what it does with the name
         method_exists(\Old\Card::class, 'pay'); // the map does not have the class, and it can be an alias of the card
+        $either->getMethod('pay'); // an invoice, or an object of any class
 PHP);
 
         self::assertSame(MethodRenamePlan::STATUS_REVIEW_REQUIRED, $plan->status);
         self::assertSame([
             '1 method()', '2 method()', '3 method()', '4 onlyMethods()', '5 createPartialMock()', '6 createConfiguredMock()',
             '7 ReflectionMethod()', '8 ReflectionMethod()', '9 getMethod()', '10 method_exists()', '11 shouldReceive()',
-            '12 method()', '13 getMethod()', '14 method_exists()',
+            '12 method()', '13 getMethod()', '14 method_exists()', '15 getMethod()',
         ], $this->texts($plan));
         self::assertNotSame([], $plan->edits, 'the edits that are known are still published');
     }
@@ -114,6 +115,12 @@ PHP);
         method_exists(Invoice::class, 'pay');
         (new \ReflectionClass(Invoice::class))->getMethod('pay');
         $this->createStub(\PhpParser\Node::class)->method('pay');
+        $maybe->getMethod('pay'); // an invoice or nothing
+        $node = $this->createStub(\PhpParser\Node::class);
+        $name = 'pay';
+        if (method_exists($node, $name)) {
+            $node->method('pay'); // PHPStan calls it Node&Stub&hasMethod(pay)
+        }
 PHP);
 
         self::assertSame([], $this->texts($plan));
@@ -128,6 +135,8 @@ PHP);
         echo $row['pay'], 'pay', strtoupper('pay');
         $this->createStub(Card::class)->method('payAll');
         $this->createStub(Card::class)->method('id')->willReturn('pay');
+        $this->createConfiguredStub(Card::class, ['id' => 'pay']);
+        $anything->allows(['id' => 'pay']);
         // $this->createStub(Card::class)->method('pay');
 PHP);
 
@@ -151,7 +160,11 @@ final class CardTest extends \PHPUnit\Framework\TestCase
     {
     }
 
-    public function testCards(mixed \$anything, Base&MockObject \$mock): void
+    /**
+     * @param \ReflectionClass<Invoice>|\ReflectionObject<object> \$either
+     * @param \ReflectionClass<Invoice>|null \$maybe
+     */
+    public function testCards(mixed \$anything, Base&MockObject \$mock, \ReflectionClass \$either, ?\ReflectionClass \$maybe): void
     {
 {$body}
     }
@@ -168,7 +181,7 @@ PHP);
         foreach ($plan->blindSpots as $spot) {
             if ($spot->kind === 'method_name_text') {
                 self::assertSame('src/CardTest.php', $spot->path);
-                $texts[] = ((int) $spot->lineStart - 15) . ' ' . strstr($spot->message, ' ', true);
+                $texts[] = ((int) $spot->lineStart - 19) . ' ' . strstr($spot->message, ' ', true);
             }
         }
 
