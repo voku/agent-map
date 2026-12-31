@@ -101,6 +101,7 @@ final readonly class SymbolFinder
         }
         $builder = $this->index->fingerprint?->builderDigest;
         $reason = match (true) {
+            $this->index->files === [] => 'empty_map',
             $tooMany => 'too_many_files',
             $builder !== null && $builder !== BuilderDigest::current() => 'map_of_other_builder',
             str_ends_with($this->index->backend, '+structural-only') => 'structural_only_map',

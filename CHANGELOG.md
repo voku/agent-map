@@ -13,6 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- `build` in a project without a file of its languages says that the map is empty, and no longer that PHPStan is missing. `symbols` then gives the reason `empty_map`.
 - `rename-plan` is `blocked` if the method hides one of a trait, or a trait alias, with the same name in its class, or in a parent or child of the class. Such a plan was `safe`, but without the old name PHP uses the method of the trait instead, and it refuses to load the class if that one clashes with another trait, a parent or a child.
 - `overrides` has a relation from an abstract method of a class to every interface method and abstract trait method that it stands for. Before, it had only one of them, or none if the class inherits the method. A rename of one of two interface methods left out the other and was `safe`.
 
