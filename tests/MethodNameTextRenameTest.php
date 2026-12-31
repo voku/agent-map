@@ -75,6 +75,32 @@ PHP);
         self::assertNotSame([], $plan->edits, 'the edits that are known are still published');
     }
 
+    /** A file is parsed only if its text has one of the calls, and none of these is written as usual. */
+    public function testACallIsFoundHoweverItIsWritten(): void
+    {
+        $calls = [
+            'new Method($card, "pay");',
+            'has($card, "pay");',
+            '$card->ShouldReceive /* once */ ("pay");',
+            "\$card->shouldReceive // once\n(\"pay\");",
+            "\$card->shouldReceive # once\n(\"pay\");",
+            "\$card\n    ->allows\n    ([\"pay\" => 1]);",
+        ];
+        foreach ($calls as $i => $call) {
+            $use = match ($i) {
+                0 => 'use ReflectionMethod as Method;',
+                1 => 'use function method_exists as has;',
+                default => '',
+            };
+            file_put_contents($this->root . '/src/file' . $i . '.php', "<?php\n{$use}\nfunction f{$i}(mixed \$card): void { {$call} }\n");
+        }
+
+        self::assertSame(
+            ['src/file0.php', 'src/file1.php', 'src/file2.php', 'src/file3.php', 'src/file4.php', 'src/file5.php'],
+            array_map(static fn ($spot): string => $spot->path, $this->plan('')->blindSpots),
+        );
+    }
+
     /** Another class can have a method with the same name, and a mock of that class says nothing about this one. */
     public function testACallThatIsAboutAnotherClassIsNotShown(): void
     {

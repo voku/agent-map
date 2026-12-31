@@ -56,7 +56,9 @@ final readonly class MethodNameTextFinder
             if (!is_string($source)) {
                 throw new RuntimeException('Cannot read rename source file: ' . $file->path);
             }
-            if (preg_match('/([\'"])' . preg_quote($name, '/') . '\1/i', $source) === 0) {
+            // To parse takes long, so only a file that has the text and one of the calls is parsed. A call can have an alias from `use`.
+            if (preg_match('/([\'"])' . preg_quote($name, '/') . '\1/i', $source) === 0
+                || preg_match('/\b(?:' . implode('|', [...self::WITH_CLASS, ...self::ON_OBJECT]) . ')\s*(?:[(\/#]|as\b)/i', $source) === 0) {
                 continue;
             }
             $calls = (new NodeFinder())->find(
