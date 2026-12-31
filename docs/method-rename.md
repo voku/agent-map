@@ -57,6 +57,8 @@ Every observed declaration in the override/interface family and every PHPStan-re
 
 All deterministic edits are available, but the map contains a concrete dynamic-dispatch blind spot on a receiver type belonging to the rename family. A human or coding agent must decide whether the dynamic use also carries the old method name.
 
+The same goes for a mock or a reflection call that names the method as a text (`method_name_text`): `$mock->method('save')`, `onlyMethods(['save'])`, `createPartialMock(Service::class, ['save'])`, `shouldReceive('save')`, `new ReflectionMethod($service, 'save')`, `getMethod('save')`, `method_exists($service, 'save')`. The plan does not rewrite the text, so change it together with the edits. If the call or its receiver type says that it is about a class that shares no object with the family, it is not listed. If the class is not known, it is.
+
 ### `blocked`
 
 No edits are published. Blocking conditions include:
@@ -78,7 +80,7 @@ Failing closed is deliberate. A refactoring command that guesses which `save()` 
 The plan does not claim to rewrite what the map cannot prove. In particular, the following remain outside automatic mutation:
 
 - string callbacks;
-- reflection-driven method names;
+- reflection-driven method names, except for the texts listed above, which are blind spots;
 - framework/container configuration that names methods outside PHPStan call relations;
 - dynamically constructed names whose receiver cannot be tied to the rename family;
 - PHP source outside the indexed map scope.

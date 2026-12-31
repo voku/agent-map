@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## Unreleased
+
+### Changed
+
+- `rename-plan` is `review_required`, and no longer `safe`, if a mock or a reflection call names the method as a text, such as `$mock->method('save')`, `onlyMethods(['save'])` or `new ReflectionMethod($o, 'save')`. The rename does not change the text, and the test fails afterwards. `blind_spots` has every such place, with the kind `method_name_text`. A place that is about an unrelated class is left out if the map or the call says which class it is.
+
 ## 0.26.31 - 2026-12-31
 
 ### Fixed
