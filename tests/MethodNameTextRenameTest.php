@@ -97,7 +97,7 @@ PHP);
 
         self::assertSame(
             ['src/file0.php', 'src/file1.php', 'src/file2.php', 'src/file3.php', 'src/file4.php', 'src/file5.php'],
-            array_map(static fn ($spot): string => $spot->path, $this->plan('')->blindSpots),
+            array_column($this->plan('')->blindSpots, 'path'),
         );
     }
 
