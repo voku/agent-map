@@ -182,6 +182,43 @@ final class TypeScriptSupportTest extends TestCase
         self::assertTrue($legacy['class:src/tools/legacy.mjs#LegacyBox']->methods[1]->static);
     }
 
+    /** TypeScript 7 parses in a native process and has another API and tree. The map must not show which one read the project. */
+    public function testTypeScript7GivesTheDeclarationsAndErrorsOfTypeScript6(): void
+    {
+        $sources = [
+            // What a JSDoc comment says stands in the tree of TypeScript 7 like code.
+            'jsdoc.js' => "/** @typedef {{a: number}} Shape */\n/**\n * @extends {Base<number>}\n * @implements {Other}\n */\nexport class Box extends Base {\n"
+                . "  /** @private @param {string} a @returns {Promise<void>} */\n  open(a) {}\n}\n/** @param {string} a @returns {number} */\nexport function size(a) { return 1; }\n",
+            'generics.ts' => "interface Row extends Known<string>, ns.Named, import('x').Far {}\nclass Table extends mix(Row) implements Known<number>, ns.Named {}\ninterface Known<T> { readonly at: T }\n",
+            'typed.js' => "export const typed: number = 1;\n",
+            'ambient.d.ts' => "declare function ambient(a: string): void;\nexport interface Ambient { run(): void }\n",
+            // TypeScript 7 does not mark the tree of this one as broken.
+            'comma.ts' => "import { A type B } from './a.ts';\nexport const fine = 1;\n",
+            'open.tsx' => "export const Open = () => <b>;\n",
+            'broken.d.ts' => "declare function broken(a: string: void;\n",
+        ];
+        mkdir($this->root . '/more');
+        foreach ($sources as $name => $source) {
+            file_put_contents($this->root . '/more/' . $name, $source);
+        }
+        $files = array_map(fn (string $name): string => $this->root . '/more/' . $name, array_keys($sources));
+        foreach (['kinds.ts', 'ring.ts', 'types.d.ts', 'shapes/base.ts', 'shapes/circle.ts', 'shapes/index.ts', 'tools/legacy.mjs', 'view/Widget.tsx'] as $name) {
+            $files[] = $this->root . '/src/' . $name;
+        }
+
+        $six = (new TypeScriptSymbolExtractor($this->root, $this->typeScriptPath()))->extractMany($files);
+        $seven = (new TypeScriptSymbolExtractor($this->root, $this->typeScript7Path()))->extractMany($files);
+
+        foreach ($files as $file) {
+            self::assertSame($six[$file]->error, $seven[$file]->error, $file);
+            self::assertEquals($six[$file]->symbols, $seven[$file]->symbols, $file);
+        }
+        self::assertStringStartsWith('7.', (string) $seven[$files[0]]->toolVersion);
+        self::assertSame('Syntax error at line 1, column 12: \',\' expected.', $seven[$this->root . '/more/comma.ts']->error);
+        self::assertSame(['more/generics.ts#Known', 'ns.Named', "import('x').Far"], $seven[$this->root . '/more/generics.ts']->symbols[0]->extends);
+        self::assertNull($seven[$this->root . '/more/jsdoc.js']->symbols[1]->nativeReturnType);
+    }
+
     /**
      * Decision: a file with syntax errors fails as a whole (like a PHP parse error) instead of
      * yielding what the parser recovered; the rest of the batch is unaffected.
@@ -598,9 +635,13 @@ final class TypeScriptSupportTest extends TestCase
         mkdir($this->root . '/not-typescript', 0o775, true);
         file_put_contents($this->root . '/not-typescript/package.json', '{"name":"other","version":"9.9.9","main":"index.js"}');
         file_put_contents($this->root . '/not-typescript/index.js', "module.exports = { version: '9.9.9' };\n");
-        // TypeScript 7 is installed but resolves only through "exports": requiring its directory throws.
+        // TypeScript 7.0 has only `typescript/unstable/*`.
         mkdir($this->root . '/typescript-7', 0o775, true);
-        file_put_contents($this->root . '/typescript-7/package.json', '{"name":"typescript","version":"7.0.2","type":"module","exports":{".":"./lib/version.cjs"}}');
+        file_put_contents($this->root . '/typescript-7/package.json', '{"name":"typescript","version":"7.0.2","type":"module","exports":{".":"./lib/version.cjs","./unstable/sync":"./sync.js"}}');
+        // A path without an API leads to no other copy, not even to one that Node.js would find from there.
+        mkdir($this->root . '/other-7/node_modules', 0o775, true);
+        file_put_contents($this->root . '/other-7/package.json', '{"name":"other","version":"7.1.2"}');
+        self::assertTrue(symlink($this->typeScript7Path(), $this->root . '/other-7/node_modules/typescript'));
         // A readable version proves nothing about the API when loading fails for another reason.
         mkdir($this->root . '/broken-typescript', 0o775, true);
         file_put_contents($this->root . '/broken-typescript/package.json', '{"name":"typescript","version":"5.9.3","main":"index.js"}');
@@ -609,6 +650,7 @@ final class TypeScriptSupportTest extends TestCase
             $this->root . '/no-such-directory' => '(not found)',
             $this->root . '/not-typescript' => '(version 9.9.9 has no createSourceFile compiler API)',
             $this->root . '/typescript-7' => '(version 7.0.2 could not be loaded: Cannot find module ',
+            $this->root . '/other-7' => '(version 7.1.2 could not be loaded: Cannot find module ',
             $this->root . '/broken-typescript' => '(version 5.9.3 could not be loaded: missing part)',
         ] as $path => $reason) {
             $viaArgument = (new TypeScriptSymbolExtractor($this->root, $path))->extractMany([$file, $this->root . '/src/ring.ts']);
@@ -622,6 +664,7 @@ final class TypeScriptSupportTest extends TestCase
             }
         }
         self::assertFileDoesNotExist($this->root . '/node_modules/typescript/executed', 'A rejected explicit path must not fall back to the project copy.');
+        unlink($this->root . '/other-7/node_modules/typescript');
 
         // Without any configured path the project copy is used (and here, executed).
         self::assertFalse((new TypeScriptSymbolExtractor($this->root))->extract($file)->ok);
@@ -890,6 +933,17 @@ final class TypeScriptSupportTest extends TestCase
         $path = dirname(__DIR__) . '/node_modules/typescript';
         if (!is_file($path . '/package.json')) {
             $this->unavailable('The typescript npm package is missing at ' . $path . '; run `npm ci` in the agent-map checkout.');
+        }
+
+        return $path;
+    }
+
+    private function typeScript7Path(): string
+    {
+        $this->requireNode();
+        $path = dirname(__DIR__) . '/node_modules/typescript-7';
+        if (!is_file($path . '/package.json')) {
+            $this->unavailable('TypeScript 7 is missing at ' . $path . '; run `npm ci` in the agent-map checkout.');
         }
 
         return $path;

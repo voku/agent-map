@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+### Added
+
+- TypeScript/JavaScript maps can be built with TypeScript 7.1 and later, through its `typescript/sync` API. The declarations and syntax errors are the same as with TypeScript 6. TypeScript 7.0 has no such API and is refused, like before.
+
 ### Fixed
 
 - `rename-plan` is `blocked` if the method hides one of a trait, or a trait alias, with the same name in its class, or in a parent or child of the class. Such a plan was `safe`, but without the old name PHP uses the method of the trait instead, and it refuses to load the class if that one clashes with another trait, a parent or a child.

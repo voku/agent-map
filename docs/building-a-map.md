@@ -88,13 +88,13 @@ vendor/bin/agent-map query 'src/recognition/matcher.ts#matchGesture'
 
 `typescript` covers `.ts .tsx .mts .cts .js .jsx .mjs .cjs`. Declaration files (`.d.ts`) are skipped, next to the default excludes (`vendor`, `node_modules`, `.git`, `var/cache` and agent-map's own `phpstan-cache`). The top-level `dist/` and `build/` directories are skipped as compiled output unless `--paths` names them or something inside them (`--paths=src,build`); a `dist` or `build` directory deeper in the tree is indexed like any other.
 
-Requirements: Node.js on `PATH` and the `typescript` npm package. When `AGENT_MAP_TYPESCRIPT_PATH` names a directory, only that compiler is used: if it cannot be loaded the build fails and names the path and the reason, and nothing else is tried. Only when no path is configured is the analysed project's own copy (`<root>/node_modules/typescript`) used. **Using the project's copy executes code from the analysed project.** Set `AGENT_MAP_TYPESCRIPT_PATH` to a compiler you trust to avoid that for a project whose dependencies you do not trust:
+Requirements: Node.js on `PATH` and the `typescript` npm package, up to version 6 or from 7.1 on (7.0 has no stable API). When `AGENT_MAP_TYPESCRIPT_PATH` names a directory, only that compiler is used: if it cannot be loaded the build fails and names the path and the reason, and nothing else is tried. Only when no path is configured is the analysed project's own copy (`<root>/node_modules/typescript`) used. **Using the project's copy executes code from the analysed project.** Set `AGENT_MAP_TYPESCRIPT_PATH` to a compiler you trust to avoid that for a project whose dependencies you do not trust:
 
 ```bash
 AGENT_MAP_TYPESCRIPT_PATH=/opt/tools/node_modules/typescript vendor/bin/agent-map build --languages=typescript
 ```
 
-The compiler's version is recorded in the map fingerprint (`typescript_version`), like PHPStan's. One Node process parses all files with the compiler API in syntax-only mode (`ts.createSourceFile`): no program, no type checker, no `tsconfig.json`. If Node or the compiler is missing the build fails and says so; nothing falls back to another parser.
+The compiler's version is recorded in the map fingerprint (`typescript_version`), like PHPStan's. One Node process only parses all files, with `ts.createSourceFile` or, from TypeScript 7.1 on, with `typescript/sync`, which starts the package's native compiler: no program, no type checker, no `tsconfig.json`. If Node or the compiler is missing the build fails and says so; nothing falls back to another parser.
 
 What the map gets in this first slice:
 
