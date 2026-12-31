@@ -69,16 +69,32 @@ final readonly class FileLinksCliApplication
             $text .= sprintf("  %d:%d  %s -> %s%s\n", $link['line'], $link['column'], $link['text'], implode(', ', $targets), $link['certain'] ? '' : ' (uncertain)');
         }
 
-        return $text . sprintf("\n%d name(s) lead outside of the map.\n", $links->outside);
+        if ($links->unresolved !== []) {
+            $text .= "\nNot resolved:\n";
+            foreach ($links->unresolved as $load) {
+                $text .= sprintf("  %d:%d  %s (%s)\n", $load['line'], $load['column'], $load['text'], $load['reason']);
+            }
+        }
+        if ($links->loadedBy !== null) {
+            $text .= "\nLoaded by:\n";
+            foreach ($links->loadedBy as $loader) {
+                $text .= sprintf("  %s:%d%s\n", $loader['file'], $loader['line'], $loader['certain'] ? '' : ' (uncertain)');
+            }
+        }
+
+        return $text . sprintf("\n%d name(s) lead outside of the %s.\n", $links->outside, $links->loadedBy === null ? 'map' : 'project');
     }
 
     private function help(): string
     {
-        return 'Usage: ' . $this->commandPrefix . " file-links <file.php> [--root=.] [--index=PATH] [--limit=20] [--format=text|json|markdown|toon] [--json]\n\n"
+        return 'Usage: ' . $this->commandPrefix . " file-links <file> [--root=.] [--index=PATH] [--limit=20] [--format=text|json|markdown|toon] [--json]\n\n"
             . "List what every name in one PHP file points to, and where its own declarations are used.\n"
             . "Members need a PHPStan-backed map of the current text. Without one the answer is `partial` and `reason` says why:\n"
             . "no_map, file_not_in_map, file_changed_since_map, map_of_other_builder or structural_only_map.\n"
             . "The map is read, never refreshed.\n"
+            . "Of a page, a stylesheet or a script (HTML, Twig, Smarty, Vue, Svelte, CSS, SCSS, Less, JavaScript, TypeScript) it lists\n"
+            . "which files it loads, which addresses it could not resolve and which files load it. Names in it are not followed, so\n"
+            . "the answer is `partial` with the reason loaded_files_only. No map is needed for that.\n"
             . "--limit caps the usages listed of one declaration; the rest is counted in usages_omitted.\n\n"
             . "Example:\n  " . $this->commandPrefix . " file-links src/Service/UserService.php --format=json\n";
     }

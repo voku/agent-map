@@ -63,6 +63,28 @@ The names are read from the current text, and so is the line of a target, also w
 
 In a `partial` answer a missing link proves nothing. `links_outside_map` counts the names whose declaration is not in the map, for example those of a library. `--limit` (default 20) caps the usages of one declaration; `usages_omitted` counts the rest. The command only reads: it never builds or refreshes the map.
 
+### Pages, stylesheets and scripts
+
+```bash
+vendor/bin/agent-map file-links web/index.html --format=json
+```
+
+For HTML, Twig, Smarty, Vue, Svelte, CSS, SCSS, Less, JavaScript and TypeScript files the answer is which files one loads. It is read from the current text, without a map and without Node. Names in these files are not followed, so `status` is always `partial` with the `reason` `loaded_files_only`.
+
+- `links`: the `kind` is `script`, `stylesheet`, `import` or `asset`, and each target has the id `file:<path>`. The HTML of a PHP page has them too.
+- `certain` is `false` where the text allows more than one answer: an address from the root of the web server (`/js/app.js`), any address in a template or a PHP page, an image in SCSS or Less, and an import that fits several files. The targets are then every file of the project that fits.
+- `loaded_by`: the files that load this one. It is `null` for a PHP file, where nothing looks for them. An expression can load a file too, so an empty list does not prove that nothing does.
+- `unresolved`: addresses that lead to no file, with a `reason`:
+
+| `reason` | Meaning |
+|---|---|
+| `dynamic` | an expression stands there |
+| `no_such_file` | the address is clear, but the file is not there; a build can write it |
+| `unknown_name` | neither a path nor a package that a `package.json` above the file names, for example an alias of a bundler |
+| `too_many_files` | more than ten files fit |
+
+`links_outside_map` counts packages, other servers and files outside the project.
+
 ## Find a declaration by a part of its name
 
 ```bash

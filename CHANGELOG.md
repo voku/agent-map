@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+### Added
+
+- `file-links` reads pages, stylesheets and scripts too (HTML, Twig, Smarty, Vue, Svelte, CSS, SCSS, Less, JavaScript, TypeScript): `links` has the files that one loads or imports, `loaded_by` the files that load it, and `unresolved` every address that the text does not decide, with the reason. For a PHP page, `links` has the files its HTML loads. It needs neither a map nor Node.
+
 ### Fixed
 
 - `rename-plan` is `blocked` if the method hides one of a trait, or a trait alias, with the same name in its class, or in a parent or child of the class. Such a plan was `safe`, but without the old name PHP uses the method of the trait instead, and it refuses to load the class if that one clashes with another trait, a parent or a child.

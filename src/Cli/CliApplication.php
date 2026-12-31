@@ -96,7 +96,7 @@ final readonly class CliApplication
             echo "Plan capability discovery:\n  plan-capabilities List every governed rename, removal, move, copy, and scaffold contract\n\n";
         }
         if ($generalHelp) {
-            echo "File navigation:\n  file-links  List what every name in one PHP file points to, and where its own declarations are used\n  symbols     Find declarations by a part of their name\n\n";
+            echo "File navigation:\n  file-links  List what every name in one PHP file points to, or which files a page, a stylesheet or a script loads\n  symbols     Find declarations by a part of their name\n\n";
         }
         if ($temporal->shouldAppendToGeneralHelp($argv)) {
             echo $temporal->helpOverview();

@@ -1,0 +1,379 @@
+<?php
+
+declare(strict_types=1);
+
+namespace voku\AgentMap\Navigate;
+
+use RuntimeException;
+
+/**
+ * Reads which other files a page, a stylesheet or a script names, without running a tool of its language.
+ *
+ * Only what stands there as a literal is a name. An expression in its place is reported as `dynamic`.
+ *
+ * @phpstan-type Load array{kind: string, text: string, start: int, dynamic: bool}
+ */
+final class LoadScanner
+{
+    public const HTML = 'html';
+
+    /** Served from another path than its own, so a relative address in it does not start at the file. */
+    public const TEMPLATE = 'template';
+
+    public const COMPONENT = 'component';
+
+    public const PHP = 'php';
+
+    public const CSS = 'css';
+
+    public const SCRIPT = 'script';
+
+    private const LANGUAGES = [
+        '.html' => self::HTML, '.htm' => self::HTML, '.xhtml' => self::HTML,
+        '.twig' => self::TEMPLATE, '.tpl' => self::TEMPLATE, '.php' => self::PHP, '.phtml' => self::PHP,
+        '.vue' => self::COMPONENT, '.svelte' => self::COMPONENT,
+        '.css' => self::CSS, '.scss' => self::CSS, '.less' => self::CSS,
+        '.js' => self::SCRIPT, '.jsx' => self::SCRIPT, '.mjs' => self::SCRIPT, '.cjs' => self::SCRIPT,
+        '.ts' => self::SCRIPT, '.tsx' => self::SCRIPT, '.mts' => self::SCRIPT, '.cts' => self::SCRIPT,
+    ];
+
+    private const ATTRIBUTES = [
+        'script' => 'src', 'link' => 'href', 'style' => 'src', 'img' => 'src', 'source' => 'src',
+        'video' => 'src', 'audio' => 'src', 'iframe' => 'src', 'embed' => 'src',
+    ];
+
+    /** Stands for the PHP code of a page, so that every place keeps its offset. */
+    private const CODE = "\x01";
+
+    /** After one of these words a slash begins a regular expression. */
+    private const BEFORE_EXPRESSION = ['return', 'typeof', 'case', 'in', 'of', 'delete', 'void', 'throw', 'new', 'do', 'else', 'await', 'yield'];
+
+    /** @return list<string> */
+    public static function extensions(): array
+    {
+        return array_keys(self::LANGUAGES);
+    }
+
+    public static function language(string $path): ?string
+    {
+        return self::LANGUAGES[strtolower(strrchr(basename($path), '.') ?: '')] ?? null;
+    }
+
+    /** @return list<Load> in the order of the file */
+    public function scan(string $path, string $source): array
+    {
+        $loads = match (self::language($path)) {
+            self::HTML, self::COMPONENT => $this->page($source, false),
+            self::TEMPLATE => $this->page($source, true),
+            self::PHP => $this->page(self::withoutCode($source), false),
+            self::CSS => $this->style($source, 0, !str_ends_with(strtolower($path), '.css')),
+            self::SCRIPT => $this->script($source, 0),
+            default => [],
+        };
+        usort($loads, static fn (array $left, array $right): int => $left['start'] <=> $right['start']);
+
+        return $loads;
+    }
+
+    /** A `<base>` moves every relative address of the page. */
+    public static function hasBase(string $source): bool
+    {
+        return preg_match('~<base\s[^>]*href~i', $source) === 1;
+    }
+
+    private static function withoutCode(string $source): string
+    {
+        if (preg_match('~<(?:script|link|style|img|source|video|audio|iframe|embed)\b~i', $source) !== 1) {
+            return '';
+        }
+        $page = '';
+        foreach (token_get_all($source) as $token) {
+            $text = is_array($token) ? $token[1] : $token;
+            $page .= is_array($token) && $token[0] === T_INLINE_HTML ? $text : preg_replace('~[^\n]~', self::CODE, $text);
+        }
+
+        return $page;
+    }
+
+    /** @return list<Load> */
+    private function page(string $source, bool $template): array
+    {
+        $loads = [];
+        $offset = 0;
+        // A comment, also of Twig and Smarty, or the start of a tag.
+        $comment = '<!--(?:[^-]++|-(?!->))*+(?:-->|\z)' . ($template ? '|\{#(?:[^#]++|#(?!\}))*+(?:#\}|\z)|\{\*(?:[^*]++|\*(?!\}))*+(?:\*\}|\z)' : '');
+        while (preg_match('~' . $comment . '|<([a-z][a-z0-9:-]*)(?=[\s/>\x01])~is', $source, $match, PREG_OFFSET_CAPTURE, $offset) === 1) {
+            $offset = $match[0][1] + strlen($match[0][0]);
+            if (!isset($match[1])) {
+                continue;
+            }
+            $tag = strtolower($match[1][0]);
+            $attributes = $this->attributes($source, $offset);
+            $kind = self::kind($tag, $attributes);
+            $address = $attributes[self::ATTRIBUTES[$tag] ?? ''] ?? null;
+            if ($kind !== null && $address !== null) {
+                $loads[] = ['kind' => $kind, 'text' => $address['text'], 'start' => $address['start'], 'dynamic' => self::isExpression($address['text'])];
+            }
+            if ($tag !== 'script' && $tag !== 'style') {
+                continue;
+            }
+            $end = stripos($source, '</' . $tag, $offset);
+            $body = substr($source, $offset, ($end === false ? strlen($source) : $end) - $offset);
+            if ($tag === 'style') {
+                array_push($loads, ...$this->style($body, $offset, isset($attributes['lang'])));
+            } elseif (preg_match('~^(?:module|(?:text|application)/(?:javascript|babel|typescript))?$~i', $attributes['type']['text'] ?? '') === 1) {
+                array_push($loads, ...$this->script($body, $offset));
+            }
+            $offset += strlen($body);
+        }
+        self::requireWholeText();
+
+        return $loads;
+    }
+
+    /** @param array<string, array{text: string, start: int}> $attributes */
+    private static function kind(string $tag, array $attributes): ?string
+    {
+        if ($tag === 'script' || $tag === 'style') {
+            return $tag === 'script' ? 'script' : 'stylesheet';
+        }
+        if ($tag !== 'link') {
+            return isset(self::ATTRIBUTES[$tag]) ? 'asset' : null;
+        }
+        $relation = preg_split('~\s+~', strtolower($attributes['rel']['text'] ?? '')) ?: [];
+
+        return match (true) {
+            in_array('stylesheet', $relation, true) => 'stylesheet',
+            in_array('modulepreload', $relation, true) => 'script',
+            array_intersect(['preload', 'prefetch', 'icon', 'apple-touch-icon', 'manifest'], $relation) !== [] => 'asset',
+            default => null,
+        };
+    }
+
+    /**
+     * @param int $offset after the name of the tag; afterwards behind its `>`
+     *
+     * @return array<string, array{text: string, start: int}>
+     */
+    private function attributes(string $source, int &$offset): array
+    {
+        $attributes = [];
+        // Between two attributes a template can have code of its own.
+        while (preg_match('~\G(?:[\s/\x01]+|\{\{.*?\}\}|\{%.*?%\})*+(?:(>)|([^\s=>/\x01]+)(?:\s*=\s*(?:"((?:\{\{.*?\}\}|\{%.*?%\}|[^"])*+)"|\'((?:\{\{.*?\}\}|\{%.*?%\}|[^\'])*+)\'|([^\s"\'>]+)))?)~s', $source, $match, PREG_OFFSET_CAPTURE | PREG_UNMATCHED_AS_NULL, $offset) === 1) {
+            $offset = $match[0][1] + strlen((string) $match[0][0]);
+            if ($match[1][0] !== null) {
+                break;
+            }
+            foreach ([3, 4, 5] as $group) {
+                if (isset($match[$group][0])) {
+                    $attributes[strtolower((string) $match[2][0])] ??= ['text' => $match[$group][0], 'start' => $match[$group][1]];
+                }
+            }
+        }
+
+        return $attributes;
+    }
+
+    /** @return list<Load> */
+    private function style(string $source, int $base, bool $preprocessor): array
+    {
+        $loads = [];
+        $statement = null;
+        $offset = 0;
+        $comment = '/\*(?:[^*]++|\*(?!/))*+(?:\*/|\z)' . ($preprocessor ? '|//[^\n]*' : '');
+        $pattern = '~' . $comment . '|@(import|use|forward)\b|url\(\s*(?:"([^"\n]*)"|\'([^\'\n]*)\'|([^\s"\')]*))\s*\)|"((?:\\\\.|[^"\\\\\n])*)"|\'((?:\\\\.|[^\'\\\\\n])*)\'|[;{},]~is';
+        while (preg_match($pattern, $source, $match, PREG_OFFSET_CAPTURE | PREG_UNMATCHED_AS_NULL, $offset) === 1) {
+            $offset = $match[0][1] + strlen((string) $match[0][0]);
+            $found = null;
+            foreach ([2, 3, 4, 5, 6] as $group) {
+                $found ??= isset($match[$group][0]) ? [$match[$group][0], $match[$group][1], $group < 5] : null;
+            }
+            if (isset($match[1][0])) {
+                $statement = 'open';
+            } elseif ($match[0][0] === ';' || $match[0][0] === '{' || $match[0][0] === '}') {
+                $statement = null;
+            } elseif ($match[0][0] === ',') {
+                $statement = $statement === 'named' && $preprocessor ? 'open' : $statement;
+            } elseif ($found !== null && ($statement === 'open' || $found[2])) {
+                $loads[] = [
+                    'kind' => $statement === 'open' ? 'stylesheet' : 'asset',
+                    'text' => $found[0],
+                    'start' => $base + $found[1],
+                    'dynamic' => self::isExpression($found[0]) || preg_match('~#\{|@\{|[$(]|^@[\w-]+$~', $found[0]) === 1,
+                ];
+                $statement = $statement === 'open' ? 'named' : $statement;
+            }
+        }
+        self::requireWholeText();
+
+        return $loads;
+    }
+
+    /** @return list<Load> */
+    private function script(string $source, int $base): array
+    {
+        $tokens = $this->tokens($source);
+        $loads = [];
+        foreach ($tokens as $at => $token) {
+            $previous = $tokens[$at - 1]['text'] ?? '';
+            if ($token['kind'] !== 'word' || in_array($previous, ['.', '?.', 'function', 'as'], true)) {
+                continue;
+            }
+            $next = $tokens[$at + 1] ?? null;
+            $name = match ($token['text']) {
+                'import' => $next !== null && $next['text'] === '(' ? $this->argument($tokens, $at) : $this->from($tokens, $at),
+                'export' => $this->from($tokens, $at),
+                'require' => $next !== null && $next['text'] === '(' ? $this->argument($tokens, $at) : null,
+                'URL' => $this->besideModule($tokens, $at),
+                default => null,
+            };
+            if ($name !== null) {
+                $loads[] = [
+                    'kind' => $token['text'] === 'URL' ? 'asset' : 'import',
+                    'text' => $name['text'],
+                    'start' => $base + $name['start'],
+                    'dynamic' => $name['kind'] !== 'string' || str_contains($name['text'], '\\') || self::isExpression($name['text']),
+                ];
+            }
+        }
+
+        return $loads;
+    }
+
+    /**
+     * The file of `import ... from "x"`, `import "x"` and `export ... from "x"`.
+     *
+     * @param list<array{kind: string, text: string, start: int}> $tokens
+     *
+     * @return ?array{kind: string, text: string, start: int}
+     */
+    private function from(array $tokens, int $at): ?array
+    {
+        $first = $tokens[$at + 1] ?? null;
+        if ($first === null || ($tokens[$at]['text'] === 'export' && !in_array($first['text'], ['{', '*', 'type'], true))) {
+            return null;
+        }
+        if ($tokens[$at]['text'] === 'import' && $first['kind'] === 'string') {
+            return $first;
+        }
+        for ($next = $at + 1; isset($tokens[$next]); ++$next) {
+            $token = $tokens[$next];
+            if ($token['kind'] === 'word' && $token['text'] === 'from' && ($tokens[$next + 1]['kind'] ?? '') === 'string') {
+                return $tokens[$next + 1];
+            }
+            $statement = ($token['text'] === 'import' || $token['text'] === 'export') && $tokens[$next - 1]['text'] !== 'as';
+            if ($statement || ($token['kind'] === 'mark' && !in_array($token['text'], ['{', '}', ',', '*'], true))) {
+                return null;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * @param list<array{kind: string, text: string, start: int}> $tokens
+     *
+     * @return ?array{kind: string, text: string, start: int} the callee itself when the argument is no plain string
+     */
+    private function argument(array $tokens, int $at): ?array
+    {
+        $argument = $tokens[$at + 2] ?? null;
+        if ($argument === null || $argument['text'] === ')' || $argument['text'] === '[') {
+            return null;
+        }
+
+        return $argument['kind'] === 'string' && in_array($tokens[$at + 3]['text'] ?? '', [')', ','], true) ? $argument : $tokens[$at];
+    }
+
+    /**
+     * `new URL("./worker.js", import.meta.url)` is how a module names a file beside it.
+     *
+     * @param list<array{kind: string, text: string, start: int}> $tokens
+     *
+     * @return ?array{kind: string, text: string, start: int}
+     */
+    private function besideModule(array $tokens, int $at): ?array
+    {
+        $rest = implode('', array_column(array_slice($tokens, $at + 3, 6), 'text'));
+        $name = $tokens[$at + 2] ?? null;
+
+        return $name !== null && $name['kind'] === 'string' && ($tokens[$at + 1]['text'] ?? '') === '(' && $rest === ',import.meta.url' ? $name : null;
+    }
+
+    /**
+     * Words, plain strings and marks. Comments, regular expressions and the text of templates are left out.
+     *
+     * @return list<array{kind: string, text: string, start: int}>
+     */
+    private function tokens(string $source): array
+    {
+        $tokens = [];
+        $length = strlen($source);
+        $offset = 0;
+        // One entry for each open `{`, true where its `}` goes back to the text of a template.
+        $braces = [];
+        $inTemplate = false;
+        while ($offset < $length) {
+            if ($inTemplate) {
+                preg_match('~\G(?:\\\\.|\$(?!\{)|[^\\\\`$])*+(`|\$\{|\z)~s', $source, $match, 0, $offset);
+                $offset += max(1, strlen($match[0] ?? ''));
+                $inTemplate = false;
+                if (($match[1] ?? '') === '${') {
+                    $braces[] = true;
+                    $tokens[] = ['kind' => 'mark', 'text' => '${', 'start' => $offset - 2];
+                } else {
+                    $tokens[] = ['kind' => 'template', 'text' => '`', 'start' => $offset - 1];
+                }
+                continue;
+            }
+            if (preg_match('~\G(?:\s+|//[^\n]*|/\*.*?(?:\*/|\z))~s', $source, $match, 0, $offset) === 1) {
+                $offset += strlen($match[0]);
+                continue;
+            }
+            $last = $tokens === [] ? null : $tokens[count($tokens) - 1];
+            $expression = $last === null || ($last['kind'] === 'mark' && !in_array($last['text'], [')', ']', '}'], true))
+                || ($last['kind'] === 'word' && in_array($last['text'], self::BEFORE_EXPRESSION, true));
+            if ($expression && preg_match('~\G/(?:\\\\[^\n]|\[(?:\\\\[^\n]|[^\]\\\\\n])*+\]|[^/\[\\\\\n])++/[a-z]*~i', $source, $match, 0, $offset) === 1) {
+                $tokens[] = ['kind' => 'expression', 'text' => '/', 'start' => $offset];
+                $offset += strlen($match[0]);
+                continue;
+            }
+            // A quote that does not close on its line is an apostrophe in the text of JSX.
+            if (preg_match('~\G(?:"((?:\\\\.|[^"\\\\\n])*+)"|\'((?:\\\\.|[^\'\\\\\n])*+)\')~s', $source, $match, PREG_UNMATCHED_AS_NULL, $offset) === 1) {
+                $tokens[] = ['kind' => 'string', 'text' => $match[1] ?? $match[2] ?? '', 'start' => $offset + 1];
+                $offset += strlen((string) $match[0]);
+                continue;
+            }
+            if (preg_match('~\G(?:([\w$#\x80-\xff]+)|\.\.\.|\?\.|.)~s', $source, $match, 0, $offset) !== 1) {
+                break;
+            }
+            $text = $match[0];
+            if ($text === '`') {
+                $inTemplate = true;
+            } elseif ($text === '{') {
+                $braces[] = false;
+            } elseif ($text === '}' && array_pop($braces) === true) {
+                $inTemplate = true;
+            }
+            if ($text !== '`') {
+                $tokens[] = ['kind' => isset($match[1]) ? 'word' : 'mark', 'text' => $text, 'start' => $offset];
+            }
+            $offset += strlen($text);
+        }
+
+        return $tokens;
+    }
+
+    /** A limit of PCRE ends a loop like the end of the text does, and the rest would be missing without a word. */
+    private static function requireWholeText(): void
+    {
+        if (preg_last_error() !== PREG_NO_ERROR) {
+            throw new RuntimeException('Cannot read which files are loaded: ' . preg_last_error_msg());
+        }
+    }
+
+    private static function isExpression(string $text): bool
+    {
+        return preg_match('~\x01|\{|<[?%]|%[a-z][\w.]*%|\n~i', $text) === 1;
+    }
+}
