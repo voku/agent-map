@@ -545,6 +545,8 @@ final class TraitMemberTest extends TestCase
                 trait Inner { public function hook(): string { return 'inner'; } }
                 trait Outer { use Inner; }
                 trait Other { public function work(): string { return 'other'; } }
+                trait Hidden { private function hook(): string { return 'hidden'; } }
+                trait Requires { use Hidden; abstract public function hook(): string; }
                 PHP,
             'src/Users.php' => <<<'PHP'
                 class Direct { use Inner; public function hook(): string { return 'class'; } }
@@ -555,6 +557,8 @@ final class TraitMemberTest extends TestCase
                 class Parented { use Inner; }
                 class Free { public function hook(): string { return 'class'; } }
                 class Sibling extends Free { public function hook(): string { return 'sibling'; } }
+                abstract class Required { use Requires; }
+                class Given extends Required { public function hook(): string { return 'class'; } }
                 class Base {}
                 class Left extends Base { use Inner; }
                 class Right extends Base { public function hook(): string { return 'right'; } }
@@ -567,7 +571,7 @@ final class TraitMemberTest extends TestCase
         ]);
 
         $blockers = [];
-        foreach (['Direct::hook', 'Nested::Hook', 'Aliased::hook', 'Above::hook', 'Free::hook', 'Right::hook', 'Shape::area', 'Size::size'] as $method) {
+        foreach (['Direct::hook', 'Nested::Hook', 'Aliased::hook', 'Above::hook', 'Free::hook', 'Given::hook', 'Right::hook', 'Shape::area', 'Size::size'] as $method) {
             $plan = (new MethodRenamePlanner())->plan($map, 'App\\' . $method, 'renamed');
             self::assertSame($plan->blockers === [] ? MethodRenamePlan::STATUS_SAFE : MethodRenamePlan::STATUS_BLOCKED, $plan->status);
             $blockers[$method] = preg_replace('/AnonymousClass[0-9a-f]{32}/', 'AnonymousClass', $plan->blockers);
@@ -579,6 +583,8 @@ final class TraitMemberTest extends TestCase
             // PHP checks the methods of the traits against each other only after the private method is gone.
             'Above::hook' => ['The rename would uncover a method of a trait with the old name: method:App\Inner::hook.'],
             'Free::hook' => [],
+            // PHP refuses a child without the method that the trait of its parent requires.
+            'Given::hook' => ['The rename would uncover a method of a trait with the old name: method:App\Hidden::hook.', 'The rename would uncover a method of a trait with the old name: method:App\Requires::hook.'],
             // A class beside it is not concerned.
             'Right::hook' => [],
             'Shape::area' => ['The rename would uncover a method of a trait with the old name: method:App\Area::area.'],
