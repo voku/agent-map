@@ -56,6 +56,10 @@ services:
         tags:
             - phpstan.collector
     -
+        class: voku\AgentMap\PhpStan\Collector\FunctionCallableCollector
+        tags:
+            - phpstan.collector
+    -
         class: voku\AgentMap\PhpStan\Collector\InstantiationCollector
         tags:
             - phpstan.collector

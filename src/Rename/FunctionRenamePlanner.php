@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace voku\AgentMap\Rename;
 
 use InvalidArgumentException;
+use PhpToken;
+use ReflectionFunction;
 use RuntimeException;
 use voku\AgentMap\Index\AgentMapIndex;
 use voku\AgentMap\Index\FileEntry;
@@ -194,7 +196,7 @@ final readonly class FunctionRenamePlanner
         }
 
         $edits = $this->uniqueSortedEdits($edits);
-        $blockers = [...$blockers, ...$this->overlapBlockers($edits)];
+        $blockers = [...$blockers, ...$this->overlapBlockers($edits), ...$this->otherMeaningBlockers($map, $locator, $edits, $symbol, $replacementFqn, $replacementName)];
 
         return $this->result($map, $symbol, $replacementName, $edits, $blindSpots, $staleEvidence, $blockers);
     }
@@ -333,6 +335,59 @@ final readonly class FunctionRenamePlanner
         return $matches[0];
     }
 
+    /**
+     * Where the new name already means another function, or would take a call from one. Without this, the program can still
+     * run after the rename and do something else.
+     *
+     * @param list<PlanEdit> $edits
+     * @return list<string>
+     */
+    private function otherMeaningBlockers(AgentMapIndex $map, FunctionNameLocator $locator, array $edits, SymbolEntry $symbol, string $replacementFqn, string $replacementName): array
+    {
+        $blockers = [];
+        foreach (array_unique(array_map(static fn (PlanEdit $edit): string => $edit->path, $edits)) as $path) {
+            if ($locator->importsFunction($path, $replacementName)) {
+                $blockers[] = $path . ' already imports a function as ' . $replacementName . '.';
+            }
+        }
+
+        $isGlobal = !str_contains($replacementFqn, '\\');
+        if ($isGlobal && function_exists($replacementName) && (new ReflectionFunction($replacementName))->isInternal()) {
+            $blockers[] = 'PHP itself has the function ' . strtolower($replacementName) . '.';
+        }
+        $functions = [];
+        foreach ($map->files as $file) {
+            foreach ($file->symbols as $candidate) {
+                if ($candidate->kind === 'function') {
+                    $functions[strtolower(ltrim($candidate->fqn, '\\'))] = $candidate->fqn;
+                }
+            }
+        }
+        foreach ($map->relations as $relation) {
+            if ($relation->kind !== 'calls' || $relation->startFilePos === null) {
+                continue;
+            }
+            if ($isGlobal && in_array($symbol->id(), $relation->targetIds, true)) {
+                $namespaced = $locator->nameInNamespace($relation->file, $relation->startFilePos);
+                $other = $namespaced === null ? null : $functions[strtolower(substr($namespaced, 0, (int) strrpos($namespaced, '\\')) . '\\' . $replacementName)] ?? null;
+                if ($other !== null) {
+                    $blockers[] = sprintf('Call at %s:%d-%d would reach %s instead.', $relation->file, $relation->lineStart, $relation->lineEnd, $other);
+                }
+            } elseif (!$isGlobal && strcasecmp($relation->targetIds[0], 'function:' . $replacementName) === 0
+                && strcasecmp((string) $locator->nameInNamespace($relation->file, $relation->startFilePos), $replacementFqn) === 0) {
+                $blockers[] = sprintf(
+                    'Call at %s:%d-%d means the global function %s and would reach the renamed one.',
+                    $relation->file,
+                    $relation->lineStart,
+                    $relation->lineEnd,
+                    substr($relation->targetIds[0], strlen('function:')),
+                );
+            }
+        }
+
+        return $blockers;
+    }
+
     private function replacementFqn(string $originalFqn, string $replacementName): string
     {
         $originalFqn = ltrim($originalFqn, '\\');
@@ -442,6 +497,10 @@ final readonly class FunctionRenamePlanner
     {
         if ($name === '' || preg_match('/^[A-Za-z_\x80-\xff][A-Za-z0-9_\x80-\xff]*$/D', $name) !== 1) {
             throw new InvalidArgumentException('Invalid PHP function name: ' . $name);
+        }
+        // `print` and `match` look like names, but are words of the language; PHP forbids an own `assert` in every namespace.
+        if ((PhpToken::tokenize('<?php ' . $name)[1]->id ?? null) !== T_STRING || strcasecmp($name, 'assert') === 0) {
+            throw new InvalidArgumentException('PHP does not allow a function of this name: ' . $name);
         }
     }
 }
