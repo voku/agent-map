@@ -13,6 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- `function-rename-plan` of a PHP function said `safe` for plans that break the program. A call in other letter case (`TOTAL()`) and a closure of the function (`total(...)`) were missing; the map has them now. The plan is `blocked` when the new name already means something else: a file that changes imports a function of this name, a calling namespace has one, PHP itself has one, or calls of a global function would reach the renamed one. Words of PHP such as `print` are refused as names.
 - The map has no files below `.agent-edit` and `.agent-loop` any more. agent-edit keeps a copy there of every file as it was before an edit. So after the first rename, a map of the whole project had such a class twice: a second rename was only `review_required`, and renaming the class back was `blocked`.
 
 ## 0.26.37 - 2027-01-01

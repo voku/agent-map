@@ -9,6 +9,8 @@ use PhpParser\Node\Expr\FuncCall;
 use PhpParser\Node\Identifier;
 use PhpParser\Node\Name;
 use PhpParser\Node\Stmt\Function_;
+use PhpParser\Node\Stmt\GroupUse;
+use PhpParser\Node\Stmt\Use_;
 use RuntimeException;
 use voku\AgentMap\IO\FilesystemPath;
 use voku\SimplePhpParser\Parsers\PhpCodeParser;
@@ -73,6 +75,39 @@ final class FunctionNameLocator
         }
 
         return $this->one(count($exact) === 1 ? $exact : $matches, $path, $lineStart, $lineEnd, 'function call', $expected);
+    }
+
+    /**
+     * The function of the caller's own namespace that an unqualified call would reach first. Only if there is none, PHP
+     * takes the global function. Null for a call that is qualified, imported or in no namespace.
+     */
+    public function nameInNamespace(string $path, int $startFilePos): ?string
+    {
+        foreach ($this->nodes($path) as $node) {
+            if ($node instanceof FuncCall && $node->name instanceof Name && $node->getStartFilePos() === $startFilePos) {
+                $name = $node->name->getAttribute('namespacedName');
+
+                return $name instanceof Name ? $name->toString() : null;
+            }
+        }
+
+        return null;
+    }
+
+    public function importsFunction(string $path, string $name): bool
+    {
+        foreach ($this->nodes($path) as $node) {
+            if (!$node instanceof Use_ && !$node instanceof GroupUse) {
+                continue;
+            }
+            foreach ($node->uses as $use) {
+                if (($node->type === Use_::TYPE_FUNCTION || $use->type === Use_::TYPE_FUNCTION) && strcasecmp($use->getAlias()->toString(), $name) === 0) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     /** Confirms that unresolved call evidence at this range is specifically a dynamic FuncCall. */

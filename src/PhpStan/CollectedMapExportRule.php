@@ -20,6 +20,7 @@ use voku\AgentMap\PhpStan\Collector\ClassMethodCollector;
 use voku\AgentMap\PhpStan\Collector\ContractCollector;
 use voku\AgentMap\PhpStan\Collector\ForeachCollector;
 use voku\AgentMap\PhpStan\Collector\FunctionCallCollector;
+use voku\AgentMap\PhpStan\Collector\FunctionCallableCollector;
 use voku\AgentMap\PhpStan\Collector\FunctionCollector;
 use voku\AgentMap\PhpStan\Collector\InstantiationCollector;
 use voku\AgentMap\PhpStan\Collector\MethodCallableCollector;
@@ -63,6 +64,7 @@ final readonly class CollectedMapExportRule implements Rule
             MethodCallableCollector::class,
             StaticMethodCallableCollector::class,
             FunctionCallCollector::class,
+            FunctionCallableCollector::class,
             InstantiationCollector::class,
             PropertyDeclarationCollector::class,
             PropertyFetchCollector::class,
