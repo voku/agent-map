@@ -160,6 +160,10 @@ final class BloodSupportTest extends TestCase
         yield 'open at the end' => ["\nfn a() {\n", 'The `{` on line 2 is not closed.'];
         yield 'closed once too often' => ["fn a() { }\n}\n", 'The `}` on line 2 closes nothing.'];
         yield 'open string' => ["const A: str =\n    \"a\nfn b() { }\n", 'The text that starts on line 2 is not closed.'];
+        // None of them is an empty string, a letter or a string of another kind, with the code after it.
+        yield 'open raw string' => ["const A = r#\"text\"\nfn phantom() {}\n", 'The text that starts on line 1 is not closed.'];
+        yield 'open long string' => ["const A = \"\"\"text\"\nfn phantom() {}\n", 'The text that starts on line 1 is not closed.'];
+        yield 'open bytes' => ["fn a() {\n    b\"text\n}\n", 'The text that starts on line 2 is not closed.'];
     }
 
     #[DataProvider('broken')]
@@ -169,6 +173,29 @@ final class BloodSupportTest extends TestCase
         $this->expectExceptionMessage($reason);
 
         BloodSymbolExtractor::symbols($source, 'app/a.blood');
+    }
+
+    public function testCommentsStandWhereverSpaceDoes(): void
+    {
+        $symbols = BloodSymbolExtractor::symbols("fn live // with { a bracket\n(x: u8) // and here\n-> bool { true }\n", 'app/a.blood');
+
+        self::assertSame(['x', 'u8', 'bool'], [$symbols[0]->parameters[0]->name, $symbols[0]->parameters[0]->nativeType, $symbols[0]->nativeReturnType]);
+    }
+
+    public function testReadsABodyWithMoreTextsThanPcreTakesAtOnce(): void
+    {
+        $source = "fn long() {\n" . str_repeat("    let x = r#\"abc {}\"#\n", 100_000) . "}\nfn next() { }\n";
+
+        self::assertSame(
+            ['function:app/a.blood#long' => [1, 100_002], 'function:app/a.blood#next' => [100_003, 100_003]],
+            $this->lines(BloodSymbolExtractor::symbols($source, 'app/a.blood')),
+        );
+    }
+
+    public function testTheNamespaceIsWhatTheFileBeginsWith(): void
+    {
+        self::assertSame('shop.form', BloodSymbolExtractor::namespaceOf("// A file.\n\n  namespace shop.form\n"));
+        self::assertSame('', BloodSymbolExtractor::namespaceOf("const A = r#\"\nnamespace bogus\n\"#\n"));
     }
 
     public function testBuildsAMapOfBloodAlone(): void
@@ -237,6 +264,19 @@ final class BloodSupportTest extends TestCase
 
         self::assertSame(25, $finder->find('Field.insert')->symbols[0]['line']);
         self::assertSame([], $finder->find('measure')->symbols);
+    }
+
+    public function testALookupEndsWhenManyFilesHaveChanged(): void
+    {
+        for ($i = 0; $i < 45; ++$i) {
+            file_put_contents($this->root . '/app/many' . $i . '.blood', "fn gone() { }\n");
+        }
+        $index = $this->build(['blood']);
+        for ($i = 0; $i < 45; ++$i) {
+            file_put_contents($this->root . '/app/many' . $i . '.blood', "fn other() { }\n");
+        }
+
+        self::assertSame('too_many_files', (new SymbolFinder($this->root, $index))->find('gone')->reason);
     }
 
     public function testTheCommandBuildsAndFinds(): void

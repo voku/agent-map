@@ -101,7 +101,7 @@ final class DeclarationLocator
     /** How many files were parsed so far, which is what makes a lookup slow. */
     public function parsed(): int
     {
-        return count($this->names);
+        return count($this->names) + count(array_filter($this->changed, is_array(...)));
     }
 
     /** @throws RuntimeException when the text is not valid PHP */

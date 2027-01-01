@@ -37,22 +37,23 @@ final readonly class BloodSymbolExtractor implements SymbolExtractor, ProjectRoo
 
     /**
      * A string can hold code between `${` and `}`, and that code strings again; raw strings and byte literals hold none.
-     * There are only line comments.
+     * There are only line comments. What begins like a literal is one or an error, never something else.
      */
     private const string DEFINE = '(?(DEFINE)'
         . '(?<raw>(?<!\w)r(?<hash>#*+)".*?"\g{hash})'
         . '(?<plain>(?<!\w)[bc]"(?:[^"\\\\]++|\\\\.)*+")'
-        . '(?<text>"""(?:[^"\\\\$]++|\\\\.|\$\$|\$\{(?&code)\}|\$|"(?!""))*+"""|"(?:[^"\\\\$]++|\\\\.|\$\$|\$\{(?&code)\}|\$)*+")'
+        . '(?<text>"""(?:[^"\\\\$]++|\\\\.|\$\$|\$\{(?&code)\}|\$|"(?!""))*+"""|"(?!"")(?:[^"\\\\$]++|\\\\.|\$\$|\$\{(?&code)\}|\$)*+")'
         . '(?<char>\'(?:\\\\[^\n][^\'\n]*+|[^\'\\\\\n]++)\')'
         . '(?<comment>//[^\n]*+)'
         . '(?<literal>(?&raw)|(?&plain)|(?&text)|(?&char)|(?&comment))'
-        . '(?<code>(?:[^{}"\'/rbc]++|(?&literal)|\{(?&code)\}|[/rbc"\'])*+)'
+        . '(?<plainly>/|(?<=\w)[rbc]|r(?!\#*")|[bc](?!"))'
+        . '(?<code>(?:[^{}"\'/rbc]++|(?&literal)|\{(?&code)\}|(?&plainly)|["\'])*+)'
         . ')';
 
-    /** Everything up to the next bracket that is code. */
-    private const string TO_BRACKET = '~' . self::DEFINE . '(?:[^{}()\[\]"\'/rbc]++|(?&literal)|[/rbc])*+~As';
+    /** Up to the next bracket that is code, in steps: PCRE gives up on a body with very many literals. */
+    private const string TO_BRACKET = '~' . self::DEFINE . '(?:[^{}()\[\]"\'/rbc]++|(?&literal)|(?&plainly)){0,500}+~As';
 
-    private const string LITERALS = '~' . self::DEFINE . '(?:[^"\'/rbc]++|(?<found>(?&literal))|[/rbc])~s';
+    private const string LITERALS = '~' . self::DEFINE . '(?:[^"\'/rbc]++|(?<found>(?&literal))|(?&plainly))~s';
 
     /** In an outline: what stands before the word, the word, and the name or the rest of an `impl`. */
     private const string DECLARATION = '~(?:^|(?<=;))[ \t]*+(?<before>(?:@[\w.\#]++(?:\([^()]*+\))?\s*+)*+)(?<modifiers>(?:(?:pub|priv|linear|shareable|extern)\s++)*+)'
@@ -99,10 +100,10 @@ final readonly class BloodSymbolExtractor implements SymbolExtractor, ProjectRoo
         return $results;
     }
 
-    /** The first namespace of the text, which is nearly always the only one; empty without one. */
+    /** The namespace that the text begins with, which is nearly always the only one; empty without one. */
     public static function namespaceOf(string $source): string
     {
-        return preg_match('~^namespace[ \t]+([\w.\#]+)~m', $source, $match) === 1 ? $match[1] : '';
+        return preg_match('~\A(?:\s++|//[^\n]*+)*+namespace\s+([\w.\#]+)~', $source, $match) === 1 ? $match[1] : '';
     }
 
     /**
@@ -206,6 +207,10 @@ final readonly class BloodSymbolExtractor implements SymbolExtractor, ProjectRoo
                 continue;
             }
             if (!in_array($bracket, ['}', ')', ']'], true)) {
+                if ($match[0] !== '') {
+                    --$offset;
+                    continue;
+                }
                 throw new RuntimeException('The text that starts on line ' . self::lineAt($source, $offset) . ' is not closed.');
             }
             if ((array_pop($open)[0] ?? null) !== $bracket) {
@@ -237,7 +242,7 @@ final readonly class BloodSymbolExtractor implements SymbolExtractor, ProjectRoo
     {
         // Types are written with brackets of every kind; the `>` of an arrow closes none.
         $list = self::DEFINE . '(?(DEFINE)(?<list>(?:[^()\[\]{}<>"\'/rbc-]++|->|(?&literal)|<(?&list)>|\((?&list)\)|\[(?&list)\]|\{(?&list)\}|[/rbc-])*+))';
-        if (preg_match('~' . $list . '\A\s*(?:<(?&list)>)?\s*\((?<parameters>(?&list))\)\s*(?:->\s*(?<returns>(?:->|(?!\b(?:needs|fails|requires|ensures)\b)[^()\[\]{}<>-]|<(?&list)>|\((?&list)\)|\[(?&list)\])++))?~s', $rest, $match) !== 1) {
+        if (preg_match('~' . $list . '(?(DEFINE)(?<gap>(?:\s++|(?&comment))*+))\A(?&gap)(?:<(?&list)>)?(?&gap)\((?<parameters>(?&list))\)(?&gap)(?:->\s*(?<returns>(?:->|(?!\b(?:needs|fails|requires|ensures)\b)[^()\[\]{}<>-]|<(?&list)>|\((?&list)\)|\[(?&list)\])++))?~s', $rest, $match) !== 1) {
             return [[], null];
         }
 
