@@ -10,6 +10,7 @@ use voku\AgentMap\Index\AgentMapIndex;
 use voku\AgentMap\Index\RelationEntry;
 use voku\AgentMap\Index\ResolvedMethod;
 use voku\AgentMap\Removal\MethodNodeRemover;
+use voku\AgentMap\Plan\CallsOutsideTheMap;
 use voku\AgentMap\Plan\PlanBlindSpot;
 use voku\AgentMap\Plan\PlanEdit;
 use voku\AgentMap\Plan\PlanProvenance;
@@ -73,6 +74,7 @@ final readonly class MethodRenamePlanner
         // with its byte range, and the relation loop below rewrites it.
         // The methods of a family have one name, so each file is asked once and not once for every method.
         $nodeRemover = new MethodNodeRemover($map->root);
+        $calls = [];
         foreach (array_unique(array_map(static fn (ResolvedMethod $method): string => strtolower($method->method->name), $family)) as $name) {
             foreach ($map->files as $file) {
                 if ($nodeRemover->hasNonFirstClassCallableReference($file->path, $name)
@@ -82,6 +84,7 @@ final readonly class MethodRenamePlanner
                         $file->path,
                     );
                 }
+                $calls[$file->path] = $nodeRemover->callRanges($file->path, $name);
             }
         }
 
@@ -217,6 +220,16 @@ final readonly class MethodRenamePlanner
             }
         }
 
+        // The map has no receiver for such a call, so each one of the name is shown.
+        foreach (CallsOutsideTheMap::find($map, $calls) as $call) {
+            $blindSpots[] = new PlanBlindSpot(
+                kind: 'call_not_in_map',
+                message: sprintf('PHPStan did not analyse this call of %s(), so the map does not know whose method it is and the rename does not change it.', $originalName),
+                path: $call['path'],
+                lineStart: $call['line'],
+                lineEnd: $call['line'],
+            );
+        }
         $blindSpots = [...$blindSpots, ...(new MethodNameTextFinder($map))->find($originalName, $this->typesWithACommonObject($map, $family, $anonymous))];
 
         $edits = $this->uniqueSortedEdits($edits);

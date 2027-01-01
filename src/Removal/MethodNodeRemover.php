@@ -117,6 +117,31 @@ final class MethodNodeRemover
         return $ranges;
     }
 
+    /**
+     * The calls `$o->name()` and `C::name()` in a file, whatever the class is, with first-class callables. A planner can
+     * compare them with the relations of the map, which does not have every call.
+     *
+     * @return list<array{start_file_pos: int, end_file_pos: int, line: int}>
+     */
+    public function callRanges(string $path, string $name): array
+    {
+        $ranges = [];
+        foreach ((new NodeFinder())->find(
+            $this->nodesNaming($path, $name),
+            fn (Node $node): bool => $node instanceof Node\Expr\CallLike && $this->callLikeNamesMethod($node, $name),
+        ) as $node) {
+            /** @var StaticCall|Node\Expr\MethodCall|Node\Expr\NullsafeMethodCall $node */
+            $ranges[] = [
+                'start_file_pos' => $node->getStartFilePos(),
+                'end_file_pos' => $node->getEndFilePos(),
+                // The call starts where its chain does, which can be many lines above the name.
+                'line' => $node->name->getStartLine(),
+            ];
+        }
+
+        return $ranges;
+    }
+
     /** Whether the file names the method as a callable in a shape other than first-class callable syntax. */
     public function hasNonFirstClassCallableReference(string $path, string $name): bool
     {
