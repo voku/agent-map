@@ -57,6 +57,8 @@ Every observed declaration in the override/interface family and every PHPStan-re
 
 All deterministic edits are available, but the map contains a concrete dynamic-dispatch blind spot on a receiver type belonging to the rename family. A human or coding agent must decide whether the dynamic use also carries the old method name.
 
+With a method name that only the running program knows, as in `$item->$name()`, a parent, a child or an interface of the family counts as well, because the object can be one of the family. `self::save()` in a closure is shown as `unresolved_receiver` if the class around it has no `save`, because the closure can be bound to another class.
+
 The same goes for a mock or a reflection call that names the method as a text (`method_name_text`): `$mock->method('save')`, `onlyMethods(['save'])`, `createPartialMock(Service::class, ['save'])`, `shouldReceive('save')`, `new ReflectionMethod($service, 'save')`, `getMethod('save')`, `method_exists($service, 'save')`. The plan does not rewrite the text, so change it together with the edits. If the call or its receiver type says that it is about a class that shares no object with the family, it is not listed. If the class is not known, it is.
 
 A call that PHPStan did not analyse is shown too (`call_not_in_map`). PHPStan reports nothing for code that it takes for unreachable, such as the lines after `if (PHP_VERSION_ID >= 80000) { return; }` or after `trigger_error('…', E_USER_ERROR)`, for a trait that no class in the map uses, and for the second declaration of a class. The map has no receiver type for such a call, so every one with the old name is listed, and none is rewritten.
@@ -70,7 +72,9 @@ No edits are published. Blocking conditions include:
 - an override/prototype outside the indexed map;
 - trait methods, until trait aliases and `insteadof` adaptations are explicit rename evidence;
 - a method or an alias of a trait that has the old name and does not belong to the family, if a class of the family, a parent or a child of it uses that trait. The renamed method hides it, and without the old name PHP uses it or refuses to load the class;
-- a replacement name that already collides in a related type, or with a method or alias that a trait brings;
+- a replacement name that already collides in a related type, or with a method or alias that a trait brings. Related types are also an anonymous child class, an interface that another interface extends, and a parent class or interface of PHP itself, such as `ArrayObject`;
+- a call such as `static::save()` if `save` is private and a parent or child class has its own. Which one runs depends on the object;
+- a type of the family, or a parent or child of it, that one file declares twice (`if (…) { class Foo {} } else { class Foo {} }`) with the old or the new name. The map has only one of the two;
 - a call that may target both a rename-family method and a method outside the family;
 - semantic evidence that cannot be mapped to exactly one parser identifier token;
 - overlapping edit ranges.
@@ -84,7 +88,8 @@ The plan does not claim to rewrite what the map cannot prove. In particular, the
 - string callbacks;
 - reflection-driven method names, except for the texts listed above, which are blind spots;
 - framework/container configuration that names methods outside PHPStan call relations;
-- dynamically constructed names whose receiver cannot be tied to the rename family;
+- dynamically constructed names whose receiver cannot be tied to the rename family. `$value->$name()` with a `$value` that is only known as `object` or `mixed` can be any class of the project, so the plan does not list it;
+- a replacement name that a parent class or an interface outside the map has already, for example one in `vendor/`. Only the types of PHP itself are checked;
 - PHP source outside the indexed map scope.
 
 These are either surfaced as concrete blind spots when observable or retained as explicit `not_observable` limitations in the plan.
