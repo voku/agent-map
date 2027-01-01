@@ -7,6 +7,7 @@ namespace voku\AgentMap\Cli;
 use HelgeSverre\Toon\Toon;
 use voku\AgentMap\Index\FileEntry;
 use voku\AgentMap\Index\MethodEntry;
+use voku\AgentMap\Index\ParameterEntry;
 use voku\AgentMap\Index\SymbolEntry;
 
 final readonly class OutputFormatter
@@ -64,7 +65,7 @@ final readonly class OutputFormatter
             'extends' => $symbol->extends,
             'implements' => $symbol->implements,
             'uses' => $symbol->uses,
-            'params' => $symbol->displayParameters(),
+            'params' => self::parameters($symbol, $symbol->parameters),
             'return_type' => $symbol->displayReturnType(),
             'native_return_type' => $symbol->nativeReturnType,
             'phpdoc_return_type' => $symbol->phpDocReturnType,
@@ -78,7 +79,7 @@ final readonly class OutputFormatter
                 'line_start' => $method->lineStart,
                 'line_end' => $method->lineEnd,
                 'static' => $method->static,
-                'params' => $method->displayParameters(),
+                'params' => self::parameters($symbol, $method->parameters),
                 'return_type' => $method->displayReturnType(),
                 'native_return_type' => $method->nativeReturnType,
                 'phpdoc_return_type' => $method->phpDocReturnType,
@@ -88,6 +89,26 @@ final readonly class OutputFormatter
             ], $methods),
             'methods_omitted' => max(0, count($symbol->methods) - count($methods)),
         ];
+    }
+
+    /**
+     * As PHP writes them, or `name: type` in a language that has no `$`.
+     *
+     * @param list<ParameterEntry> $parameters
+     * @return list<string>
+     */
+    private static function parameters(SymbolEntry $symbol, array $parameters): array
+    {
+        // Only the FQN of a declaration that is not PHP starts with its file.
+        $php = !str_contains($symbol->fqn, '#');
+
+        return array_map(static function (ParameterEntry $parameter) use ($php): string {
+            $type = $parameter->displayType() ?? '';
+
+            return $php
+                ? $parameter->display()
+                : ($parameter->variadic ? '...' : '') . $parameter->name . ($type === '' ? '' : ': ' . $type);
+        }, $parameters);
     }
 
     /**

@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## Unreleased
+
+### Fixed
+
+- `query`, `file` and the other commands that print a declaration show the parameters of TypeScript and JavaScript as the source has them, `input: string`. Before, they were printed as PHP, `string $input`. PHP is printed as before.
+
 ## 0.26.33 - 2027-01-01
 
 ### Fixed
