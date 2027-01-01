@@ -75,7 +75,10 @@ final readonly class TypeScriptLanguage implements Language, FindsCallers, Finds
 
     public function callersOf(AgentMapIndex $index, FileEntry $file, string $name): array
     {
-        return TypeScriptCallers::of($index, $file, $name, $this->compilerOf($index->root));
+        $mine = Languages::from([$this]);
+        $files = array_values(array_filter(array_column($index->files, 'path'), static fn (string $path): bool => $mine->ofPath($path) !== null));
+
+        return TypeScriptCallers::of($index->root, $file->path, $name, $files, $this->compilerOf($index->root));
     }
 
     /** A compiler that somebody chose is the only one that is asked. */

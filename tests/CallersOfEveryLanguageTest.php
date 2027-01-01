@@ -162,7 +162,7 @@ final class CallersOfEveryLanguageTest extends TestCase
         self::assertSame([false, 'tool_failed'], [$answer['call_edges'], $answer['call_edges_unknown_reason']]);
         self::assertStringStartsWith('TypeScript did not answer: admin/tsconfig.json could not be read: ', $answer['call_edges_message']);
 
-        foreach (['typescript-7' => 'gives no complete list of uses', 'nowhere' => 'could not be loaded'] as $compiler => $message) {
+        foreach (['typescript-7' => 'gives no complete list of uses', 'nowhere' => 'npm package is missing at '] as $compiler => $message) {
             putenv(TypeScriptSymbolExtractor::TYPESCRIPT_PATH_ENV . '=' . dirname(__DIR__) . '/node_modules/' . $compiler);
             [$exit, $answer] = $this->ask('callers', 'total');
             self::assertSame([1, false, 'tool_failed'], [$exit, $answer['call_edges'], $answer['call_edges_unknown_reason']]);

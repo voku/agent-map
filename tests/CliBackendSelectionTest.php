@@ -180,7 +180,7 @@ final class CliBackendSelectionTest extends TestCase
         self::assertStringContainsString("Tested: No tests found\n\n", $this->runCli(['tests', 'Foo', '--index=' . $out]));
     }
 
-    public function testCallersOfANonPhpTargetSayCallEdgesAreUnknown(): void
+    public function testCalleesOfANonPhpTargetSayCallEdgesAreUnknown(): void
     {
         // PHPStan records call edges for PHP only, so a TypeScript method has none whatever the
         // backend; the empty state must name that cause, not the structural-only remedy.
@@ -205,7 +205,7 @@ final class CliBackendSelectionTest extends TestCase
 
         ob_start();
         try {
-            $exit = $app->run(['agent-map', 'callers', 'Widget::render', '--root=' . $this->root, '--index=' . $out]);
+            $exit = $app->run(['agent-map', 'callees', 'Widget::render', '--root=' . $this->root, '--index=' . $out]);
         } finally {
             $text = (string) ob_get_clean();
         }

@@ -1,7 +1,7 @@
 // Finds every use of one TypeScript/JavaScript declaration for voku/agent-map, with the language service of the compiler.
 //
 // Protocol: one JSON request on stdin, one JSON response on stdout.
-//   request:  {"root": "/abs/project", "file": "src/a.ts", "name": "total" | "Cart::sum", "files": ["src/a.ts", ...], "typescript": "/abs/.../typescript"}
+//   request:  {"root": "/abs/project", "file": "src/a.ts", "name": "total" | "Cart::sum", "files": ["src/a.ts", ...], "compiler": "/abs/.../typescript"}
 //   response: {"uses": [{"file": "src/b.ts", "line": 7}, ...]}, sorted, without the declaration itself and without imports
 //
 // Each file belongs to the nearest tsconfig.json or jsconfig.json, or to a configuration that one refers to. Every
@@ -20,15 +20,18 @@ const request = JSON.parse(fs.readFileSync(0, 'utf8'));
 const root = fs.realpathSync(request.root).replaceAll(path.sep, '/');
 const absolute = (file) => root + '/' + file;
 let ts;
+if (!fs.existsSync(request.compiler + '/package.json')) {
+    fail('the "typescript" npm package is missing at ' + request.compiler + '.');
+}
 try {
-    const { version } = JSON.parse(fs.readFileSync(path.join(request.typescript, 'package.json'), 'utf8'));
+    const { version } = JSON.parse(fs.readFileSync(path.join(request.compiler, 'package.json'), 'utf8'));
     if (Number.parseInt(version, 10) > 6) {
         // Its API finds the references of one file, and not those through a renamed import or a re-export.
         fail('TypeScript ' + version + ' gives no complete list of uses to other programs. Versions up to 6 do.');
     }
-    ts = createRequire(import.meta.url)(request.typescript);
+    ts = createRequire(import.meta.url)(request.compiler);
 } catch (error) {
-    fail('the "typescript" npm package at ' + request.typescript + ' could not be loaded: ' + String(error?.message ?? error).split('\n', 1)[0]);
+    fail('the "typescript" npm package at ' + request.compiler + ' could not be loaded: ' + String(error?.message ?? error).split('\n', 1)[0]);
 }
 
 /** @type {Map<string, any>} */

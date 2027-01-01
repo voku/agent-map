@@ -5,8 +5,6 @@ declare(strict_types=1);
 namespace voku\AgentMap\Extract;
 
 use RuntimeException;
-use voku\AgentMap\Index\AgentMapIndex;
-use voku\AgentMap\Index\FileEntry;
 
 /**
  * Asks the language service of the project's TypeScript who uses a declaration (`resources/typescript/find-callers.mjs`).
@@ -18,16 +16,19 @@ final readonly class TypeScriptCallers
 
     private const int SECONDS = 300;
 
-    /** @return list<array{file: string, line: int, kind: null, name: null}> */
-    public static function of(AgentMapIndex $index, FileEntry $file, string $name, string $compiler): array
+    /**
+     * @param list<string> $files every file of the map that the compiler reads
+     *
+     * @return list<array{file: string, line: int, kind: null, name: null}>
+     */
+    public static function of(string $root, string $file, string $name, array $files, string $compiler): array
     {
-        $files = array_values(array_filter($index->files, static fn (FileEntry $one): bool => $one->language === $file->language));
         $run = ToolProcess::run(['node', self::HELPER], json_encode([
-            'root' => $index->root,
-            'file' => $file->path,
+            'root' => $root,
+            'file' => $file,
             'name' => $name,
-            'files' => array_column($files, 'path'),
-            'typescript' => $compiler,
+            'files' => $files,
+            'compiler' => $compiler,
         ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES), self::SECONDS);
         $answer = $run->exitCode === 0 ? json_decode($run->output, true) : null;
         if (!is_array($answer) || !is_array($answer['uses'] ?? null)) {
