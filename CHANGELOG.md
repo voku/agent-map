@@ -10,6 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - `refresh`, `watch` and the repair of a stale map on read work for maps of every language, not only of PHP. When a file changed, came or went, the recorded build runs again with the same languages and paths, so the result is that of a new build. Before, they refused and named a build to run by hand.
 - `MapPreparationRequest` takes the languages a project adds (`known`).
+- `callers` names who uses a declaration in Blood: functions, types and constants. It asks `blood show --callers` about the files as they are now. When the compiler is missing or refuses the code, the callers are unknown (`tool_failed`, with the reason), never none. Another language gets this by implementing `FindsCallers`.
 
 ### Fixed
 
