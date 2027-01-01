@@ -7,6 +7,7 @@ namespace voku\AgentMap\Removal;
 use RuntimeException;
 use voku\AgentMap\Index\AgentMapIndex;
 use voku\AgentMap\Index\MethodEntry;
+use voku\AgentMap\Plan\CallsOutsideTheMap;
 use voku\AgentMap\Plan\PlanBlindSpot;
 use voku\AgentMap\Plan\PlanEdit;
 use voku\AgentMap\Plan\PlanProvenance;
@@ -111,6 +112,7 @@ final readonly class MethodRemovalPlanner
         if ($stale === [] && $blockers === []) {
             try {
                 $nodeRemover = new MethodNodeRemover($map->root);
+                $calls = [];
                 foreach ($map->files as $file) {
                     if ($nodeRemover->hasClassStringStaticCall($file->path, $method->method->name)) {
                         $blockers[] = sprintf(
@@ -124,6 +126,14 @@ final readonly class MethodRemovalPlanner
                             $file->path,
                         );
                     }
+                    $calls[$file->path] = $nodeRemover->callRanges($file->path, $method->method->name);
+                }
+                foreach (CallsOutsideTheMap::find($map, $calls) as $call) {
+                    $blockers[] = sprintf(
+                        'PHPStan did not analyse a call with this method name at %s:%d, so removal cannot prove that the method is unused.',
+                        $call['path'],
+                        $call['line'],
+                    );
                 }
 
                 if ($blockers === []) {

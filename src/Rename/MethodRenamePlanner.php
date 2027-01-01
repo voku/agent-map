@@ -10,6 +10,7 @@ use voku\AgentMap\Index\AgentMapIndex;
 use voku\AgentMap\Index\RelationEntry;
 use voku\AgentMap\Index\ResolvedMethod;
 use voku\AgentMap\Removal\MethodNodeRemover;
+use voku\AgentMap\Plan\CallsOutsideTheMap;
 use voku\AgentMap\Plan\PlanBlindSpot;
 use voku\AgentMap\Plan\PlanEdit;
 use voku\AgentMap\Plan\PlanProvenance;
@@ -83,9 +84,7 @@ final readonly class MethodRenamePlanner
                         $file->path,
                     );
                 }
-                foreach ($nodeRemover->callRanges($file->path, $name) as $call) {
-                    $calls[$file->path][$call['start_file_pos'] . '-' . $call['end_file_pos']] = $call;
-                }
+                $calls[$file->path] = $nodeRemover->callRanges($file->path, $name);
             }
         }
 
@@ -160,15 +159,6 @@ final readonly class MethodRenamePlanner
             if ($relation->kind !== 'calls') {
                 continue;
             }
-            if ($relation->startFilePos !== null && $relation->endFilePos !== null) {
-                unset($calls[$relation->file][$relation->startFilePos . '-' . $relation->endFilePos]);
-            } elseif (isset($calls[$relation->file])) {
-                // Evidence without a byte range counts for every call on its lines.
-                $calls[$relation->file] = array_filter(
-                    $calls[$relation->file],
-                    static fn (array $call): bool => $call['line'] < $relation->lineStart || $call['line'] > $relation->lineEnd,
-                );
-            }
 
             $familyTargets = array_values(array_filter(
                 $relation->targetIds,
@@ -230,18 +220,15 @@ final readonly class MethodRenamePlanner
             }
         }
 
-        // PHPStan reports no call in code that it takes for unreachable, in a trait that no class uses and in the second
-        // declaration of a class. The map has no receiver for such a call, so each one of the name is shown.
-        foreach ($calls as $path => $missing) {
-            foreach ($missing as $call) {
-                $blindSpots[] = new PlanBlindSpot(
-                    kind: 'call_not_in_map',
-                    message: sprintf('PHPStan did not analyse this call of %s(), so the map does not know whose method it is and the rename does not change it.', $originalName),
-                    path: $path,
-                    lineStart: $call['line'],
-                    lineEnd: $call['line'],
-                );
-            }
+        // The map has no receiver for such a call, so each one of the name is shown.
+        foreach (CallsOutsideTheMap::find($map, $calls) as $call) {
+            $blindSpots[] = new PlanBlindSpot(
+                kind: 'call_not_in_map',
+                message: sprintf('PHPStan did not analyse this call of %s(), so the map does not know whose method it is and the rename does not change it.', $originalName),
+                path: $call['path'],
+                lineStart: $call['line'],
+                lineEnd: $call['line'],
+            );
         }
         $blindSpots = [...$blindSpots, ...(new MethodNameTextFinder($map))->find($originalName, $this->typesWithACommonObject($map, $family, $anonymous))];
 
