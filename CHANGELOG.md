@@ -6,8 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- `refresh`, `watch` and the repair of a stale map on read work for maps of every language, not only of PHP. When a file changed, came or went, the recorded build runs again with the same languages and paths, so the result is that of a new build. Before, they refused and named a build to run by hand.
+- `MapPreparationRequest` takes the languages a project adds (`known`).
+- `callers` names who uses a declaration in Blood, TypeScript and JavaScript. It asks the compiler about the files as they are now: `blood show --callers`, or the language service of the project's TypeScript up to version 6. When the compiler is missing or gives no whole answer, the callers are unknown (`tool_failed`, with the reason), never none. Another language gets this by implementing `FindsCallers`.
+
 ### Fixed
 
+- The warning about a stale map named a `build` without the paths and languages of the map, which would have replaced it by another one. It names `refresh` now, which takes them from the map.
 - `changed` lists the changed files of every language of the map. It looked at PHP files alone, so for a changed Blood or TypeScript file it said that nothing changed.
 
 ## 0.26.36 - 2027-01-01

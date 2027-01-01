@@ -225,7 +225,7 @@ final class CliErgonomicsTest extends TestCase
         $result = $this->cli(['agent-map', 'query', 'Alpha', '--index=' . $this->map(), '--root=' . $this->root]);
         self::assertSame(0, $result['exit'], $result['error'] . $result['output']);
         self::assertStringContainsString(
-            'WARNING: index is stale. Rebuild it with agent-map build --root=' . $this->root . ' --out=' . $this->map() . '.',
+            'WARNING: index is stale. Renew it with agent-map refresh --backend=existing --root=' . $this->root . ' --index=' . $this->map() . ' --out=' . $this->map() . '.',
             $result['error'],
         );
     }

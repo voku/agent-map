@@ -6,10 +6,13 @@ namespace voku\AgentMap\Language;
 
 use voku\AgentMap\Extract\SymbolExtractor;
 use voku\AgentMap\Extract\ToolProcess;
+use voku\AgentMap\Extract\TypeScriptCallers;
 use voku\AgentMap\Extract\TypeScriptSymbolExtractor;
+use voku\AgentMap\Index\AgentMapIndex;
+use voku\AgentMap\Index\FileEntry;
 
 /** TypeScript and JavaScript: the compiler reads both. */
-final readonly class TypeScriptLanguage implements Language, FindsDeclarations
+final readonly class TypeScriptLanguage implements Language, FindsCallers, FindsDeclarations
 {
     public const string NAME = 'typescript';
 
@@ -58,11 +61,9 @@ final readonly class TypeScriptLanguage implements Language, FindsDeclarations
 
     public function missing(string $root): ?string
     {
-        $explicit = $this->compiler ?? getenv(TypeScriptSymbolExtractor::TYPESCRIPT_PATH_ENV);
-
         return match (true) {
             ToolProcess::find('node') === null => 'Node.js on PATH',
-            !is_file((is_string($explicit) && $explicit !== '' ? $explicit : rtrim($root, '/') . '/node_modules/typescript') . '/package.json') => 'the `typescript` npm package in node_modules, or AGENT_MAP_TYPESCRIPT_PATH',
+            !is_file($this->compilerOf($root) . '/package.json') => 'the `typescript` npm package in node_modules, or AGENT_MAP_TYPESCRIPT_PATH',
             default => null,
         };
     }
@@ -70,5 +71,21 @@ final readonly class TypeScriptLanguage implements Language, FindsDeclarations
     public function declarationsIn(string $source): DeclarationLines
     {
         return new ScriptDeclarations($source);
+    }
+
+    public function callersOf(AgentMapIndex $index, FileEntry $file, string $name): array
+    {
+        $mine = Languages::from([$this]);
+        $files = array_values(array_filter(array_column($index->files, 'path'), static fn (string $path): bool => $mine->ofPath($path) !== null));
+
+        return TypeScriptCallers::of($index->root, $file->path, $name, $files, $this->compilerOf($index->root));
+    }
+
+    /** A compiler that somebody chose is the only one that is asked. */
+    private function compilerOf(string $root): string
+    {
+        $explicit = $this->compiler ?? getenv(TypeScriptSymbolExtractor::TYPESCRIPT_PATH_ENV);
+
+        return is_string($explicit) && $explicit !== '' ? $explicit : rtrim($root, '/') . '/node_modules/typescript';
     }
 }

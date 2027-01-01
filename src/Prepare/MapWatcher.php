@@ -14,7 +14,7 @@ use voku\AgentMap\Search\SearchMaintenanceService;
 /**
  * Keeps a map current in a long-running process.
  *
- * Each cycle costs one directory walk plus one stat per PHP file; the real
+ * Each cycle costs one directory walk plus one stat per file; the real
  * refresh (which hashes files and re-parses what moved) only runs when that
  * cheap signature changed and then stayed stable for one more interval, so a
  * save burst or a branch switch triggers a single refresh. The process stays
@@ -35,7 +35,6 @@ final readonly class MapWatcher
      */
     public function __construct(
         private MapPreparationService $service = new MapPreparationService(),
-        private PhpFileFinder $finder = new PhpFileFinder(),
         ?callable $sleepMilliseconds = null,
         private SearchMaintenanceService $searchMaintenance = new SearchMaintenanceService(),
     ) {
@@ -70,7 +69,8 @@ final readonly class MapWatcher
         $this->service->assertRefreshSupported($request);
 
         $refreshes = 0;
-        $seen = $this->signature($request) ?? [];
+        $finder = new PhpFileFinder($this->service->languages($request));
+        $seen = $this->signature($request, $finder) ?? [];
 
         $refreshes += $this->refreshOnce($request, $log, true, $withSearch, $databasePath) ? 1 : 0;
 
@@ -80,7 +80,7 @@ final readonly class MapWatcher
             }
 
             ($this->sleepMilliseconds)($intervalMilliseconds);
-            $current = $this->signature($request);
+            $current = $this->signature($request, $finder);
             if ($current === null || $current === $seen) {
                 continue;
             }
@@ -88,7 +88,7 @@ final readonly class MapWatcher
             // Debounce: wait until the file set stops moving before paying for a refresh.
             for ($settle = 0; $settle < 20; ++$settle) {
                 ($this->sleepMilliseconds)($intervalMilliseconds);
-                $next = $this->signature($request);
+                $next = $this->signature($request, $finder);
                 if ($next === null) {
                     // Tree vanished while settling: keep $seen so the change is retried.
                     continue 2;
@@ -157,7 +157,7 @@ final readonly class MapWatcher
      *
      * @return array<string, string>|null relative path => "mtime-size"
      */
-    private function signature(MapPreparationRequest $request): ?array
+    private function signature(MapPreparationRequest $request, PhpFileFinder $finder): ?array
     {
         clearstatcache();
         $real = realpath($request->root);
@@ -166,7 +166,7 @@ final readonly class MapWatcher
         }
 
         try {
-            $files = $this->finder->find($request->root, $request->paths, $request->excludes);
+            $files = $finder->find($request->root, $request->paths, $request->excludes);
         } catch (Throwable) {
             return null;
         }

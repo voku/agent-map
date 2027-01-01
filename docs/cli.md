@@ -27,6 +27,12 @@ vendor/bin/agent-map callees 'App\Service\UserService::save'
 
 Both need a PHPStan-backed map, and PHPStan records call edges for PHP only. On a structural-only map they print "No call edges: this map was built structural-only", and for a TypeScript/JavaScript target "No call edges: the map records call edges for PHP code only", instead of `No matches` (JSON: `"call_edges": false` with `"call_edges_unknown_reason"` `structural_only` or `non_php_target`); see [scoped silence](when-to-use.md#when-not-to-use-it).
 
+For TypeScript and JavaScript, `callers` asks the compiler of the project, version 6 or older, for every use in these files (`"kind": "uses"`, with the line of the use and the declaration around it, or the file). It follows renamed imports, re-exports and the paths of every `tsconfig.json`; imports are not listed. Uses in other files, such as `.vue`, `.svelte` or a template, are not found, and neither are those behind an import that only a bundler can resolve. TypeScript 7 has no such answer for other programs yet.
+
+For Blood, `callers` asks the compiler (`blood show --callers`) about the files as they are now: functions, types and constants, each with every function, type and test that uses it (`"kind": "uses"`, with the place of the declaration that uses it, not of the use).
+
+Both run when you ask, not with the build, and need seconds in a project of some hundred files. Without the compiler, for Blood code that does not compile and for a `tsconfig.json` that cannot be read, the callers are unknown (`"call_edges_unknown_reason": "tool_failed"`, the reason in `call_edges_message`), never none.
+
 Both list at most `--limit` relations (default 20). The rest are counted, not dropped silently: text output ends with `... N more not shown; raise --limit to list them`, and JSON carries `relations_omitted` with the `limit` that applied.
 
 A call whose receiver type PHPStan cannot resolve (an untyped parameter, `mixed`) has no target, so it is not a caller edge. `callers` lists the calls that use the method's name on such a receiver in a separate section, "Calls with this method name on a receiver PHPStan could not resolve" (JSON: `unresolved_receiver_calls` and `unresolved_receiver_calls_omitted`). They may or may not reach the method. A dynamic method name (`$object->$name()`) has no name to match and is not listed.
@@ -203,7 +209,10 @@ Planning commands (rename, move, removal) are described in [Governed plans](plan
 A full semantic build of a large repository costs minutes. A structural-only `refresh` re-analyses
 only files whose hash moved, drops deleted ones, and patches the result into the existing map. A
 PHPStan-backed `refresh` instead rebuilds its complete stored semantic scope through the structural
-cache and lets PHPStan's dependency-aware result cache select changed files and semantic dependents:
+cache and lets PHPStan's dependency-aware result cache select changed files and semantic dependents.
+A map of other languages than PHP is not patched either: what a file declares there can depend on other
+files and on the program that reads it. When a file changed, came or went, `refresh` runs the recorded build
+again, with the same languages and paths:
 
 ```bash
 vendor/bin/agent-map refresh --root=. --index=.agent-map/php-symbols.json
@@ -212,7 +221,7 @@ vendor/bin/agent-map refresh --root=. --index=.agent-map/php-symbols.json --back
 
 `--if-exists` exits `0` without building when the index does not exist yet (for Git hooks and automation). `--backend=existing` preserves the backend already recorded in the index (`structural` or `phpstan`) instead of refusing a structural-only map when PHPStan is installed. `--with-search` reconciles an existing derived search database in the same process when present, leaving it untouched when absent. Both `refresh` and `watch` accept `--backend=existing` and `--with-search`.
 
-**Trust boundary.** The `phpstan` backend runs a PHPStan PHAR as the invoking user. Under `auto`, that is the first PHAR found: in the Composer packages of the running agent-map process, or else in the analysed project's own `vendor/composer/installed.json`. With agent-map installed in the project, those are the same files. From a PHAR or a global install, a project's vendored PHPStan is executed. `--backend=structural` avoids running PHPStan, but it is not a sandbox: agent-map installed in the project loads the project's `vendor/autoload.php`, which can run project code. For a repository you do not trust, use a trusted agent-map installation outside it, `--backend=structural`, and an isolated environment.
+**Trust boundary.** The `phpstan` backend runs a PHPStan PHAR as the invoking user. Under `auto`, that is the first PHAR found: in the Composer packages of the running agent-map process, or else in the analysed project's own `vendor/composer/installed.json`. With agent-map installed in the project, those are the same files. From a PHAR or a global install, a project's vendored PHPStan is executed. `--backend=structural` avoids running PHPStan, but it is not a sandbox: agent-map installed in the project loads the project's `vendor/autoload.php`, which can run project code. For a repository you do not trust, use a trusted agent-map installation outside it, `--backend=structural`, and an isolated environment. The same holds for the other languages of a map: with every build, `refresh`, `watch` and repair of a stale map, `typescript` loads the compiler of the project, and a language that the project adds runs its command.
 
 For a map built with an explicit PHPStan configuration, pass the trusted `--phpstan-config` again on refresh; omitting it is refused rather than silently changing the map's semantics. Refresh with an explicit configuration rebuilds even when sources are unchanged, because included or executable inputs cannot be proven current from the top-level file alone. Watch refuses explicit PHPStan configurations until their complete inputs can be monitored reliably; use explicit refresh instead.
 
@@ -229,6 +238,8 @@ looks for new files. Without an explicit `--paths`, a PHPStan-backed refresh loo
 and a structural one in every top-level directory that holds an indexed file, or in the whole project when
 a file at its root is indexed. A structural map of `--paths=src/Module` therefore grows to all of `src`,
 unless the refresh gets the same `--paths`.
+
+`refresh` and `watch` keep the languages of the map. When a language is read by another program than before, they refuse and name the build that renews the map.
 
 An incremental build refuses to mix semantic backends. If PHPStan availability changed since the existing map was built, run a full `build` so every carried file and relation has one backend identity.
 
