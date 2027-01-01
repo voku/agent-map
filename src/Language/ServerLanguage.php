@@ -92,6 +92,11 @@ final readonly class ServerLanguage implements Language, FindsCallers, RenamesFu
         });
     }
 
+    public function isFunctionName(string $name): bool
+    {
+        return preg_match('/\A[A-Za-z_][A-Za-z0-9_]*\z/', $name) === 1;
+    }
+
     public function renameFunction(AgentMapIndex $index, FileEntry $file, SymbolEntry $function, string $newName): FunctionRename
     {
         try {

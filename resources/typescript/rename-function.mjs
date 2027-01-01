@@ -52,12 +52,21 @@ function unclearIn(program, source) {
     const declaring = program.getSourceFile(absolute(request.file));
     const declared = declaring === undefined ? null : declaredName(declaring, request.name);
     const found = [];
-    const add = (name, why) => found.push({ start: name.getStart(source), line: source.getLineAndCharacterOfPosition(name.getStart(source)).line + 1, why });
+    // A place is the name itself, as in a rename: without the quote of a text.
+    const add = (name, why) => found.push({ start: name.getStart(source) + (ts.isStringLiteralLike(name) ? 1 : 0), line: source.getLineAndCharacterOfPosition(name.getStart(source)).line + 1, why });
     const isWanted = (name) => name !== undefined && (ts.isIdentifier(name) || ts.isStringLiteralLike(name)) && name.text === request.name;
     const isFunction = (symbol) => {
         const one = symbol !== undefined && (symbol.flags & ts.SymbolFlags.Alias) !== 0 ? checker.getAliasedSymbol(symbol) : symbol;
 
         return declared !== null && one?.declarations?.some((each) => each.getSourceFile() === declaring && ts.getNameOfDeclaration(each) === declared) === true;
+    };
+    /** What the value has by this name. */
+    const member = (value) => checker.getPropertyOfType(checker.getApparentType(checker.getNonNullableType(checker.getTypeAtLocation(value))), request.name);
+    /** `const key = 'total'; cart[key]` */
+    const isKey = (key) => {
+        const type = key === undefined || ts.isStringLiteralLike(key) ? undefined : checker.getTypeAtLocation(key);
+
+        return type?.isStringLiteral() === true && type.value === request.name;
     };
     const property = (name, symbol) => {
         if (symbol === undefined || symbol.name === '__index') {
@@ -77,8 +86,10 @@ function unclearIn(program, source) {
             property(node.name, checker.getSymbolAtLocation(node.name));
         } else if (ts.isElementAccessExpression(node) && isWanted(node.argumentExpression)) {
             property(node.argumentExpression, checker.getSymbolAtLocation(node.argumentExpression));
+        } else if (ts.isElementAccessExpression(node) && isKey(node.argumentExpression)) {
+            property(node.argumentExpression, member(node.expression));
         } else if (ts.isBindingElement(node) && ts.isObjectBindingPattern(node.parent) && isWanted(node.propertyName ?? node.name)) {
-            property(node.propertyName ?? node.name, checker.getPropertyOfType(checker.getApparentType(checker.getNonNullableType(checker.getTypeAtLocation(node.parent))), request.name));
+            property(node.propertyName ?? node.name, member(node.parent));
         } else if ((ts.isPropertyAssignment(node) || ts.isShorthandPropertyAssignment(node)) && isWanted(node.name) && isAssigned(node.parent)) {
             property(node.name, checker.getPropertySymbolOfDestructuringAssignment(node.name));
         } else if ((ts.isImportSpecifier(node) || (ts.isExportSpecifier(node) && node.parent.parent.moduleSpecifier !== undefined)) && isWanted(node.propertyName ?? node.name)) {
@@ -90,7 +101,7 @@ function unclearIn(program, source) {
         if (ts.isCallExpression(node) || ts.isNewExpression(node)) {
             // `spyOn(cart, 'total')`: only TypeScript that asks for a key of the value finds an error there.
             for (const text of (node.arguments ?? []).filter((one) => ts.isStringLiteralLike(one) && isWanted(one))) {
-                if (node.arguments.some((one) => one !== text && isFunction(checker.getPropertyOfType(checker.getApparentType(checker.getNonNullableType(checker.getTypeAtLocation(one))), request.name)))) {
+                if (node.arguments.some((one) => one !== text && isFunction(member(one)))) {
                     add(text, 'This is the name of the function as a text, and the compiler does not rename it here.');
                 }
             }
@@ -107,13 +118,16 @@ function unclearIn(program, source) {
 
 const isOwn = (source) => source.fileName.startsWith(root + '/') && !source.fileName.includes('/node_modules/') && !source.isDeclarationFile;
 
-/** The errors of the code of the project, or of some of its files. A file that does not change can have a new one too. */
-function errorsOf(compiler, files = null) {
+/**
+ * The errors of the code of the project, or of some of its files. A file that does not change can have a new one too.
+ * Each has its place: one that goes away must not hide a new one of the same kind.
+ */
+function errorsOf(compiler, files = null, placeOf = (file, at) => at) {
     const errors = new Map();
     for (const source of compiler.getProgram().getSourceFiles()) {
         if (files === null ? isOwn(source) : files.has(source.fileName)) {
             for (const error of compiler.getSemanticDiagnostics(source.fileName)) {
-                const key = source.fileName + ':' + error.code;
+                const key = source.fileName + ':' + error.code + ':' + placeOf(source.fileName, error.start ?? 0);
                 const before = errors.get(key);
                 errors.set(key, { file: source.fileName, count: (before?.count ?? 0) + 1, text: before?.text ?? relative(source.fileName) + ':' + (source.getLineAndCharacterOfPosition(error.start ?? 0).line + 1) + ': ' + ts.flattenDiagnosticMessageText(error.messageText, ' ') });
             }
@@ -159,9 +173,18 @@ for (const [config, files] of groups) {
 /** Files with code of which the compiler reads nothing. */
 const pages = ts.sys.readDirectory(root, ['.vue', '.svelte', '.astro', '.html'], ['**/node_modules', '**/vendor', '**/.*/**']);
 const word = '(?<![\\w$])' + request.name.replaceAll('$', '\\$&') + '(?![\\w$])';
-const used = new RegExp('\\bimport\\b[^;\'"]*\\{[^}]*' + word + '[^}]*\\}\\s*from\\b|' + word + '\\s*\\(');
+/** An import, an export, a call, a part of something else (`cart.total`, `cart['total']`) and `{ total } = cart`. */
+const used = new RegExp([
+    '\\b(?:import|export)\\b[^;\'"]*\\{[^}]*' + word + '[^}]*\\}\\s*from\\b',
+    word + '\\s*\\(',
+    '\\.' + word,
+    '\\[\\s*([\'"`])' + word + '\\1\\s*\\]',
+    '\\{[^{}]*' + word + '[^{}]*\\}\\s*=(?![=>])',
+].join('|'));
+/** `.total` is a class in a stylesheet. */
+const withoutStyles = (text) => text.replace(/<style\b[^>]*>[\s\S]*?<\/style\s*>/gi, (style) => style.replace(/[^\n]/g, ' '));
 for (const file of pages) {
-    const match = used.exec(ts.sys.readFile(file) ?? '');
+    const match = used.exec(withoutStyles(ts.sys.readFile(file) ?? ''));
     if (match !== null) {
         unclear.set(file, { file: relative(file), line: match.input.slice(0, match.index).split('\n').length, why: 'It uses a ' + request.name + ', and the compiler does not read this file.' });
     }
@@ -171,6 +194,8 @@ if (asked.length === 0) {
 }
 
 const texts = new Map();
+/** Where a place of a file stands after the change. */
+const afterChange = (file, at) => [...changes.values()].filter((change) => change.file === file && change.start < at).reduce((place, change) => place + change.text.length - request.name.length, at);
 /** Where each changed place stands after the change. */
 const moved = new Map();
 for (const file of new Set([...changes.values()].map((change) => change.file))) {
@@ -208,7 +233,7 @@ for (const [config, files, places] of problems.size === 0 ? asked : []) {
     compiler.dispose();
     if (errors.size !== 0) {
         const old = service(config, files);
-        const before = errorsOf(old, new Set([...errors.values()].map(({ file }) => file)));
+        const before = errorsOf(old, new Set([...errors.values()].map(({ file }) => file)), afterChange);
         old.dispose();
         for (const [key, { count, text }] of errors) {
             if (count > (before.get(key)?.count ?? 0)) {

@@ -80,6 +80,11 @@ final readonly class TypeScriptLanguage implements Language, FindsCallers, Finds
         return $this->service($index)->callers($file->path, $name);
     }
 
+    public function isFunctionName(string $name): bool
+    {
+        return preg_match('/\A[\p{L}\p{Nl}_$][\p{L}\p{Nl}\p{Mn}\p{Mc}\p{Nd}\p{Pc}$]*\z/u', $name) === 1;
+    }
+
     public function renameFunction(AgentMapIndex $index, FileEntry $file, SymbolEntry $function, string $newName): FunctionRename
     {
         $by = 'typescript_language_service';

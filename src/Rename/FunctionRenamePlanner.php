@@ -203,7 +203,7 @@ final readonly class FunctionRenamePlanner
     private function planOfLanguage(AgentMapIndex $map, FileEntry $file, SymbolEntry $symbol, string $newName, RenamesFunctions $language): FunctionRenamePlan
     {
         $shortName = substr($symbol->name, (int) strrpos('.' . $symbol->name, '.'));
-        if (preg_match('/^[A-Za-z_][A-Za-z0-9_]*$/D', $newName) !== 1) {
+        if (!$language->isFunctionName($newName)) {
             throw new InvalidArgumentException('Invalid function name: ' . $newName);
         }
         if ($shortName === $newName) {
