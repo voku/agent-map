@@ -20,7 +20,6 @@ use voku\AgentMap\Index\IndexWriter;
 use voku\AgentMap\Index\RelationEntry;
 use voku\AgentMap\Index\SemanticScope;
 use voku\AgentMap\IO\FilesystemPath;
-use voku\AgentMap\IO\PhpFileFinder;
 use voku\AgentMap\Language\FindsCallers;
 use voku\AgentMap\Language\Languages;
 use voku\AgentMap\Language\PhpLanguage;
@@ -755,7 +754,7 @@ final readonly class AgentMapApplication
     {
         $index = $this->readIndex($options->index, $options->root, ['files']);
         $this->warnIfStale($index->staleEntries(), $options);
-        $changed = $this->changedPhpFiles($index->root, $options->base);
+        $changed = $this->changedFiles($index, $options->base);
         $files = [];
         $unindexed = [];
         foreach ($changed as $path) {
@@ -771,7 +770,7 @@ final readonly class AgentMapApplication
         $shownUnindexed = array_slice($unindexed, 0, $options->limit);
         echo $this->formatter->render([
             'type' => 'changed',
-            'title' => 'Changed PHP files',
+            'title' => Languages::namesOfBackend($index->backend) === [PhpLanguage::NAME] ? 'Changed PHP files' : 'Changed files',
             'base' => $options->base,
             'files' => $this->formatter->filesPayload($shownFiles, $options->symbolLimit, $options->methodLimit),
             'files_omitted' => count($files) - count($shownFiles),
@@ -1270,27 +1269,28 @@ final readonly class AgentMapApplication
         return array_slice($entrypoints, 0, 10);
     }
 
-    /** @return list<string> git pathspecs for every suffix the map indexes */
-    private static function phpPathspecs(): array
-    {
-        return array_map(static fn (string $extension): string => '*' . $extension, PhpFileFinder::EXTENSIONS);
-    }
-
     /**
      * @return list<string>
      */
-    private function changedPhpFiles(string $root, string $base): array
+    private function changedFiles(AgentMapIndex $index, string $base): array
     {
+        $root = $index->root;
         $this->assertGitWorkTreeRoot($root);
 
         $files = [
-            ...$this->gitChangedPhpFiles($root, ['diff', '-z', '--name-only', $base . '...HEAD', '--', ...self::phpPathspecs()], true),
-            ...$this->gitChangedPhpFiles($root, ['diff', '-z', '--name-only', '--', ...self::phpPathspecs()]),
-            ...$this->gitChangedPhpFiles($root, ['diff', '-z', '--cached', '--name-only', '--', ...self::phpPathspecs()]),
-            ...$this->gitChangedPhpFiles($root, ['ls-files', '-z', '--others', '--exclude-standard', '--', ...self::phpPathspecs()]),
+            ...$this->gitChangedFiles($root, ['diff', '-z', '--no-renames', '--name-only', $base . '...HEAD'], true),
+            ...$this->gitChangedFiles($root, ['diff', '-z', '--no-renames', '--name-only']),
+            ...$this->gitChangedFiles($root, ['diff', '-z', '--no-renames', '--cached', '--name-only']),
+            ...$this->gitChangedFiles($root, ['ls-files', '-z', '--others', '--exclude-standard']),
         ];
 
-        $files = array_values(array_unique($files));
+        // What the map has, and what it would have after a build: files of its languages, as far as their readers are known.
+        $known = array_intersect(Languages::namesOfBackend($index->backend), $this->languages->names());
+        $languages = $known === [] ? null : $this->languages->only(array_values($known));
+        $files = array_values(array_unique(array_filter(
+            $files,
+            static fn (string $file): bool => $index->file($file) !== null || $languages?->ofPath($file) !== null,
+        )));
         sort($files);
 
         return $files;
@@ -1351,7 +1351,7 @@ final readonly class AgentMapApplication
      * @param list<string> $args
      * @return list<string>
      */
-    private function gitChangedPhpFiles(string $root, array $args, bool $allowFailure = false): array
+    private function gitChangedFiles(string $root, array $args, bool $allowFailure = false): array
     {
         $process = proc_open(
             ['git', ...$args],
@@ -1382,7 +1382,7 @@ final readonly class AgentMapApplication
 
         $files = [];
         foreach (explode("\0", (string) $stdout) as $file) {
-            if (PhpFileFinder::isPhpSource($file)) {
+            if ($file !== '') {
                 $files[] = str_replace('\\', '/', $file);
             }
         }
