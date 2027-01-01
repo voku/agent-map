@@ -4,6 +4,17 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added
+
+- `refresh`, `watch` and the repair of a stale map on read work for maps of every language, not only of PHP. When a file changed, came or went, the recorded build runs again with the same languages and paths, so the result is that of a new build. Before, they refused and named a build to run by hand.
+- `MapPreparationRequest` takes the languages a project adds (`known`).
+
+### Fixed
+
+- The warning about a stale map named a `build` without the paths and languages of the map, which would have replaced it by another one. It names `refresh` now, which takes them from the map.
+
 ## 0.26.35 - 2027-01-01
 
 ### Added

@@ -820,7 +820,7 @@ final class TypeScriptSupportTest extends TestCase
         self::assertSame('TypeScript symbol extraction failed (exit 7): boom', $exited[$files[5999]]->error);
     }
 
-    public function testRefreshesATypeScriptMapAndAStaleReadNamesTheRebuild(): void
+    public function testRefreshesATypeScriptMapAndAReadRepairsIt(): void
     {
         putenv(TypeScriptSymbolExtractor::TYPESCRIPT_PATH_ENV . '=' . $this->typeScriptPath());
         $out = $this->root . '/out/map.json';
@@ -850,25 +850,23 @@ final class TypeScriptSupportTest extends TestCase
         self::assertStringContainsString('watch keeps the languages of the map.', $stderr);
         $before = (string) file_get_contents($out);
 
-        // A read of a stale map fails closed and names the rebuild, including the languages.
         file_put_contents($this->root . '/src/kinds.ts', "\nexport const ADDED = 1;\n", FILE_APPEND);
-        IndexReader::clearCache();
-        [$exit, , $stderr] = $this->runProcess(['scope', 'src/kinds.ts#distance', '--root=' . $this->root, '--index=' . $out, '--backend=structural']);
-        self::assertSame(1, $exit);
-        self::assertStringContainsString('An incremental repair cannot merge two semantic backends.', $stderr);
-        self::assertStringContainsString(' --paths=src ', $stderr);
-        self::assertStringContainsString(' --languages=php,typescript', $stderr);
-        // The printed command reproduces the recorded backend, so no "will carry another" claim.
-        self::assertStringNotContainsString('The rebuilt index will carry', $stderr);
-
-        // Without --backend the same command would produce another semantic backend; the message
-        // must name the identity that command yields, languages included.
+        $scope = ['scope', 'src/kinds.ts#distance', '--root=' . $this->root, '--index=' . $out];
+        // Without --backend a read would bring another semantic backend into the map.
         if (PhpStanSemanticAnalyzer::isAvailable()) {
-            [, , $stderr] = $this->runProcess(['scope', 'src/kinds.ts#distance', '--root=' . $this->root, '--index=' . $out]);
+            [$exit, , $stderr] = $this->runProcess($scope);
+            self::assertSame(1, $exit);
+            self::assertStringContainsString('An incremental repair cannot merge two semantic backends.', $stderr);
+            self::assertStringContainsString(' --paths=src ', $stderr);
             self::assertStringContainsString(' --languages=php,typescript --backend=structural', $stderr);
+            // The printed command reproduces the recorded backend, so no "will carry another" claim.
             self::assertStringNotContainsString('The rebuilt index will carry', $stderr);
+            self::assertSame($before, (string) file_get_contents($out), 'A refusal leaves the map untouched.');
         }
-        self::assertSame($before, (string) file_get_contents($out), 'A refusal leaves the map untouched.');
+        [$exit, , $stderr] = $this->runProcess([...$scope, '--backend=structural']);
+        self::assertSame(0, $exit, $stderr);
+        self::assertStringContainsString('Repairing 1 stale file(s)', $stderr);
+        self::assertStringContainsString('#ADDED', (string) file_get_contents($out));
     }
 
     /**

@@ -183,17 +183,31 @@ final class RefreshOfEveryLanguageTest extends TestCase
         $this->build(['blood']);
         $this->put('src/shop.blood', "namespace shop\n\nfn brand_new() -> u64 { 1u64 }\n");
 
-        self::assertStringStartsWith('Refreshed 1 changed', $this->command(['refresh']));
+        self::assertStringStartsWith('Refreshed 1 changed', $this->command(['refresh', '--out=' . $this->map]));
         $found = (new SymbolFinder($this->root, $this->read()))->find('brand_new');
         self::assertSame('src/shop.blood', $found->symbols[0]['file'] ?? null);
-        self::assertStringStartsWith('Index is up to date', $this->command(['refresh']));
+        self::assertStringStartsWith('Index is up to date', $this->command(['refresh', '--out=' . $this->map]));
+    }
+
+    /** @param non-empty-list<string> $languages */
+    #[DataProvider('maps')]
+    public function testAReadRepairsTheMapFirst(array $languages): void
+    {
+        $this->build($languages);
+        $this->put('src/shop.blood', "namespace shop\n\nfn brand_new() -> u64 { 1u64 }\n");
+
+        $arguments = ['scope', 'src/shop.blood#brand_new', '--format=json', ...($languages === ['blood'] ? [] : ['--backend=structural'])];
+        self::assertStringContainsString('brand_new', $this->command($arguments));
+        $repaired = $this->read();
+        $this->build($languages);
+        self::assertEquals($this->read()->toArray(), $repaired->toArray());
     }
 
     /** @param list<string> $arguments */
     private function command(array $arguments): string
     {
         ob_start();
-        $exit = (new AgentMapApplication())->run(['agent-map', ...$arguments, '--root=' . $this->root, '--index=' . $this->map, '--out=' . $this->map]);
+        $exit = (new AgentMapApplication(languages: $this->known()))->run(['agent-map', ...$arguments, '--root=' . $this->root, '--index=' . $this->map]);
         $output = (string) ob_get_clean();
         self::assertSame(0, $exit, $output);
 

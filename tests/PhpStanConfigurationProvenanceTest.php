@@ -333,7 +333,7 @@ final class PhpStanConfigurationProvenanceTest extends TestCase
         self::assertFileExists($this->root . '/' . self::BOOTSTRAP_MARKER);
     }
 
-    public function testAStalePolyglotExplicitMapNamesAOneStepBuildRecovery(): void
+    public function testAStalePolyglotExplicitMapNamesAOneStepRecovery(): void
     {
         putenv(TypeScriptSymbolExtractor::TYPESCRIPT_PATH_ENV . '=' . $this->typeScriptPath());
         try {
@@ -360,8 +360,8 @@ final class PhpStanConfigurationProvenanceTest extends TestCase
                 self::fail('The refusal must print its recovery command: ' . $scope['stderr']);
             }
             $recovery = $match[1];
-            self::assertStringStartsWith('agent-map build ', $recovery);
-            self::assertStringContainsString(' --languages=php,typescript', $recovery);
+            // A refresh takes the languages from the map.
+            self::assertStringStartsWith('agent-map refresh ', $recovery);
             self::assertStringContainsString(' --backend=phpstan --phpstan-config=config/custom.neon', $recovery);
 
             $run = $this->runShell($recovery);
@@ -400,9 +400,8 @@ final class PhpStanConfigurationProvenanceTest extends TestCase
                 (new MapPreparationService())->prepare($this->request('existing'));
                 self::fail('Expected the polyglot refusal.');
             } catch (MapPreparationException $exception) {
-                self::assertSame('backend_mismatch', $exception->reason);
-                self::assertStringStartsWith('agent-map build ', $exception->recoveryCommand);
-                self::assertStringContainsString(' --languages=php,typescript', $exception->recoveryCommand);
+                self::assertSame('phpstan_config_required', $exception->reason);
+                self::assertStringStartsWith('agent-map refresh ', $exception->recoveryCommand);
                 self::assertStringContainsString(' --backend=phpstan --phpstan-config=config/custom.neon', $exception->recoveryCommand);
             }
             self::assertSame($before, $this->mapBytes());
