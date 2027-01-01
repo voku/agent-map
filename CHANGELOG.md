@@ -15,6 +15,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Fixed
 
 - The warning about a stale map named a `build` without the paths and languages of the map, which would have replaced it by another one. It names `refresh` now, which takes them from the map.
+- `changed` lists the changed files of every language of the map. It looked at PHP files alone, so for a changed Blood or TypeScript file it said that nothing changed.
 
 ## 0.26.36 - 2027-01-01
 

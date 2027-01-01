@@ -192,6 +192,40 @@ PHP);
         self::assertStringContainsString('src/NewService.php', $changed['output']);
     }
 
+    public function testChangedListsTheFilesOfEveryLanguageOfTheMap(): void
+    {
+        $this->git(['init', '-b', 'main']);
+        $this->git(['config', 'user.email', 'agent-map@example.test']);
+        $this->git(['config', 'user.name', 'Agent Map']);
+        file_put_contents($this->root . '/src/shop.blood', "namespace shop\nfn total() -> u64 { 1u64 }\n");
+        $this->git(['add', '.']);
+        $this->git(['commit', '-m', 'initial']);
+        file_put_contents($this->root . '/src/shop.blood', "namespace shop\nfn total() -> u64 { 2u64 }\n");
+        file_put_contents($this->root . '/src/EvidenceValidator.php', $this->source('EvidenceValidator') . "\n// changed\n");
+        file_put_contents($this->root . '/notes.md', "# Notes\n");
+        $changed = function (string $languages): string {
+            $this->runApp(['agent-map', 'build', '--root=' . $this->root, '--paths=src,tests', '--languages=' . $languages, '--out=' . $this->root . '/map.json']);
+            file_put_contents($this->root . '/src/new.blood', "namespace till\nfn close() -> u64 { 1u64 }\n");
+
+            return $this->runApp(['agent-map', 'changed', '--index=' . $this->root . '/map.json', '--base=main'])['output'];
+        };
+
+        $both = $changed('php,blood');
+        self::assertStringStartsWith('Changed files:', $both);
+        self::assertStringContainsString('function src/shop.blood#total', $both);
+        self::assertStringContainsString('src/EvidenceValidator.php', $both);
+        self::assertStringContainsString("src/new.blood\n  not indexed", $both);
+        self::assertStringNotContainsString('notes.md', $both);
+        self::assertStringNotContainsString('.blood', $changed('php'));
+
+        // Git calls this a rename, and would name only a file that no language reads.
+        $this->git(['checkout', '--', 'src/EvidenceValidator.php']);
+        $this->git(['mv', 'src/EvidenceValidator.php', 'src/EvidenceValidator.txt']);
+        $renamed = $this->runApp(['agent-map', 'changed', '--index=' . $this->root . '/map.json', '--base=main'])['output'];
+        self::assertStringContainsString('src/EvidenceValidator.php', $renamed);
+        self::assertStringNotContainsString('.txt', $renamed);
+    }
+
     public function testRelatedSkipsSymbolLessMentionFiles(): void
     {
         file_put_contents($this->root . '/src/NoSymbols.php', "<?php\n// EvidenceValidator\n");
