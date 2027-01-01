@@ -142,7 +142,7 @@ final readonly class AgentMapApplication
      */
     private function refresh(CliOptions $options): int
     {
-        $this->assertPhpOnly($options);
+        $this->assertNoLanguagesChosen($options);
         $format = match ($options->format) {
             'json' => 'json',
             'toon' => 'toon',
@@ -165,6 +165,7 @@ final readonly class AgentMapApplication
             phpStanMemoryLimit: $options->phpStanMemoryLimit,
             artifacts: $options->artifacts,
             includeRelationsInResult: false,
+            known: $this->languages,
         );
         $service = new MapPreparationService();
         $result = $options->ifExists ? $service->refreshIfExists($request) : $service->refresh($request);
@@ -205,7 +206,7 @@ final readonly class AgentMapApplication
      */
     private function watch(CliOptions $options): int
     {
-        $this->assertPhpOnly($options);
+        $this->assertNoLanguagesChosen($options);
         $format = match ($options->format) {
             'json' => 'json',
             'toon' => 'toon',
@@ -248,6 +249,7 @@ final readonly class AgentMapApplication
             phpStanMemoryLimit: $options->phpStanMemoryLimit,
             artifacts: $options->artifacts,
             includeRelationsInResult: false,
+            known: $this->languages,
         );
         // Refused before the banner: "Watching ..." must not precede a watch that cannot run.
         (new MapPreparationService())->assertRefreshSupported($request);
@@ -271,14 +273,13 @@ final readonly class AgentMapApplication
     }
 
     /**
-     * `refresh` and `watch` discover and re-analyse PHP files only; accepting `--languages` there
-     * would build or patch a PHP-only map while appearing to honour it.
+     * `refresh` and `watch` keep the languages of the map; to accept `--languages` there would look like a way to change them.
      */
-    private function assertPhpOnly(CliOptions $options): void
+    private function assertNoLanguagesChosen(CliOptions $options): void
     {
         if (!$options->languages->isPhpOnly()) {
             throw new RuntimeException(
-                $options->command . ' covers PHP-only maps; build or rebuild a map with other languages with: ' . $this->commandPrefix . ' build' . Languages::option($options->languages->names()),
+                $options->command . ' keeps the languages of the map. To change them, build it: ' . $this->commandPrefix . ' build' . Languages::option($options->languages->names()),
             );
         }
     }
@@ -328,7 +329,9 @@ final readonly class AgentMapApplication
     /** @param ?Languages $languages instead of `--languages` */
     private function builder(CliOptions $options, ?Languages $languages = null): AgentMapBuilder
     {
-        $semanticAnalyzer = match ($options->backend) {
+        $languages ??= $options->languages;
+        // PHPStan reads PHP alone, so without PHP a map never has its name.
+        $semanticAnalyzer = match ($languages->has(PhpLanguage::NAME) ? $options->backend : 'structural') {
             // Decided here, against the analysed root: the builder's own default only sees the
             // PHPStan the running process lists, which a PHAR or global install never does.
             'auto', 'existing' => PhpStanSemanticAnalyzer::isAvailable($options->root)
@@ -339,7 +342,7 @@ final readonly class AgentMapApplication
         };
 
         return AgentMapBuilder::forLanguages(
-            $languages ?? $options->languages,
+            $languages,
             $semanticAnalyzer,
             $options->artifacts,
         );
@@ -875,10 +878,12 @@ final readonly class AgentMapApplication
         SemanticScope $semanticScope,
         string $format,
     ): array {
-        $structural = $options->backend === 'structural';
+        $structural = !str_ends_with($builder->backend(), '+phpstan');
         $phpStanRefresh = !$structural
             && PhpStanSemanticAnalyzer::isAvailable($index->root)
             && str_ends_with($index->backend, '+phpstan');
+        // As in `refresh`: a map of other languages is not patched.
+        $rebuild = $phpStanRefresh || Languages::namesOfBackend($index->backend) !== [PhpLanguage::NAME];
 
         $stale = $index->staleEntries();
         $changed = [];
@@ -911,11 +916,11 @@ final readonly class AgentMapApplication
             // or add coverage the index recorded.
             $rebuilt = $builder->build(
                 $index->root,
-                $phpStanRefresh ? $semanticScope->paths : [...$semanticScope->paths, ...array_keys($changed)],
-                $phpStanRefresh ? $semanticScope->excludes : [],
+                $rebuild ? $semanticScope->paths : [...$semanticScope->paths, ...array_keys($changed)],
+                $rebuild ? $semanticScope->excludes : [],
                 $structural ? null : $options->phpStanConfig,
                 $structural ? null : $options->phpStanMemoryLimit,
-                $phpStanRefresh ? null : $index,
+                $rebuild ? null : $index,
                 $structural ? [] : $semanticScope->scanDirectories,
             );
             (new IndexWriter())->write($rebuilt, $options->index, $format);
@@ -930,7 +935,6 @@ final readonly class AgentMapApplication
     private function currentIndexForRead(CliOptions $options, ?array $sections = null): AgentMapIndex
     {
         $index = $this->readIndex($options->index, $options->root, $sections);
-        $builder = $this->builder($options);
         $semanticScope = $this->recordedSemanticScope($index);
 
         // Source hashes are not the whole definition of "current". A PHPStan-backed
@@ -970,14 +974,12 @@ final readonly class AgentMapApplication
             phpStanMemoryLimit: $options->phpStanMemoryLimit,
             artifacts: $options->artifacts,
         ), $index);
+        $languages = Languages::namesOfBackend($index->backend);
+        $known = array_diff($languages, $this->languages->names()) === [];
+        $builder = $this->builder($options, $known ? $this->languages->only($languages) : null);
         if ($index->backend !== $builder->backend()) {
             $structuralOnly = str_ends_with($index->backend, '+structural-only');
-            // What the printed command produces: it carries the map's own languages, so the
-            // identity it announces must be computed with them, not with this read's defaults.
-            $languages = Languages::namesOfBackend($index->backend);
-            $rebuiltBackend = array_diff($languages, $this->languages->names()) === []
-                ? $this->builder($options, $this->languages->only($languages))->backend()
-                : $index->backend;
+            $rebuiltBackend = $known ? $builder->backend() : $index->backend;
 
             throw new RuntimeException(
                 'Cannot use ' . $options->index . ': it is stale in ' . count($index->staleEntries())
@@ -1174,8 +1176,10 @@ final readonly class AgentMapApplication
         if ($stale !== []) {
             fwrite(
                 STDERR,
-                'WARNING: index is stale. Rebuild it with ' . $this->commandPrefix
-                . ' build --root=' . self::shellArgument($options->root)
+                // A build would need the paths and the languages of the map; a refresh takes them from it.
+                'WARNING: index is stale. Renew it with ' . $this->commandPrefix
+                . ' refresh --backend=existing --root=' . self::shellArgument($options->root)
+                . ' --index=' . self::shellArgument($options->index)
                 . ' --out=' . self::shellArgument($options->index) . ".\n",
             );
         }
@@ -1420,7 +1424,7 @@ final readonly class AgentMapApplication
                 . "AGENT_MAP_TYPESCRIPT_PATH or, when that is not set, in the project's node_modules (using the\n"
                 . "project's copy executes code from the analysed project). blood adds the top-level declarations\n"
                 . "of .blood files; agent-map reads them itself and needs no compiler. go, python, rust, java and\n"
-                . "kotlin need Universal Ctags on PATH. Such a map is rebuilt with build; refresh, watch and the\n"
+                . "kotlin need Universal Ctags on PATH. refresh and watch keep the languages of the map. The\n"
                 . "rename/removal/move plans cover PHP only.\n\n"
                 . "--scan lists directories that only have to resolve symbols (never indexed): use it when the\n"
                 . "analysed scope references classes living outside it that Composer cannot autoload, otherwise\n"

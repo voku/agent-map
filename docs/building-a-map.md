@@ -110,7 +110,6 @@ Not supported in this slice:
 
 - call relations, callers/callees and types resolved by a checker: PHPStan is never handed these files, and no TypeScript program is created;
 - rename, removal, move, copy and scaffold plans: they are PHP contracts and do not publish edits for TypeScript symbols (`function-rename-plan` refuses explicitly, the others stay blocked);
-- `refresh`, `watch` and the automatic repair of a stale map on read: rebuild such a map with `build --languages=...`;
 - HTML and CSS;
 - a file with syntax errors fails the build, like a PHP parse error. Exclude files you do not want parsed with `--exclude`.
 
