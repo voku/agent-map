@@ -73,6 +73,7 @@ final readonly class MethodRenamePlanner
         // with its byte range, and the relation loop below rewrites it.
         // The methods of a family have one name, so each file is asked once and not once for every method.
         $nodeRemover = new MethodNodeRemover($map->root);
+        $calls = [];
         foreach (array_unique(array_map(static fn (ResolvedMethod $method): string => strtolower($method->method->name), $family)) as $name) {
             foreach ($map->files as $file) {
                 if ($nodeRemover->hasNonFirstClassCallableReference($file->path, $name)
@@ -81,6 +82,9 @@ final readonly class MethodRenamePlanner
                         'A callable naming this method exists in indexed source %s; building a callable is not a call relation, so the rename cannot prove every reference is rewritten.',
                         $file->path,
                     );
+                }
+                foreach ($nodeRemover->callRanges($file->path, $name) as $call) {
+                    $calls[$file->path][$call['start_file_pos'] . '-' . $call['end_file_pos']] = $call;
                 }
             }
         }
@@ -156,6 +160,15 @@ final readonly class MethodRenamePlanner
             if ($relation->kind !== 'calls') {
                 continue;
             }
+            if ($relation->startFilePos !== null && $relation->endFilePos !== null) {
+                unset($calls[$relation->file][$relation->startFilePos . '-' . $relation->endFilePos]);
+            } elseif (isset($calls[$relation->file])) {
+                // Evidence without a byte range counts for every call on its lines.
+                $calls[$relation->file] = array_filter(
+                    $calls[$relation->file],
+                    static fn (array $call): bool => $call['line'] < $relation->lineStart || $call['line'] > $relation->lineEnd,
+                );
+            }
 
             $familyTargets = array_values(array_filter(
                 $relation->targetIds,
@@ -217,6 +230,19 @@ final readonly class MethodRenamePlanner
             }
         }
 
+        // PHPStan reports no call in code that it takes for unreachable, in a trait that no class uses and in the second
+        // declaration of a class. The map has no receiver for such a call, so each one of the name is shown.
+        foreach ($calls as $path => $missing) {
+            foreach ($missing as $call) {
+                $blindSpots[] = new PlanBlindSpot(
+                    kind: 'call_not_in_map',
+                    message: sprintf('PHPStan did not analyse this call of %s(), so the map does not know whose method it is and the rename does not change it.', $originalName),
+                    path: $path,
+                    lineStart: $call['line'],
+                    lineEnd: $call['line'],
+                );
+            }
+        }
         $blindSpots = [...$blindSpots, ...(new MethodNameTextFinder($map))->find($originalName, $this->typesWithACommonObject($map, $family, $anonymous))];
 
         $edits = $this->uniqueSortedEdits($edits);

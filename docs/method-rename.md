@@ -59,6 +59,8 @@ All deterministic edits are available, but the map contains a concrete dynamic-d
 
 The same goes for a mock or a reflection call that names the method as a text (`method_name_text`): `$mock->method('save')`, `onlyMethods(['save'])`, `createPartialMock(Service::class, ['save'])`, `shouldReceive('save')`, `new ReflectionMethod($service, 'save')`, `getMethod('save')`, `method_exists($service, 'save')`. The plan does not rewrite the text, so change it together with the edits. If the call or its receiver type says that it is about a class that shares no object with the family, it is not listed. If the class is not known, it is.
 
+A call that PHPStan did not analyse is shown too (`call_not_in_map`). PHPStan reports nothing for code that it takes for unreachable, such as the lines after `if (PHP_VERSION_ID >= 80000) { return; }` or after `trigger_error('…', E_USER_ERROR)`, for a trait that no class in the map uses, and for the second declaration of a class. The map has no receiver type for such a call, so every one with the old name is listed, and none is rewritten.
+
 ### `blocked`
 
 No edits are published. Blocking conditions include:
