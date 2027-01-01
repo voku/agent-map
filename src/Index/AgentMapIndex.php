@@ -6,6 +6,7 @@ namespace voku\AgentMap\Index;
 
 use RuntimeException;
 use voku\AgentMap\IO\FilesystemPath;
+use voku\AgentMap\Language\PhpLanguage;
 
 final readonly class AgentMapIndex
 {
@@ -250,6 +251,21 @@ final readonly class AgentMapIndex
         }
 
         return $lookup->symbol($this, $id);
+    }
+
+    /**
+     * Why the map has no calls in this file, or null when they are recorded: PHPStan records them, and it reads PHP only.
+     * So nothing found in such a file means "not analysed", not "no calls".
+     *
+     * @return 'non_php_target'|'structural_only'|null
+     */
+    public function callsUnknownIn(FileEntry $file): ?string
+    {
+        return match (true) {
+            $file->language !== PhpLanguage::NAME => 'non_php_target',
+            str_ends_with($this->backend, '+structural-only') => 'structural_only',
+            default => null,
+        };
     }
 
     public function file(string $path): ?FileEntry

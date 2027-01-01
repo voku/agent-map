@@ -10,6 +10,7 @@ use voku\AgentMap\Index\MethodEntry;
 use voku\AgentMap\Index\RelationEntry;
 use voku\AgentMap\Index\SymbolEntry;
 use voku\AgentMap\Inspect\ScopeSelector;
+use voku\AgentMap\Language\ConstructorSites;
 
 final class TestDiscovery
 {

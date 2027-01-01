@@ -11,6 +11,7 @@ use voku\AgentGraph\Graph\GraphRelation;
 use voku\AgentGraph\Sqlite\GraphStore;
 use voku\AgentMap\Index\AgentMapIndex;
 use voku\AgentMap\Index\RelationEntry;
+use voku\AgentMap\Language\ConstructorSites;
 
 final readonly class ImpactAnalyzer
 {

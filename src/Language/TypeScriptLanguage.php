@@ -10,6 +10,7 @@ use voku\AgentMap\Extract\ToolProcess;
 use voku\AgentMap\Extract\TypeScriptService;
 use voku\AgentMap\Extract\TypeScriptSymbolExtractor;
 use voku\AgentMap\Index\AgentMapIndex;
+use voku\AgentMap\Index\Declaration;
 use voku\AgentMap\Index\FileEntry;
 use voku\AgentMap\Index\SymbolEntry;
 
@@ -75,9 +76,11 @@ final readonly class TypeScriptLanguage implements Language, FindsCallers, Finds
         return new ScriptDeclarations($source);
     }
 
-    public function callersOf(AgentMapIndex $index, FileEntry $file, string $name): array
+    public function callersOf(AgentMapIndex $index, Declaration $declaration): CallEdges
     {
-        return $this->service($index)->callers($file->path, $name);
+        $uses = $this->service($index)->callers($declaration->file->path, $declaration->name());
+
+        return CallEdges::usedAt($index, $declaration, $this->name(), $uses);
     }
 
     public function isFunctionName(string $name): bool

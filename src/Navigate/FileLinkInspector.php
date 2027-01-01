@@ -6,7 +6,7 @@ namespace voku\AgentMap\Navigate;
 
 use InvalidArgumentException;
 use RuntimeException;
-use voku\AgentMap\Discovery\CallSites;
+use voku\AgentMap\Language\CallSites;
 use voku\AgentMap\Index\AgentMapIndex;
 use voku\AgentMap\Index\BuilderDigest;
 use voku\AgentMap\Index\RelationEntry;

@@ -10,16 +10,16 @@ use voku\AgentMap\Build\PhpStanSemanticAnalyzer;
 use voku\AgentMap\Build\StructuralOnlySemanticAnalyzer;
 use voku\AgentMap\Context\EditContextPlanner;
 use voku\AgentMap\Context\EditContextPolicy;
-use voku\AgentMap\Discovery\CallSites;
-use voku\AgentMap\Discovery\LanguageCallers;
 use voku\AgentMap\Index\AgentMapBuilder;
 use voku\AgentMap\Index\AgentMapIndex;
+use voku\AgentMap\Index\Declaration;
 use voku\AgentMap\Index\FileEntry;
 use voku\AgentMap\Index\IndexReader;
 use voku\AgentMap\Index\IndexWriter;
 use voku\AgentMap\Index\RelationEntry;
 use voku\AgentMap\Index\SemanticScope;
 use voku\AgentMap\IO\FilesystemPath;
+use voku\AgentMap\Language\CallEdges;
 use voku\AgentMap\Language\FindsCallers;
 use voku\AgentMap\Language\Languages;
 use voku\AgentMap\Language\PhpLanguage;
@@ -41,7 +41,6 @@ use voku\AgentMap\Search\SearchReadinessInspector;
 use voku\AgentMap\Search\SearchVectorSync;
 use voku\AgentMap\Inspect\ScopeInspector;
 use voku\AgentMap\Inspect\ScopeSelector;
-use voku\AgentMap\Inspect\ScopeTarget;
 
 final readonly class AgentMapApplication
 {
@@ -1101,99 +1100,75 @@ final readonly class AgentMapApplication
     private function relations(CliOptions $options, bool $incoming): int
     {
         $index = $this->currentIndexForRead($options);
-        $selection = (new ScopeSelector())->select($index, (string) $options->argument);
-        if ($selection->status === 'ambiguous' && !str_contains((string) $options->argument, '::')) {
-            throw new RuntimeException('Several declarations have the name ' . $options->argument . ': ' . implode(', ', $selection->candidates));
-        }
-        $target = $selection->target;
-        $file = $target === null ? null : $index->file($target->file);
-        if ($target !== null && $file !== null && $file->language !== PhpLanguage::NAME) {
-            return $this->relationsOfOtherLanguage($options, $index, $file, $target, $incoming);
-        }
-        $method = $index->resolveMethod((string) $options->argument);
-        $externalContracts = [];
-        if ($incoming) {
-            ['relations' => $relations, 'external_contracts' => $externalContracts] = CallSites::of($index, $method->id);
-        } else {
-            // An instantiation runs the constructor of the class it names, so it is a callee as well.
-            $relations = [...$index->outgoing($method->id, 'calls'), ...$index->outgoing($method->id, 'instantiates')];
-        }
-        $total = count($relations);
-        $relations = array_slice($relations, 0, $options->limit);
-        // A call whose receiver type PHPStan could not resolve has no target, so it never appears above. Listing the
-        // calls that use this method's name keeps such callers visible as unknown instead of silently absent.
-        $unresolved = [];
-        if ($incoming && $method->file->language === PhpLanguage::NAME) {
-            foreach ($index->relations as $relation) {
-                if ($relation->kind === 'calls' && $relation->resolution === 'dynamic' && $relation->memberName !== null
-                    && strcasecmp($relation->memberName, $method->method->name) === 0
-                    && !in_array($method->id, $relation->targetIds, true)) {
-                    $unresolved[] = $relation;
-                }
-            }
-        }
-        $unresolvedTotal = count($unresolved);
-        $unresolved = array_slice($unresolved, 0, $options->limit);
-        // Call edges come from PHPStan, which analyses PHP only: a structural-only map, or a target in a
-        // non-PHP file, has none recorded, so an empty answer there means "not analysed", not "no callers".
-        $callEdgesUnknownReason = match (true) {
-            $method->file->language !== PhpLanguage::NAME => 'non_php_target',
-            str_ends_with($index->backend, '+structural-only') => 'structural_only',
-            default => null,
-        };
+        $declaration = self::declaration($index, (string) $options->argument);
+        $edges = $incoming ? $this->callers($index, $declaration) : self::callees($index, $declaration);
+        $relations = array_slice($edges->relations, 0, $options->limit);
+        $unresolved = array_slice($edges->unresolved, 0, $options->limit);
         echo $this->formatter->render([
             'type' => 'relations',
-            'title' => ($incoming ? 'Callers of ' : 'Callees of ') . $method->owner->fqn . '::' . $method->method->name,
-            'target' => $method->id,
-            'relations' => array_map(static fn ($relation): array => $relation->toArray(), $relations),
-            'relations_omitted' => $total - count($relations),
+            'title' => ($incoming ? 'Callers of ' : 'Callees of ') . $declaration->label(),
+            'target' => $declaration->id(),
+            'relations' => array_map(static fn (RelationEntry $relation): array => $relation->toArray(), $relations),
+            'relations_omitted' => count($edges->relations) - count($relations),
             // A JSON reader sees only the count; naming the cap tells it which option lists the rest.
             'limit' => $options->limit,
-            'call_edges' => $callEdgesUnknownReason === null,
-            'call_edges_unknown_reason' => $callEdgesUnknownReason,
-            'unresolved_receiver_calls' => array_map(static fn ($relation): array => $relation->toArray(), $unresolved),
-            'unresolved_receiver_calls_omitted' => $unresolvedTotal - count($unresolved),
+            'call_edges' => $edges->unknown === null,
+            'call_edges_unknown_reason' => $edges->unknown,
+            'call_edges_message' => $edges->message,
+            'unresolved_receiver_calls' => array_map(static fn (RelationEntry $relation): array => $relation->toArray(), $unresolved),
+            'unresolved_receiver_calls_omitted' => count($edges->unresolved) - count($unresolved),
             // Code outside the map calls the method through these, for example a library that runs a visitor.
-            'external_contracts' => $externalContracts,
+            'external_contracts' => $edges->externalContracts,
         ], $options->format);
 
         return $relations === [] && $unresolved === [] ? 1 : 0;
     }
 
-    /** What is in no map, because PHPStan reads PHP alone, and what the tool of the language knows of it. */
-    private function relationsOfOtherLanguage(CliOptions $options, AgentMapIndex $index, FileEntry $file, ScopeTarget $target, bool $incoming): int
+    private static function declaration(AgentMapIndex $index, string $name): Declaration
     {
-        $language = $incoming && $this->languages->has($file->language) ? $this->languages->only([$file->language])->all()[0] : null;
-        $id = $target->sourceId ?? $target->label;
-        $relations = [];
-        $reason = 'non_php_target';
-        $message = null;
-        if ($language instanceof FindsCallers) {
-            try {
-                $relations = LanguageCallers::of($index, $language, $file, $target);
-                $reason = null;
-            } catch (RuntimeException $exception) {
-                $reason = 'tool_failed';
-                $message = $exception->getMessage();
-            }
-        }
-        $shown = array_slice($relations, 0, $options->limit);
-        echo $this->formatter->render([
-            'type' => 'relations',
-            'title' => ($incoming ? 'Callers of ' : 'Callees of ') . $target->label,
-            'target' => $id,
-            'relations' => array_map(static fn (RelationEntry $relation): array => $relation->toArray(), $shown),
-            'relations_omitted' => count($relations) - count($shown),
-            'limit' => $options->limit,
-            'call_edges' => $reason === null,
-            'call_edges_unknown_reason' => $reason,
-            'call_edges_message' => $message,
-            'unresolved_receiver_calls' => [],
-            'unresolved_receiver_calls_omitted' => 0,
-            'external_contracts' => [],
-        ], $options->format);
+        if (str_contains($name, '::')) {
+            $method = $index->resolveMethod($name);
 
-        return $relations === [] ? 1 : 0;
+            return new Declaration($method->file, $method->owner, $method->method);
+        }
+        $selection = (new ScopeSelector())->select($index, $name);
+        if ($selection->status === 'ambiguous') {
+            throw new RuntimeException('Several declarations have the name ' . $name . ': ' . implode(', ', $selection->candidates));
+        }
+        $target = $selection->target;
+        $found = $target === null ? null : $index->symbolById($target->kind . ':' . $target->label);
+        if ($found === null) {
+            throw new RuntimeException('The map has no declaration ' . $name . '. Name a function or a type, or a member as Type::member.');
+        }
+        if ($found['symbol']->reconciliationStatus === 'conflict') {
+            throw new RuntimeException('Cannot use conflicted map symbol as target: ' . $found['symbol']->fqn);
+        }
+
+        return new Declaration($found['file'], $found['symbol']);
+    }
+
+    private function callers(AgentMapIndex $index, Declaration $declaration): CallEdges
+    {
+        $language = $this->languages->named($declaration->file->language);
+        if (!$language instanceof FindsCallers) {
+            return new CallEdges(unknown: 'non_php_target');
+        }
+        try {
+            return $language->callersOf($index, $declaration);
+        } catch (RuntimeException $exception) {
+            return new CallEdges(unknown: 'tool_failed', message: $exception->getMessage());
+        }
+    }
+
+    private static function callees(AgentMapIndex $index, Declaration $declaration): CallEdges
+    {
+        $unknown = $index->callsUnknownIn($declaration->file);
+        if ($unknown === null && $declaration->method === null && $declaration->symbol->kind !== 'function') {
+            throw new RuntimeException('Only a function or a member calls something. Name a member, for example ' . $declaration->label() . '::__construct.');
+        }
+
+        // An instantiation runs the constructor of the class it names, so it is a callee as well.
+        return new CallEdges([...$index->outgoing($declaration->id(), 'calls'), ...$index->outgoing($declaration->id(), 'instantiates')], unknown: $unknown);
     }
 
     private function context(CliOptions $options): int

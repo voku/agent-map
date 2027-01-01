@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace voku\AgentMap\Context;
 
 use RuntimeException;
-use voku\AgentMap\Discovery\ConstructorSites;
+use voku\AgentMap\Language\ConstructorSites;
 use voku\AgentMap\Index\AgentMapIndex;
 use voku\AgentMap\Index\FileEntry;
 use voku\AgentMap\Index\ResolvedMethod;

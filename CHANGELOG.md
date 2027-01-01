@@ -9,6 +9,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Added
 
 - `callers` and `function-rename-plan` work for Go, Python and Rust with the language server of the language: `gopls`, `pyright-langserver` or `rust-analyzer`. It finds the places, and agent-map asks it again with the new name, because not every server notices a name that is taken. Any other language gets the same when a program declares it as `new ServerLanguage($language, ['its-server'])`.
+- `callers` and `callees` work for a PHP function, as they do for a function of every other language. Before, they only took `Class::method`.
+
+### Changed
+
+- PHP answers `callers` through the same interface as every other language. `FindsCallers::callersOf()` takes a `Declaration` and returns `CallEdges`. `CallSites` and `ConstructorSites` are in `voku\AgentMap\Language` now. The JSON of `callers` and `callees` always has `call_edges_message`.
 
 ### Fixed
 
