@@ -122,6 +122,9 @@ final class TypeScriptRenameTest extends TestCase
         yield 'a table of any names' => ['web/any.ts', "import * as cart from './cart';\nconst table: Record<string, unknown> = { ...cart };\nexport const more = table.total;\n", 3, $why];
         yield 'a table of any names, as a text' => ['web/any.ts', "declare const table: { [name: string]: any };\nexport const more = table['total'];\n", 2, $why];
         yield 'a module that is not found' => ['web/any.ts', "import { total } from '@/cart';\ntotal(1);\n", 1, 'The compiler does not find the module, so total can be this function.'];
+        $text = 'This is the name of the function as a text, and the compiler does not rename it here.';
+        yield 'its name as a text in JavaScript' => ['web/old.js', "import * as cart from './cart';\nspyOn(cart, 'total');\nspyOn({}, 'total');\n", 2, $text];
+        yield 'its name as a text of any kind' => ['web/any.ts', "import * as cart from './cart';\ndeclare function get(from: object, key: string): unknown;\nexport const more = [get({ total: 1 }, 'total'), get(cart, 'total')];\n", 3, $text];
         yield 'require in JavaScript' => ['web/old.js', "const { total } = require('./cart');\ntotal(1);\n", 1, 'This is the function, and the compiler does not rename it here.'];
         yield 'a mock' => ['web/cart.test.ts', "declare const vi: { mock(path: string, factory: () => unknown): void };\nvi.mock('./cart', () => ({ total: () => 1 }));\n", 2, 'A mock of a module has a total, which can stand for this function.'];
         yield 'a component' => ['web/Cart.vue', "<script setup>\nimport { keep, total } from './cart'\n</script>\n", 2, 'It uses a total, and the compiler does not read this file.'];
