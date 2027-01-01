@@ -14,31 +14,11 @@ use voku\AgentMap\Plan\PlanProvenance;
 use voku\AgentMap\Plan\PlanStaleEvidence;
 use voku\AgentMap\Reference\NonPhpReferenceScanner;
 use voku\AgentMap\Reference\ReferenceTarget;
+use voku\AgentMap\Rename\MagicMethod;
 
 /** Builds a fail-closed exact deletion plan, inspired by Rector's Removing rules. */
 final readonly class MethodRemovalPlanner
 {
-    /** @var list<string> */
-    private const IMPLICIT_MAGIC_METHODS = [
-        '__call',
-        '__callstatic',
-        '__clone',
-        '__construct',
-        '__debuginfo',
-        '__destruct',
-        '__get',
-        '__invoke',
-        '__isset',
-        '__serialize',
-        '__set',
-        '__set_state',
-        '__sleep',
-        '__tostring',
-        '__unserialize',
-        '__unset',
-        '__wakeup',
-    ];
-
     /** @var list<string> */
     private const NOT_OBSERVABLE = [
         'Reflection, string callbacks, framework configuration and non-PHP configuration are not represented as PHPStan call relations.',
@@ -63,7 +43,7 @@ final readonly class MethodRemovalPlanner
         if ($method->owner->kind === 'trait') {
             $blockers[] = 'Trait method removal is blocked until trait alias and insteadof adaptations are represented as removal evidence.';
         }
-        if (in_array(strtolower($method->method->name), self::IMPLICIT_MAGIC_METHODS, true)) {
+        if (MagicMethod::isOne($method->method->name)) {
             $blockers[] = 'Language-invoked magic methods cannot be proven unused from ordinary call relations.';
         }
         if ($this->ownerHasMagicDispatch($method->owner->methods)) {
