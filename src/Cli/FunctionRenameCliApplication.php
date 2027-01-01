@@ -15,7 +15,7 @@ use voku\AgentMap\Rename\FunctionRenamePlanner;
 use voku\AgentMap\Plan\PlanBlindSpot;
 use voku\AgentMap\Plan\PlanEdit;
 
-/** Read-only CLI boundary for one versioned PHP function rename plan. */
+/** Read-only CLI boundary for one versioned function rename plan. */
 final readonly class FunctionRenameCliApplication implements PlanCliApplication
 {
     private MapArtifactPaths $artifacts;
@@ -173,6 +173,9 @@ TEXT);
         foreach ($plan->blindSpots as $blindSpot) {
             $lines[] = $this->blindSpotLine($blindSpot);
         }
+        foreach ($plan->nonPhpReferences->references ?? [] as $reference) {
+            $lines[] = sprintf('  mention %s:%d [%s] not changed', $reference->path, $reference->line, $reference->kind);
+        }
         foreach ($plan->staleEvidence as $stale) {
             $lines[] = sprintf('  STALE [%s] %s', $stale->reason, $stale->path);
         }
@@ -225,6 +228,9 @@ The initial contract supports a short replacement name in the target function's 
 A plan is SAFE only when PHPStan resolves each observed call to that function and each declaration/call
 maps to one exact unqualified source token. Dynamic calls require review; aliases, qualified/FQN call
 spellings, stale sources, collisions, structural-only maps, and ambiguous evidence fail closed.
+
+A function of Blood is planned too, on a map with that language. Its compiler finds the places (`blood rewrite`, in a
+temporary copy), so `blood` has to be on the PATH. Everything that Blood notes or refuses blocks the plan.
 
 Each edit carries the indexed source SHA-256 plus the exact byte range and expected token. A later
 mutation boundary must re-check those values before applying anything.

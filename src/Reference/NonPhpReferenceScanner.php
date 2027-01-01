@@ -203,7 +203,9 @@ final class NonPhpReferenceScanner
         $hits = [];
 
         if ($target->member === null) {
-            $this->collect($hits, '/(?<![\w\\\\])' . $fqcn . '(?!\w)/', $text, NonPhpReference::CONFIDENCE_EXACT_FQCN, false);
+            if (!$target->onlyAsCode) {
+                $this->collect($hits, '/(?<![\w\\\\])' . $fqcn . '(?!\w)/', $text, NonPhpReference::CONFIDENCE_EXACT_FQCN, false);
+            }
             if ($markdown) {
                 $this->collect($hits, '/(?<![\w\\\\$>:])' . $short . '(?!\w)/', $text, NonPhpReference::CONFIDENCE_CODE_NAME, true);
             }

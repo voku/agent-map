@@ -86,7 +86,7 @@ vendor/bin/agent-map query matchGesture
 vendor/bin/agent-map query 'src/recognition/matcher.ts#matchGesture'
 ```
 
-`typescript` covers `.ts .tsx .mts .cts .js .jsx .mjs .cjs`. Declaration files (`.d.ts`) are skipped, next to the default excludes (`vendor`, `node_modules`, `.git`, `var/cache` and agent-map's own `phpstan-cache`). The top-level `dist/` and `build/` directories are skipped as compiled output unless `--paths` names them or something inside them (`--paths=src,build`); a `dist` or `build` directory deeper in the tree is indexed like any other.
+`typescript` covers `.ts .tsx .mts .cts .js .jsx .mjs .cjs`. Declaration files (`.d.ts`) are skipped, next to the default excludes (`vendor`, `node_modules`, `.git`, `var/cache`, agent-map's own `phpstan-cache` and the copies of agent-edit and agent-loop in `.agent-edit` and `.agent-loop`). The top-level `dist/` and `build/` directories are skipped as compiled output unless `--paths` names them or something inside them (`--paths=src,build`); a `dist` or `build` directory deeper in the tree is indexed like any other.
 
 Requirements: Node.js on `PATH` and the `typescript` npm package, up to version 6 or from 7.1 on (7.0 has no stable API). When `AGENT_MAP_TYPESCRIPT_PATH` names a directory, only that compiler is used: if it cannot be loaded the build fails and names the path and the reason, and nothing else is tried. Only when no path is configured is the analysed project's own copy (`<root>/node_modules/typescript`) used. **Using the project's copy executes code from the analysed project.** Set `AGENT_MAP_TYPESCRIPT_PATH` to a compiler you trust to avoid that for a project whose dependencies you do not trust:
 
@@ -135,9 +135,27 @@ vendor/bin/agent-map build --root=. --paths=app --languages=blood
 
 Symbols are named `<project-relative file path>#<Name>`, with the type of a function that belongs to one: `app/field.blood#Field.insert`. A file's `namespace` is the one it declares. The backend identity contains `blood-declarations`.
 
-Not in the map: who calls what, the functions inside `trait`, `impl`, `service` and `layer`, fields, and tests. An `impl` is an `implements` of its type only when both are in one file; a trait of another file keeps its name as it is written. The plans and `refresh` cover PHP only, and a file with a bracket or a string that is not closed fails the build.
+Not in the map: who calls what, the functions inside `trait`, `impl`, `service` and `layer`, fields, and tests. An `impl` is an `implements` of its type only when both are in one file; a trait of another file keeps its name as it is written. The plans cover PHP only, except for the rename of a function. A file with a bracket or a string that is not closed fails the build.
 
 To check the reader against a compiler, run `tools/blood-evidence/compare.php`. With Blood 0.0.28 and the 2,606 files of its own packages and of one application, both had the same 72,575 declarations and the same 53,452 function signatures.
+
+### Rename a function
+
+```bash
+vendor/bin/agent-map function-rename-plan old_name new_name --format=json
+```
+
+The places are those that `blood rewrite` finds, so the Blood compiler has to be on the `PATH`. It runs in a temporary copy of the `.blood` files, and no file of the project changes. agent-map adds what the command does not do:
+
+- **Private functions.** For a `priv fn` the command finds nothing and reports success. In the copy the function is public.
+- **`blocked` in place of a note.** When the new name is taken already, the command moves the calls to the other function and only prints a note. Everything that Blood notes or refuses is a blocker here, such as a function that may be called as a method (`order.cost()`).
+- **The entry point.** `entry: "shop.main"` in `package.blood` keeps the old name, so the plan is `blocked`.
+- **The bytes.** What the command wrote into the copy is compared with the sources. If anything but the name differs, or a use is in a file that the map does not have, the plan is `blocked`.
+- **Where the old name stays:** comments and strings of the `.blood` files and code in Markdown documents, as `non_php_references`. They do not change the status.
+
+A replacement can be longer than the new name: where a variable has that name already, Blood writes the function with its namespace (`shop.cart.sum`).
+
+Checked with Blood 0.0.28 and an application of 125 files: all 2,600 functions renamed at once (20,463 places) still compiled, and no use was missed. One plan takes about 6 seconds there, nearly all of it in Blood.
 
 ## Go, Python, Rust, Java, Kotlin and any other (opt-in)
 

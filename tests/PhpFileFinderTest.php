@@ -90,7 +90,7 @@ final class PhpFileFinderTest extends TestCase
 
     public function testNestedDefaultExclusionsArePrunedWithoutSkippingSimilarNames(): void
     {
-        foreach (['vendor', '.git', 'node_modules', 'var/cache', 'phpstan-cache'] as $ignored) {
+        foreach (['vendor', '.git', 'node_modules', 'var/cache', 'phpstan-cache', '.agent-edit', '.agent-loop'] as $ignored) {
             mkdir($this->root . '/src/packages/' . $ignored, 0o775, true);
             file_put_contents($this->root . '/src/packages/' . $ignored . '/Skip.php', '<?php');
         }

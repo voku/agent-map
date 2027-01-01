@@ -10,8 +10,9 @@ use voku\AgentMap\Extract\SymbolExtractor;
 use voku\AgentMap\Extract\ToolProcess;
 use voku\AgentMap\Index\AgentMapIndex;
 use voku\AgentMap\Index\FileEntry;
+use voku\AgentMap\Index\SymbolEntry;
 
-final readonly class BloodLanguage implements Language, FindsCallers, FindsDeclarations
+final readonly class BloodLanguage implements Language, FindsCallers, FindsDeclarations, RenamesFunctions
 {
     private const int SECONDS = 120;
 
@@ -90,5 +91,15 @@ final readonly class BloodLanguage implements Language, FindsCallers, FindsDecla
         }
 
         return $found;
+    }
+
+    public function renameFunction(string $root, FileEntry $file, SymbolEntry $function, string $newName): FunctionRename
+    {
+        return (new BloodRewrite())->rename($root, $file, $function, $newName);
+    }
+
+    public function mentions(string $source, string $name): array
+    {
+        return BloodSymbolExtractor::mentions($source, $name);
     }
 }

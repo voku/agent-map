@@ -70,9 +70,9 @@ All fifteen plans across five families are **stable** contracts at version `1.0`
 
 ### Optional residue evidence: `non_php_references`
 
-`method_rename_plan`, `class_rename_plan` and `method_removal_plan` may carry one more key, present only when something was found:
+`method_rename_plan`, `class_rename_plan`, `method_removal_plan` and, for a function of another language, `function_rename_plan` may carry one more key, present only when something was found:
 `non_php_references` lists places outside PHP source that appear to mention the planned symbol: Markdown documents (`markdown_reference`)
-and Twig, Smarty and Blade templates (`template_reference_candidate`). Each entry has `confidence` (`exact_fqcn`,
+and Twig, Smarty and Blade templates (`template_reference_candidate`), and for another language the comments and strings of its files (`comment_or_string`). Each entry has `confidence` (`exact_fqcn`,
 `class_member_qualified`, `code_name` or `member_name_only`), an exact `path` / `line` / byte range / `matched` text, and `historical`
 for changelog-style files. The block also states `total`, `truncated` and `scanned_files`.
 
@@ -89,7 +89,7 @@ see what remains. The key is additive and optional; consumers that do not know i
 | --- | --- | --- | --- |
 | rename | `class_rename_plan@1.0` | `class-rename-plan` | no |
 | rename | `class_constant_rename_plan@1.0` | `class-constant-rename-plan` | no |
-| rename | `function_rename_plan@1.0` | `function-rename-plan` | yes |
+| rename | `function_rename_plan@1.0` | `function-rename-plan` | yes, for PHP; experimental for Blood, whose compiler finds the places |
 | rename | `method_rename_plan@1.0` | `rename-plan` | yes |
 | rename | `parameter_rename_plan@1.0` | `parameter-rename-plan` | yes |
 | rename | `property_rename_plan@1.0` | `property-rename-plan` | yes |

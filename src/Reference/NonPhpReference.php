@@ -14,6 +14,8 @@ final readonly class NonPhpReference
 {
     public const KIND_MARKDOWN = 'markdown_reference';
     public const KIND_TEMPLATE = 'template_reference_candidate';
+    /** In a comment or a string of a source file that is not PHP. */
+    public const KIND_COMMENT_OR_STRING = 'comment_or_string';
 
     /** The text spells the fully qualified class name (or Class::member with it). */
     public const CONFIDENCE_EXACT_FQCN = 'exact_fqcn';
