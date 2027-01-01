@@ -84,7 +84,12 @@ final readonly class BloodSymbolExtractor implements SymbolExtractor, ProjectRoo
         $path = FilesystemPath::normalize($file);
 
         try {
-            return new ExtractResult($file, true, self::symbols($source, str_starts_with($path, $root) ? substr($path, strlen($root)) : $path));
+            return new ExtractResult(
+                $file,
+                true,
+                self::symbols($source, str_starts_with($path, $root) ? substr($path, strlen($root)) : $path),
+                namespace: self::namespaceOf($source),
+            );
         } catch (RuntimeException $exception) {
             return new ExtractResult($file, false, [], $exception->getMessage());
         }

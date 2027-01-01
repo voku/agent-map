@@ -9,87 +9,59 @@ use voku\AgentMap\Build\PhpStanSemanticAnalyzer;
 use voku\AgentMap\Build\SemanticAnalysisResult;
 use voku\AgentMap\Build\SemanticAnalyzer;
 use voku\AgentMap\Build\StructuralOnlySemanticAnalyzer;
-use voku\AgentMap\Extract\BloodSymbolExtractor;
-use voku\AgentMap\Extract\LanguageRoutingSymbolExtractor;
 use voku\AgentMap\Extract\PhpStringLiteral;
 use voku\AgentMap\Extract\ProjectRootAware;
-use voku\AgentMap\Extract\SimplePhpParserSymbolExtractor;
 use voku\AgentMap\Extract\SymbolExtractor;
-use voku\AgentMap\Extract\TypeScriptSymbolExtractor;
 use voku\AgentMap\IO\PhpFileFinder;
+use voku\AgentMap\Language\Language;
+use voku\AgentMap\Language\LanguageRouter;
+use voku\AgentMap\Language\Languages;
+use voku\AgentMap\Language\PhpLanguage;
 use voku\AgentMap\IO\FilesystemPath;
-use voku\AgentMap\IO\SourceLanguage;
 use voku\AgentMap\MapArtifactPaths;
 use voku\AgentMap\Reconcile\MapReconciler;
 
 final readonly class AgentMapBuilder
 {
-    /**
-     * Structural backend identity per indexed language.
-     *
-     * @var array<string, string>
-     */
-    private const STRUCTURAL_BACKENDS = [
-        SourceLanguage::PHP => 'simple-php-code-parser',
-        SourceLanguage::TYPESCRIPT => 'typescript-compiler',
-        SourceLanguage::BLOOD => 'blood-declarations',
-    ];
-
     private SemanticAnalyzer $semanticAnalyzer;
 
-    /** @var list<string> */
-    private array $languages;
+    private PhpFileFinder $finder;
 
-    /**
-     * @param list<string> $languages the languages `$finder` and `$extractor` cover; part of the
-     *                                backend identity. Use `forLanguages()` to get all three wired
-     *                                consistently.
-     */
+    private SymbolExtractor $extractor;
+
+    private Languages $languages;
+
     public function __construct(
-        private PhpFileFinder $finder = new PhpFileFinder(),
-        private SymbolExtractor $extractor = new SimplePhpParserSymbolExtractor(),
+        ?PhpFileFinder $finder = null,
+        ?SymbolExtractor $extractor = null,
         ?SemanticAnalyzer $semanticAnalyzer = null,
         private MapReconciler $reconciler = new MapReconciler(),
         private ?MapArtifactPaths $artifacts = null,
-        array $languages = [SourceLanguage::PHP],
+        ?Languages $languages = null,
     ) {
+        $this->languages = $languages ?? Languages::php();
+        $this->finder = $finder ?? new PhpFileFinder($this->languages);
+        $this->extractor = $extractor ?? new LanguageRouter($this->languages);
         $this->semanticAnalyzer = $semanticAnalyzer
             ?? (PhpStanSemanticAnalyzer::isAvailable()
                 ? new PhpStanSemanticAnalyzer($artifacts)
                 : new StructuralOnlySemanticAnalyzer());
-        $this->languages = SourceLanguage::normalize($languages);
     }
 
     /**
      * A builder that indexes exactly the given languages.
      *
-     * `['php']` is the plain default builder. Enabling `typescript` adds the TypeScript/JavaScript
-     * suffixes to the finder and routes those files to the TypeScript compiler extractor; `blood`
-     * does the same for `.blood` files, which agent-map reads itself.
-     *
-     * @param list<string> $languages
-     * @param string|null $typeScriptPath explicit `typescript` package directory, used when the
-     *                                    analysed project has none in its own `node_modules`
+     * @param Languages|list<string> $languages
      */
     public static function forLanguages(
-        array $languages,
+        Languages|array $languages,
         ?SemanticAnalyzer $semanticAnalyzer = null,
         ?MapArtifactPaths $artifacts = null,
-        ?string $typeScriptPath = null,
     ): self {
-        $languages = SourceLanguage::normalize($languages);
-        if ($languages === [SourceLanguage::PHP]) {
-            return new self(semanticAnalyzer: $semanticAnalyzer, artifacts: $artifacts);
-        }
-
         return new self(
-            finder: new PhpFileFinder(SourceLanguage::extensions($languages)),
-            extractor: new LanguageRoutingSymbolExtractor(
-                typeScript: new TypeScriptSymbolExtractor(typeScriptPath: $typeScriptPath),
-            ),
             semanticAnalyzer: $semanticAnalyzer,
             artifacts: $artifacts,
-            languages: $languages,
+            languages: $languages instanceof Languages ? $languages : Languages::named($languages),
         );
     }
 
@@ -103,9 +75,7 @@ final readonly class AgentMapBuilder
      */
     public function backend(): string
     {
-        $structural = array_map(static fn (string $language): string => self::STRUCTURAL_BACKENDS[$language], $this->languages);
-
-        return implode('+', $structural) . '+' . $this->semanticAnalyzer->backend();
+        return $this->languages->backend() . '+' . $this->semanticAnalyzer->backend();
     }
 
     /**
@@ -115,9 +85,7 @@ final readonly class AgentMapBuilder
      */
     public static function languagesOptionForBackend(string $backend): string
     {
-        $languages = self::languagesForBackend($backend);
-
-        return $languages === [SourceLanguage::PHP] ? '' : ' --languages=' . implode(',', $languages);
+        return Languages::ofBackend($backend)->option();
     }
 
     /**
@@ -128,13 +96,7 @@ final readonly class AgentMapBuilder
      */
     public static function languagesForBackend(string $backend): array
     {
-        $parts = explode('+', $backend);
-        $languages = array_keys(array_filter(
-            self::STRUCTURAL_BACKENDS,
-            static fn (string $structural): bool => in_array($structural, $parts, true),
-        ));
-
-        return $languages === [] ? [SourceLanguage::PHP] : $languages;
+        return Languages::ofBackend($backend)->names();
     }
 
     /**
@@ -190,10 +152,11 @@ final readonly class AgentMapBuilder
         // and a wide scope should not force a full re-parse each time.
         $nextCache = $cache;
 
-        // An incremental build that touched no TypeScript file keeps the recorded compiler version.
-        $typeScriptVersion = $previous?->fingerprint?->typeScriptVersion;
+        // An incremental build that read no file with a tool keeps its recorded version.
+        $toolVersions = $previous->fingerprint->toolVersions ?? [];
         $sourceHashes = [];
         $cachedSymbols = [];
+        $namespaces = [];
         $uncachedRelatives = [];
         $uncachedAbsolutes = [];
 
@@ -212,10 +175,7 @@ final readonly class AgentMapBuilder
             }
 
             $sourceHashes[$relative] = $sha256;
-            // PHP and Blood symbols are a function of the file's own bytes. A TypeScript symbol's
-            // extends/implements identity also depends on the files its imports resolve to, so a
-            // hash-keyed cache entry could go stale without the file changing.
-            $symbols = self::languageOf($relative) !== SourceLanguage::TYPESCRIPT
+            $symbols = $this->languageOf($relative)->isCacheable()
                 ? $this->cachedSymbols($cache, $relative, $sha256)
                 : null;
             if ($symbols === null) {
@@ -223,6 +183,7 @@ final readonly class AgentMapBuilder
                 $uncachedAbsolutes[] = $absolute;
             } else {
                 $cachedSymbols[$relative] = $symbols;
+                $namespaces[$relative] = $cache[$relative]['namespace'] ?? null;
             }
         }
 
@@ -235,8 +196,9 @@ final readonly class AgentMapBuilder
                     throw new RuntimeException('Parsing failed for ' . $relative . '.' . ($result?->error === null ? '' : ' ' . $result->error));
                 }
                 $cachedSymbols[$relative] = $result->symbols;
-                if ($result->toolVersion !== null && self::languageOf($relative) === SourceLanguage::TYPESCRIPT) {
-                    $typeScriptVersion = $result->toolVersion;
+                $namespaces[$relative] = $result->namespace;
+                if ($result->toolVersion !== null) {
+                    $toolVersions[$this->languageOf($relative)->name()] = $result->toolVersion;
                 }
             }
         }
@@ -247,26 +209,25 @@ final readonly class AgentMapBuilder
         foreach ($relatives as $relative) {
             $sha256 = $sourceHashes[$relative];
             $symbols = $cachedSymbols[$relative];
-            $language = self::languageOf($relative);
-            if ($language !== SourceLanguage::TYPESCRIPT) {
+            $namespace = $namespaces[$relative] ?? null;
+            $language = $this->languageOf($relative);
+            if ($language->isCacheable()) {
                 $nextCache[$relative] = [
                     'sha256' => $sha256,
                     'symbols' => array_map(static fn (SymbolEntry $symbol): array => $symbol->toArray(), $symbols),
+                    ...($namespace === null ? [] : ['namespace' => $namespace]),
                 ];
             }
 
-            if ($language !== SourceLanguage::PHP) {
+            if ($language->name() !== PhpLanguage::NAME) {
                 $directory = dirname($relative);
                 $structuralFiles[] = new FileEntry(
                     path: $relative,
                     sha256: 'sha256:' . $sha256,
-                    // A TypeScript module has no declared namespace; its directory is the nearest equivalent.
-                    namespace: $language === SourceLanguage::BLOOD
-                        ? BloodSymbolExtractor::namespaceOf((string) file_get_contents($realRoot . '/' . $relative))
-                        : ($directory === '.' ? '' : $directory),
+                    namespace: $namespace ?? ($directory === '.' ? '' : $directory),
                     symbols: $symbols,
                     semanticStatus: 'pending',
-                    language: $language,
+                    language: $language->name(),
                 );
                 continue;
             }
@@ -329,7 +290,7 @@ final readonly class AgentMapBuilder
         $composerLockHash = is_file($realRoot . '/composer.lock') ? hash_file('sha256', $realRoot . '/composer.lock') : false;
 
         return new AgentMapIndex(
-            schemaVersion: $this->languages === [SourceLanguage::PHP]
+            schemaVersion: $this->languages->isPhpOnly()
                 ? AgentMapIndex::SCHEMA_VERSION
                 : AgentMapIndex::POLYGLOT_SCHEMA_VERSION,
             root: $realRoot,
@@ -346,7 +307,7 @@ final readonly class AgentMapBuilder
                 // located, so it cannot drift from the version and records beside it.
                 phpStanReference: $semantic->phpStanReference,
                 semanticScope: $recordedScope?->patchedWith($scope, $realRoot) ?? $scope,
-                typeScriptVersion: $typeScriptVersion,
+                toolVersions: $toolVersions,
                 phpStanConfigPath: $semantic->phpStanVersion === 'none'
                     ? null
                     : self::projectRelativeConfiguration($realRoot, $configuration),
@@ -568,7 +529,7 @@ final readonly class AgentMapBuilder
     }
 
     /**
-     * @param array<string, array{sha256: string, symbols: list<array<string, mixed>>}> $cache
+     * @param array<string, array{sha256: string, symbols: list<array<string, mixed>>, namespace?: string}> $cache
      * @return list<SymbolEntry>|null
      */
     private function cachedSymbols(array $cache, string $relative, string $sha256): ?array
@@ -587,7 +548,7 @@ final readonly class AgentMapBuilder
     }
 
     /**
-     * @return array<string, array{sha256: string, symbols: list<array<string, mixed>>}>
+     * @return array<string, array{sha256: string, symbols: list<array<string, mixed>>, namespace?: string}>
      */
     private function loadStructuralCache(string $root): array
     {
@@ -609,7 +570,7 @@ final readonly class AgentMapBuilder
         $cache = [];
         foreach ($data['files'] as $path => $entry) {
             if (is_string($path) && is_array($entry) && is_string($entry['sha256'] ?? null) && is_array($entry['symbols'] ?? null)) {
-                /** @var array{sha256: string, symbols: list<array<string, mixed>>} $entry */
+                /** @var array{sha256: string, symbols: list<array<string, mixed>>, namespace?: string} $entry */
                 $cache[$path] = $entry;
             }
         }
@@ -618,7 +579,7 @@ final readonly class AgentMapBuilder
     }
 
     /**
-     * @param array<string, array{sha256: string, symbols: list<array<string, mixed>>}> $cache
+     * @param array<string, array{sha256: string, symbols: list<array<string, mixed>>, namespace?: string}> $cache
      */
     private function saveStructuralCache(string $root, array $cache): void
     {
@@ -687,9 +648,9 @@ final readonly class AgentMapBuilder
     }
 
     /** Files no language claims are treated as PHP, as every finder result was before languages existed. */
-    private static function languageOf(string $relative): string
+    private function languageOf(string $relative): Language
     {
-        return SourceLanguage::ofPath($relative) ?? SourceLanguage::PHP;
+        return $this->languages->ofPath($relative) ?? new PhpLanguage();
     }
 
     /**

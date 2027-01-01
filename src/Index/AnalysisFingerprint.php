@@ -13,6 +13,7 @@ final readonly class AnalysisFingerprint
     /** See BuilderDigest; 'unknown' for a map of an agent-map that did not record it. */
     public string $builderDigest;
 
+    /** @param array<string, string> $toolVersions the tools that read the files of a language, by language, as far as they say it */
     public function __construct(
         public string $phpStanVersion,
         public string $phpStanConfigSha256,
@@ -20,7 +21,7 @@ final readonly class AnalysisFingerprint
         public string $sourceDigest,
         ?string $phpStanReference = null,
         public ?SemanticScope $semanticScope = null,
-        public ?string $typeScriptVersion = null,
+        public array $toolVersions = [],
         public ?string $phpStanConfigPath = null,
         ?string $builderDigest = null,
     ) {
@@ -37,14 +38,14 @@ final readonly class AnalysisFingerprint
             $this->sourceDigest,
             $this->phpStanReference,
             $scope,
-            $this->typeScriptVersion,
+            $this->toolVersions,
             $this->phpStanConfigPath,
             $this->builderDigest,
         );
     }
 
     /**
-     * @return array{phpstan_version: string, phpstan_reference: string, phpstan_config_sha256: string, composer_lock_sha256: string, source_digest: string, builder_digest: string, semantic_scope?: array{paths: list<string>, excludes: list<string>, scan_directories: list<string>, identity_sha256: string}, typescript_version?: string, phpstan_config_path?: string}
+     * @return array{phpstan_version: string, phpstan_reference: string, phpstan_config_sha256: string, composer_lock_sha256: string, source_digest: string, builder_digest: string, semantic_scope?: array{paths: list<string>, excludes: list<string>, scan_directories: list<string>, identity_sha256: string}, tool_versions?: array<string, string>, phpstan_config_path?: string}
      */
     public function toArray(): array
     {
@@ -59,10 +60,9 @@ final readonly class AnalysisFingerprint
         if ($this->semanticScope !== null) {
             $data['semantic_scope'] = $this->semanticScope->toArray();
         }
-        // The compiler that parsed the TypeScript/JavaScript files; absent when none were parsed,
-        // so a PHP-only fingerprint keeps its exact shape.
-        if ($this->typeScriptVersion !== null) {
-            $data['typescript_version'] = $this->typeScriptVersion;
+        // Absent without one, so a PHP-only fingerprint keeps its exact shape.
+        if ($this->toolVersions !== []) {
+            $data['tool_versions'] = $this->toolVersions;
         }
         // The project-relative file an explicit PHPStan build selected. It tells a caller which
         // configuration to select again; it is never executed on its own. Absent for default and
@@ -75,7 +75,7 @@ final readonly class AnalysisFingerprint
     }
 
     /**
-     * @param array{phpstan_version?: mixed, phpstan_reference?: mixed, phpstan_config_sha256?: mixed, phpstan_config_path?: mixed, composer_lock_sha256?: mixed, source_digest?: mixed, builder_digest?: mixed, semantic_scope?: mixed, typescript_version?: mixed} $data
+     * @param array{phpstan_version?: mixed, phpstan_reference?: mixed, phpstan_config_sha256?: mixed, phpstan_config_path?: mixed, composer_lock_sha256?: mixed, source_digest?: mixed, builder_digest?: mixed, semantic_scope?: mixed, tool_versions?: mixed} $data
      */
     public static function fromArray(array $data): self
     {
@@ -90,9 +90,11 @@ final readonly class AnalysisFingerprint
             semanticScope: is_array($data['semantic_scope'] ?? null)
                 ? SemanticScope::fromArray($data['semantic_scope'])
                 : null,
-            typeScriptVersion: is_string($data['typescript_version'] ?? null) && $data['typescript_version'] !== ''
-                ? $data['typescript_version']
-                : null,
+            toolVersions: array_filter(
+                is_array($data['tool_versions'] ?? null) ? $data['tool_versions'] : [],
+                static fn (mixed $version, int|string $language): bool => is_string($version) && is_string($language),
+                ARRAY_FILTER_USE_BOTH,
+            ),
             phpStanConfigPath: self::projectRelativePath($data['phpstan_config_path'] ?? null),
             builderDigest: is_string($data['builder_digest'] ?? null) ? $data['builder_digest'] : 'unknown',
         );

@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace voku\AgentMap\Navigate;
+namespace voku\AgentMap\Language;
 
 /**
  * Where a TypeScript or JavaScript text declares its top-level names and the methods of its classes and interfaces, which
@@ -10,7 +10,7 @@ namespace voku\AgentMap\Navigate;
  *
  * @internal
  */
-final class ScriptDeclarations
+final class ScriptDeclarations implements DeclarationLines
 {
     /**
      * Comments, strings, an operator with the regular expression behind it, words, and any other character. The code in a
@@ -54,13 +54,11 @@ final class ScriptDeclarations
         $this->tokens = [];
     }
 
-    /** The nearest line that declares the name as this kind of symbol; null when none does. */
     public function line(string $kind, string $name, int $near): ?int
     {
         return $this->nearest($kind, $name, $near)['line'] ?? null;
     }
 
-    /** The nearest line that declares the method in its class or interface, which can have moved along with it. */
     public function memberLine(string $ownerKind, string $owner, int $ownerNear, string $name, int $near): ?int
     {
         $declaration = $this->nearest($ownerKind, $owner, $ownerNear);

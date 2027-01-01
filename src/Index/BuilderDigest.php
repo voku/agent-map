@@ -29,6 +29,7 @@ final class BuilderDigest
         'src/Extract',
         'src/IO',
         'src/Index',
+        'src/Language',
         'src/PhpStan',
         'src/Reconcile',
         'src/Store',

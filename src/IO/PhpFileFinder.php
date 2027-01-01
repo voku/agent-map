@@ -9,6 +9,7 @@ use RecursiveCallbackFilterIterator;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 use SplFileInfo;
+use voku\AgentMap\Language\Languages;
 
 final readonly class PhpFileFinder
 {
@@ -31,11 +32,16 @@ final readonly class PhpFileFinder
         '~(^|/)phpstan-cache(/|$)~',
     ];
 
-    /**
-     * @param list<string> $extensions file name suffixes this finder indexes; PHP source by default
-     */
-    public function __construct(private array $extensions = self::EXTENSIONS)
+    private Languages $languages;
+
+    /** @var list<string> */
+    private array $suffixes;
+
+    /** @param Languages|list<string> $files whose files to find, or the ends of their names; those of PHP by default */
+    public function __construct(Languages|array $files = self::EXTENSIONS)
     {
+        $this->languages = $files instanceof Languages ? $files : Languages::known();
+        $this->suffixes = $files instanceof Languages ? $files->suffixes() : $files;
     }
 
     /**
@@ -69,14 +75,8 @@ final readonly class PhpFileFinder
                 continue;
             }
 
-            // `dist/` and `build/` at the project root hold compiled TypeScript/JavaScript output by
-            // convention. A scope that names one of them, or anything inside, is an explicit request
-            // for those files and is honoured.
-            $skipCompiledOutput = preg_match('~^(?:dist|build)(/|$)~', $requestedScope) !== 1
-                && preg_match('~^(?:dist|build)(/|$)~', $resolvedScope) !== 1;
-
             if (is_file($absolutePath)) {
-                $this->addPhpFile($files, $root, $absolutePath, $patterns, $skipCompiledOutput);
+                $this->addPhpFile($files, $root, $absolutePath, $patterns, [$requestedScope, $resolvedScope]);
                 continue;
             }
 
@@ -100,7 +100,7 @@ final readonly class PhpFileFinder
                     continue;
                 }
 
-                $this->addPhpFile($files, $root, $item->getPathname(), $directoryPatterns, $skipCompiledOutput);
+                $this->addPhpFile($files, $root, $item->getPathname(), $directoryPatterns, [$requestedScope, $resolvedScope]);
             }
         }
 
@@ -112,8 +112,9 @@ final readonly class PhpFileFinder
     /**
      * @param array<string, string> $files
      * @param list<string> $patterns
+     * @param list<string> $scopes the directory or file that was asked for, as written and as resolved
      */
-    private function addPhpFile(array &$files, string $root, string $path, array $patterns, bool $skipCompiledOutput): void
+    private function addPhpFile(array &$files, string $root, string $path, array $patterns, array $scopes): void
     {
         $real = realpath($path);
         if (!is_string($real)) {
@@ -130,12 +131,13 @@ final readonly class PhpFileFinder
         }
 
         $relative = ltrim(substr($absolute, strlen($root)), '/');
-        if (
-            $skipCompiledOutput
-            && SourceLanguage::ofPath($relative) === SourceLanguage::TYPESCRIPT
-            && preg_match('~^(?:dist|build)/~', $relative) === 1
-        ) {
-            return;
+        $language = $this->languages->ofPath($relative);
+        if ($language !== null && $language->isGenerated($relative)) {
+            // A scope that names such a directory, or anything inside, asks for these files.
+            $asked = array_filter($scopes, static fn (string $scope): bool => $language->isGenerated($scope . '/' . basename($relative)));
+            if ($asked === []) {
+                return;
+            }
         }
         if ($this->isExcluded($relative, $absolute, $patterns)) {
             return;
@@ -158,16 +160,14 @@ final readonly class PhpFileFinder
 
     private function isIndexedSource(string $path): bool
     {
-        if (SourceLanguage::isTypeScriptDeclarationFile($path)) {
-            return false;
-        }
-        foreach ($this->extensions as $extension) {
-            if (str_ends_with($path, $extension)) {
-                return true;
+        $suffixes = array_filter($this->suffixes, static fn (string $suffix): bool => str_ends_with($path, $suffix));
+        foreach ($suffixes === [] ? [] : $this->languages->all() as $language) {
+            if (array_intersect($suffixes, $language->suffixes()) !== [] && !$language->reads($path)) {
+                return false;
             }
         }
 
-        return false;
+        return $suffixes !== [];
     }
 
     private static function isDefaultExcludedDirectory(SplFileInfo $directory): bool

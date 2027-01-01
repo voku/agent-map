@@ -7,7 +7,9 @@ namespace voku\AgentMap\IO;
 use InvalidArgumentException;
 
 /**
- * The source languages a map build can be asked to index, and which file belongs to which.
+ * The languages of agent-map 0.26.33, for a program that was written for it.
+ *
+ * @deprecated `voku\AgentMap\Language\Languages` has all of them. This class goes away with 0.27.
  */
 final class SourceLanguage
 {
@@ -15,8 +17,6 @@ final class SourceLanguage
 
     /** TypeScript and JavaScript: one syntax-only extractor covers both. */
     public const TYPESCRIPT = 'typescript';
-
-    public const BLOOD = 'blood';
 
     /**
      * File name suffixes per language, in canonical language order.
@@ -26,7 +26,6 @@ final class SourceLanguage
     public const EXTENSIONS = [
         self::PHP => PhpFileFinder::EXTENSIONS,
         self::TYPESCRIPT => ['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs'],
-        self::BLOOD => ['.blood'],
     ];
 
     /**

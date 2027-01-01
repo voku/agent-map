@@ -94,7 +94,7 @@ Requirements: Node.js on `PATH` and the `typescript` npm package, up to version 
 AGENT_MAP_TYPESCRIPT_PATH=/opt/tools/node_modules/typescript vendor/bin/agent-map build --languages=typescript
 ```
 
-The compiler's version is recorded in the map fingerprint (`typescript_version`), like PHPStan's. One Node process only parses all files, with `ts.createSourceFile` or, from TypeScript 7.1 on, with `typescript/sync`, which starts the package's native compiler: no program, no type checker, no `tsconfig.json`. If Node or the compiler is missing the build fails and says so; nothing falls back to another parser.
+The compiler's version is recorded in the map fingerprint (`tool_versions.typescript`), like PHPStan's. One Node process only parses all files, with `ts.createSourceFile` or, from TypeScript 7.1 on, with `typescript/sync`, which starts the package's native compiler: no program, no type checker, no `tsconfig.json`. If Node or the compiler is missing the build fails and says so; nothing falls back to another parser.
 
 What the map gets in this first slice:
 

@@ -9,7 +9,7 @@ use RuntimeException;
 use voku\AgentMap\Index\AgentMapIndex;
 use voku\AgentMap\Index\FileEntry;
 use voku\AgentMap\Index\SymbolEntry;
-use voku\AgentMap\IO\SourceLanguage;
+use voku\AgentMap\Language\PhpLanguage;
 use voku\AgentMap\Plan\PlanBlindSpot;
 use voku\AgentMap\Plan\PlanEdit;
 use voku\AgentMap\Plan\PlanProvenance;
@@ -36,7 +36,7 @@ final readonly class FunctionRenamePlanner
         }
 
         [$file, $symbol] = $this->resolveFunction($map, $target);
-        if ($file->language !== SourceLanguage::PHP) {
+        if ($file->language !== PhpLanguage::NAME) {
             // Every locator and relation this planner relies on is PHP evidence. A plan for another
             // language would be a guess, so it is refused before any edit is computed.
             throw new InvalidArgumentException(

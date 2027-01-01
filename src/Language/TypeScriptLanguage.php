@@ -1,0 +1,62 @@
+<?php
+
+declare(strict_types=1);
+
+namespace voku\AgentMap\Language;
+
+use voku\AgentMap\Extract\SymbolExtractor;
+use voku\AgentMap\Extract\TypeScriptSymbolExtractor;
+
+/** TypeScript and JavaScript: the compiler reads both. */
+final readonly class TypeScriptLanguage implements Language, FindsDeclarations
+{
+    public const string NAME = 'typescript';
+
+    /** @param ?string $compiler directory of the `typescript` package, for a project that has none in its `node_modules` */
+    public function __construct(private ?string $compiler = null)
+    {
+    }
+
+    public function name(): string
+    {
+        return self::NAME;
+    }
+
+    public function backend(): string
+    {
+        return 'typescript-compiler';
+    }
+
+    public function suffixes(): array
+    {
+        return ['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs'];
+    }
+
+    /** `.d.ts`, `.d.mts` and `.d.cts` describe code that is somewhere else. */
+    public function reads(string $path): bool
+    {
+        return preg_match('~\.d\.[cm]?ts$~', $path) !== 1;
+    }
+
+    /** `dist` and `build` in the root hold compiled output by convention. */
+    public function isGenerated(string $relativePath): bool
+    {
+        return preg_match('~^(?:dist|build)/~', $relativePath) === 1;
+    }
+
+    public function extractor(): SymbolExtractor
+    {
+        return new TypeScriptSymbolExtractor(typeScriptPath: $this->compiler);
+    }
+
+    /** What a class extends also depends on the files that its imports lead to. */
+    public function isCacheable(): bool
+    {
+        return false;
+    }
+
+    public function declarationsIn(string $source): DeclarationLines
+    {
+        return new ScriptDeclarations($source);
+    }
+}
