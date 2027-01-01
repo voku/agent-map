@@ -820,93 +820,53 @@ final class TypeScriptSupportTest extends TestCase
         self::assertSame('TypeScript symbol extraction failed (exit 7): boom', $exited[$files[5999]]->error);
     }
 
-    public function testRefreshPrepareAndStaleReadRefuseATypeScriptMapAndNameTheRebuild(): void
+    public function testRefreshesATypeScriptMapAndAReadRepairsIt(): void
     {
         putenv(TypeScriptSymbolExtractor::TYPESCRIPT_PATH_ENV . '=' . $this->typeScriptPath());
         $out = $this->root . '/out/map.json';
-        [$exit] = $this->runCli(['build', '--root=' . $this->root, '--paths=src', '--languages=php,typescript', '--backend=structural', '--out=' . $out]);
+        $build = ['build', '--root=' . $this->root, '--paths=src', '--languages=php,typescript', '--backend=structural', '--out=' . $out];
+        self::assertSame(0, $this->runCli($build)[0]);
+        $refresh = ['refresh', '--root=' . $this->root, '--index=' . $out, '--out=' . $out, '--backend=existing'];
+        [$exit, $stdout] = $this->runCli($refresh);
         self::assertSame(0, $exit);
+        self::assertStringStartsWith('Index is up to date', $stdout);
 
-        $request = new MapPreparationRequest(
-            root: $this->root,
-            indexPath: $out,
-            outputPath: $out,
-            format: 'json',
-            paths: ['.'],
-            pathsProvided: false,
-            scanPaths: [],
-            scanPathsProvided: false,
-            excludes: [],
-            excludesProvided: false,
-            backend: 'structural',
-            phpStanConfig: null,
-            phpStanMemoryLimit: null,
-            artifacts: MapArtifactPaths::forProject($this->root, dirname($out)),
-        );
+        // What a class extends can stand in another file, so that file counts as well: the same as a new build.
+        file_put_contents($this->root . '/src/base.ts', "export class Base {}\n");
+        file_put_contents($this->root . '/src/child.ts', "import { Base } from './base';\nexport class Child extends Base {}\n");
+        [$exit, $stdout] = $this->runCli($refresh);
+        self::assertSame(0, $exit);
+        self::assertStringStartsWith('Refreshed 2 changed', $stdout);
+        file_put_contents($this->root . '/src/base.ts', "export class Other {}\n");
+        self::assertSame(0, $this->runCli($refresh)[0]);
+        IndexReader::clearCache();
+        $refreshed = (new IndexReader())->read($out)->toArray();
+        self::assertSame(0, $this->runCli($build)[0]);
+        IndexReader::clearCache();
+        self::assertEquals((new IndexReader())->read($out)->toArray(), $refreshed);
+
+        [$exit, , $stderr] = $this->runProcess(['watch', '--root=' . $this->root, '--index=' . $out, '--languages=typescript']);
+        self::assertSame(1, $exit);
+        self::assertStringContainsString('watch keeps the languages of the map.', $stderr);
         $before = (string) file_get_contents($out);
 
-        // Refresh only discovers PHP files: an unchanged map must not be declared "up to date".
-        try {
-            (new MapPreparationService())->refresh($request);
-            self::fail('Refresh must refuse a map that indexes TypeScript.');
-        } catch (RuntimeException $exception) {
-            self::assertStringContainsString('refresh, watch and prepare cover PHP-only maps', $exception->getMessage());
-            // The recorded build scope (`src`), not this request's default `.`.
-            self::assertStringContainsString('agent-map build --root=' . $this->root . ' --paths=src --out=' . $out . ' --languages=php,typescript', $exception->getMessage());
-        }
-
-        // A watcher refuses before its first cycle instead of logging one failure and idling.
-        $log = [];
-        try {
-            (new MapWatcher(sleepMilliseconds: static function (int $milliseconds): void {}))->watch(
-                $request,
-                50,
-                static function (string $line) use (&$log): void {
-                    $log[] = $line;
-                },
-                static fn (): bool => false,
-                3,
-            );
-            self::fail('Watch must refuse a map that indexes TypeScript.');
-        } catch (RuntimeException $exception) {
-            self::assertStringContainsString('refresh, watch and prepare cover PHP-only maps', $exception->getMessage());
-            self::assertStringContainsString(' --paths=src ', $exception->getMessage());
-            self::assertSame([], $log);
-        }
-        [$exit] = $this->runProcess(['watch', '--root=' . $this->root, '--index=' . $out, '--languages=typescript']);
-        self::assertSame(1, $exit, 'watch does not accept --languages.');
-        [$exit, , $stderr] = $this->runProcess(['watch', '--root=' . $this->root, '--index=' . $out, '--backend=structural']);
-        self::assertSame(1, $exit);
-        self::assertStringContainsString('refresh, watch and prepare cover PHP-only maps', $stderr);
-        self::assertStringNotContainsString('Watching ', $stderr);
-        try {
-            (new MapPreparationService())->prepare($request);
-            self::fail('Prepare must refuse a map that indexes TypeScript.');
-        } catch (MapPreparationException $exception) {
-            self::assertSame('backend_mismatch', $exception->reason);
-            self::assertStringContainsString(' --paths=src ', $exception->recoveryCommand);
-            self::assertStringContainsString(' --languages=php,typescript', $exception->recoveryCommand);
-        }
-
-        // A read of a stale map fails closed and names the rebuild, including the languages.
         file_put_contents($this->root . '/src/kinds.ts', "\nexport const ADDED = 1;\n", FILE_APPEND);
-        IndexReader::clearCache();
-        [$exit, , $stderr] = $this->runProcess(['scope', 'src/kinds.ts#distance', '--root=' . $this->root, '--index=' . $out, '--backend=structural']);
-        self::assertSame(1, $exit);
-        self::assertStringContainsString('An incremental repair cannot merge two semantic backends.', $stderr);
-        self::assertStringContainsString(' --paths=src ', $stderr);
-        self::assertStringContainsString(' --languages=php,typescript', $stderr);
-        // The printed command reproduces the recorded backend, so no "will carry another" claim.
-        self::assertStringNotContainsString('The rebuilt index will carry', $stderr);
-
-        // Without --backend the same command would produce another semantic backend; the message
-        // must name the identity that command yields, languages included.
+        $scope = ['scope', 'src/kinds.ts#distance', '--root=' . $this->root, '--index=' . $out];
+        // Without --backend a read would bring another semantic backend into the map.
         if (PhpStanSemanticAnalyzer::isAvailable()) {
-            [, , $stderr] = $this->runProcess(['scope', 'src/kinds.ts#distance', '--root=' . $this->root, '--index=' . $out]);
+            [$exit, , $stderr] = $this->runProcess($scope);
+            self::assertSame(1, $exit);
+            self::assertStringContainsString('An incremental repair cannot merge two semantic backends.', $stderr);
+            self::assertStringContainsString(' --paths=src ', $stderr);
             self::assertStringContainsString(' --languages=php,typescript --backend=structural', $stderr);
+            // The printed command reproduces the recorded backend, so no "will carry another" claim.
             self::assertStringNotContainsString('The rebuilt index will carry', $stderr);
+            self::assertSame($before, (string) file_get_contents($out), 'A refusal leaves the map untouched.');
         }
-        self::assertSame($before, (string) file_get_contents($out), 'A refusal leaves the map untouched.');
+        [$exit, , $stderr] = $this->runProcess([...$scope, '--backend=structural']);
+        self::assertSame(0, $exit, $stderr);
+        self::assertStringContainsString('Repairing 1 stale file(s)', $stderr);
+        self::assertStringContainsString('#ADDED', (string) file_get_contents($out));
     }
 
     /**

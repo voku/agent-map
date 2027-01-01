@@ -4,13 +4,18 @@ declare(strict_types=1);
 
 namespace voku\AgentMap\Language;
 
+use RuntimeException;
 use voku\AgentMap\Extract\BloodSymbolExtractor;
 use voku\AgentMap\Extract\SymbolExtractor;
+use voku\AgentMap\Extract\ToolProcess;
+use voku\AgentMap\Index\AgentMapIndex;
 use voku\AgentMap\Index\FileEntry;
 use voku\AgentMap\Index\SymbolEntry;
 
-final readonly class BloodLanguage implements Language, FindsDeclarations, RenamesFunctions
+final readonly class BloodLanguage implements Language, FindsCallers, FindsDeclarations, RenamesFunctions
 {
+    private const int SECONDS = 120;
+
     public function name(): string
     {
         return 'blood';
@@ -54,6 +59,38 @@ final readonly class BloodLanguage implements Language, FindsDeclarations, Renam
     public function declarationsIn(string $source): DeclarationLines
     {
         return new BloodDeclarations($source);
+    }
+
+    public function callersOf(AgentMapIndex $index, FileEntry $file, string $name): array
+    {
+        $target = ($file->namespace === '' ? '' : $file->namespace . '.') . $name;
+        $run = ToolProcess::run(['blood', 'show', '--callers', $target, '--frozen', '--json'], '', self::SECONDS, $index->root);
+        if ($run->exitCode === null) {
+            throw new RuntimeException('`blood show --callers` did not answer: ' . $run->error . '.');
+        }
+        // For code that does not compile the exit code is 0 as well, so only the list itself is an answer.
+        $answer = json_decode($run->output, true);
+        $callers = is_array($answer) && ($answer['target'] ?? null) === $target ? $answer['callers'] ?? null : null;
+        if (!is_array($callers) || count($callers) !== ($answer['count'] ?? null)) {
+            $reason = is_array($answer) ? $answer['message'] ?? (is_array($answer['diagnostics'] ?? null) ? $answer['diagnostics'][0] ?? null : null) : null;
+            throw new RuntimeException('`blood show --callers` did not answer: '
+                . (is_string($reason) ? strtok($reason, "\n") : 'exit code ' . $run->exitCode . '.'));
+        }
+
+        $found = [];
+        foreach ($callers as $caller) {
+            if (!is_array($caller) || !is_string($caller['name'] ?? null) || !is_string($caller['file'] ?? null) || !is_int($caller['line'] ?? null)) {
+                throw new RuntimeException('`blood show --callers` has a caller without a name or a place.');
+            }
+            $found[] = [
+                'kind' => is_string($caller['kind'] ?? null) ? $caller['kind'] : 'function',
+                'name' => $caller['name'],
+                'file' => $caller['file'],
+                'line' => $caller['line'],
+            ];
+        }
+
+        return $found;
     }
 
     public function renameFunction(string $root, FileEntry $file, SymbolEntry $function, string $newName): FunctionRename

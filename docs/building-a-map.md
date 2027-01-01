@@ -110,7 +110,6 @@ Not supported in this slice:
 
 - call relations, callers/callees and types resolved by a checker: PHPStan is never handed these files, and no TypeScript program is created;
 - rename, removal, move, copy and scaffold plans: they are PHP contracts and do not publish edits for TypeScript symbols (`function-rename-plan` refuses explicitly, the others stay blocked);
-- `refresh`, `watch` and the automatic repair of a stale map on read: rebuild such a map with `build --languages=...`;
 - HTML and CSS;
 - a file with syntax errors fails the build, like a PHP parse error. Exclude files you do not want parsed with `--exclude`.
 
@@ -136,7 +135,7 @@ vendor/bin/agent-map build --root=. --paths=app --languages=blood
 
 Symbols are named `<project-relative file path>#<Name>`, with the type of a function that belongs to one: `app/field.blood#Field.insert`. A file's `namespace` is the one it declares. The backend identity contains `blood-declarations`.
 
-Not in the map: who calls what, the functions inside `trait`, `impl`, `service` and `layer`, fields, and tests. An `impl` is an `implements` of its type only when both are in one file; a trait of another file keeps its name as it is written. The plans cover PHP only, except for the rename of a function, and so does `refresh`. A file with a bracket or a string that is not closed fails the build.
+Not in the map: who calls what, the functions inside `trait`, `impl`, `service` and `layer`, fields, and tests. An `impl` is an `implements` of its type only when both are in one file; a trait of another file keeps its name as it is written. The plans cover PHP only, except for the rename of a function. A file with a bracket or a string that is not closed fails the build.
 
 To check the reader against a compiler, run `tools/blood-evidence/compare.php`. With Blood 0.0.28 and the 2,606 files of its own packages and of one application, both had the same 72,575 declarations and the same 53,452 function signatures.
 

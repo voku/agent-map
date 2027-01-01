@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace voku\AgentMap\Prepare;
 
+use InvalidArgumentException;
 use RuntimeException;
 use Throwable;
 use voku\AgentMap\Build\PhpStanSemanticAnalyzer;
@@ -15,13 +16,14 @@ use voku\AgentMap\Index\IndexReader;
 use voku\AgentMap\Index\IndexWriter;
 use voku\AgentMap\Index\SemanticScope;
 use voku\AgentMap\IO\PhpFileFinder;
+use voku\AgentMap\Language\Languages;
+use voku\AgentMap\Language\PhpLanguage;
 
 final readonly class MapPreparationService
 {
     public function __construct(
         private IndexReader $reader = new IndexReader(),
         private IndexWriter $writer = new IndexWriter(),
-        private PhpFileFinder $finder = new PhpFileFinder(),
     ) {
     }
 
@@ -56,14 +58,6 @@ final readonly class MapPreparationService
             );
         }
 
-        if (AgentMapBuilder::languagesOptionForBackend($index->backend) !== '') {
-            throw new MapPreparationException(
-                reason: 'backend_mismatch',
-                recoveryCommand: $this->rebuildCommandFor($request, $index),
-                message: $this->unsupportedLanguagesMessage($request, $index),
-            );
-        }
-
         $normalized = $this->requestForExistingBackend($request, $index);
         try {
             return $this->refresh($normalized);
@@ -72,7 +66,7 @@ final readonly class MapPreparationService
         } catch (Throwable $exception) {
             throw new MapPreparationException(
                 reason: 'refresh_failed',
-                recoveryCommand: $this->fullBuildCommand($normalized),
+                recoveryCommand: $this->rebuildCommandFor($normalized, $index),
                 message: 'Cannot prepare ' . $request->indexPath . ': ' . $exception->getMessage(),
                 previous: $exception,
             );
@@ -106,24 +100,22 @@ final readonly class MapPreparationService
             $request->root,
             sections: ['files', 'fingerprint'],
         );
-        if (AgentMapBuilder::languagesOptionForBackend($index->backend) !== '') {
-            // Refresh discovers and re-analyses PHP files only. Answering "up to date" for a map
-            // that also indexes another language would be a claim about files it never looked at.
-            throw new RuntimeException(
-                $this->unsupportedLanguagesMessage($request, $index)
-                . "\n  " . $this->rebuildCommandFor($request, $index),
-            );
-        }
         if ($request->backend === 'existing') {
             $request = $this->requestForExistingBackend($request, $index);
         }
 
-        $structural = $request->backend === 'structural';
+        $languages = $this->languagesOf($request, $index);
+        $builder = $this->builder($request, $languages);
+        $this->assertSameReaders($request, $index, $languages);
+        $structural = $request->backend === 'structural' || !$languages->has(PhpLanguage::NAME);
         $phpStanRefresh = $this->isPhpStanRefresh($request, $index);
+        // What a file of another language declares can depend on other files and on the program that reads it, so such a
+        // map is not patched: when something changed, its build runs again. Unchanged PHP still comes from the cache.
+        $rebuild = $phpStanRefresh || !$languages->isPhpOnly();
         $semanticScope = $phpStanRefresh
             ? $this->semanticScope($index, $request)
             // A refresh that patches the map adds to its recorded scope and never replaces it.
-            : SemanticScope::ofMap($index)->patchedWith(new SemanticScope([], $request->excludes, $request->scanPaths), $request->root);
+            : SemanticScope::ofMap($index)->patchedWith(new SemanticScope($rebuild && $request->pathsProvided ? $request->paths : [], $request->excludes, $request->scanPaths), $request->root);
 
         $indexed = [];
         foreach ($index->files as $file) {
@@ -142,12 +134,12 @@ final readonly class MapPreparationService
             $changed[$entry['path']] = true;
         }
 
-        $searchPaths = $phpStanRefresh
+        $searchPaths = $rebuild
             ? $semanticScope->paths
             : ($request->paths === ['.'] ? $this->indexedDirectories($index->files) : $request->paths);
         // A patched map keeps its recorded exclude rules, but a file the caller names is indexed anyway.
-        $searchExcludes = $phpStanRefresh ? $semanticScope->excludes : $request->excludes;
-        foreach ($this->finder->find($request->root, $searchPaths, $searchExcludes, $semanticScope->excludes) as $relative) {
+        $searchExcludes = $rebuild ? $semanticScope->excludes : $request->excludes;
+        foreach ((new PhpFileFinder($languages))->find($request->root, $searchPaths, $searchExcludes, $semanticScope->excludes) as $relative) {
             if (!isset($indexed[$relative])) {
                 $changed[$relative] = true;
             }
@@ -189,7 +181,7 @@ final readonly class MapPreparationService
             );
         }
 
-        if ($changed === [] && !$phpStanRefresh) {
+        if ($changed === [] && !$rebuild) {
             $fullIndex = $this->reader->readForRoot($request->indexPath, $request->root);
             $missing = [];
             foreach ($staleEntries as $entry) {
@@ -207,7 +199,7 @@ final readonly class MapPreparationService
                 backend: $fullIndex->backend,
                 files: $files,
                 // A remaining file's relation can name a symbol of a removed file: resolve as a full build would.
-                relations: $this->builder($request)->relationsOfRemainingFiles($request->root, $files, $fullIndex->relations),
+                relations: $builder->relationsOfRemainingFiles($request->root, $files, $fullIndex->relations),
                 diagnostics: array_values(array_filter(
                     $fullIndex->diagnostics,
                     static fn ($diagnostic): bool => $diagnostic->file === null || !isset($missing[$diagnostic->file]),
@@ -234,7 +226,6 @@ final readonly class MapPreparationService
             );
         }
 
-        $builder = $this->builder($request);
         if (!$phpStanRefresh && $index->backend !== $builder->backend()) {
             $structuralOnly = str_ends_with($index->backend, '+structural-only');
             throw new RuntimeException(
@@ -253,15 +244,15 @@ final readonly class MapPreparationService
             );
         }
 
-        $previous = $phpStanRefresh ? null : $this->reader->readForRoot($request->indexPath, $request->root);
+        $previous = $rebuild ? null : $this->reader->readForRoot($request->indexPath, $request->root);
         $rebuilt = $builder->build(
             $request->root,
-            $phpStanRefresh ? $semanticScope->paths : array_keys($changed),
-            $phpStanRefresh ? $semanticScope->excludes : $request->excludes,
+            $rebuild ? $semanticScope->paths : array_keys($changed),
+            $rebuild ? $semanticScope->excludes : $request->excludes,
             $structural ? null : $request->phpStanConfig,
             $structural ? null : $request->phpStanMemoryLimit,
             $previous,
-            $structural ? [] : ($phpStanRefresh ? $semanticScope->scanDirectories : $request->scanPaths),
+            $structural ? [] : ($rebuild ? $semanticScope->scanDirectories : $request->scanPaths),
         );
         $this->writer->write($rebuilt, $request->outputPath, $request->format);
 
@@ -276,7 +267,7 @@ final readonly class MapPreparationService
     }
 
     /**
-     * Fails when the existing map indexes a language refresh does not cover.
+     * Fails when the files of the existing map cannot be read the way they were.
      *
      * A watcher calls this before it starts: every later refresh would fail the same way, so
      * logging one failure and then polling forever would look like a working watch.
@@ -291,18 +282,13 @@ final readonly class MapPreparationService
         } catch (Throwable) {
             return; // An unreadable map is prepare()'s to report.
         }
-        if (AgentMapBuilder::languagesOptionForBackend($index->backend) !== '') {
-            throw new RuntimeException(
-                $this->unsupportedLanguagesMessage($request, $index)
-                . "\n  " . $this->rebuildCommandFor($request, $index),
-            );
+        if ($request->backend === 'existing') {
+            $request = $this->requestForExistingBackend($request, $index);
         }
+        $this->assertSameReaders($request, $index, $this->languagesOf($request, $index));
         // A long-running watch must refuse at start-up what every later refresh would refuse,
         // instead of failing on each change while it reports that it will retry.
-        $this->assertConfigurationProvenance(
-            $request->backend === 'existing' ? $this->requestForExistingBackend($request, $index) : $request,
-            $index,
-        );
+        $this->assertConfigurationProvenance($request, $index);
     }
 
     private function isPhpStanRefresh(MapPreparationRequest $request, AgentMapIndex $index): bool
@@ -346,15 +332,10 @@ final readonly class MapPreparationService
         }
 
         $configuration = $this->configurationToSelect($index);
-        $languagesOption = AgentMapBuilder::languagesOptionForBackend($index->backend);
         throw new MapPreparationException(
             reason: 'phpstan_config_required',
-            // Refresh covers PHP-only maps; a map indexing more languages is reproduced by its build.
-            recoveryCommand: $languagesOption === ''
-                ? $this->configuredRefreshCommand($request, $configuration)
-                : $this->fullBuildCommand($request, 'phpstan', $languagesOption, $this->semanticScope($index, $request), $configuration),
-            message: 'Cannot refresh ' . $request->indexPath . ' without --phpstan-config: ' . $state
-                . ($languagesOption === '' ? '' : ' Refresh covers PHP-only maps, so the recovery is a full build.'),
+            recoveryCommand: $this->configuredRefreshCommand($request, $configuration),
+            message: 'Cannot refresh ' . $request->indexPath . ' without --phpstan-config: ' . $state,
         );
     }
 
@@ -416,14 +397,48 @@ final readonly class MapPreparationService
         return $command;
     }
 
-    private function unsupportedLanguagesMessage(MapPreparationRequest $request, AgentMapIndex $index): string
+    /**
+     * The languages a refresh of this map reads; those of a new map when there is none that can be read.
+     */
+    public function languages(MapPreparationRequest $request): Languages
     {
-        return 'Cannot refresh ' . $request->indexPath . ': it carries backend "' . $index->backend
-            . '" and refresh, watch and prepare cover PHP-only maps.'
-            . ($index->fingerprint?->semanticScope === null && !$request->pathsProvided
-                ? ' The map does not record the paths it was built from; replace --paths below with the original build scope.'
-                : '')
-            . ' Run a full build:';
+        try {
+            return $this->languagesOf($request, $this->reader->readForRoot($request->indexPath, $request->root, sections: ['files']));
+        } catch (Throwable) {
+            return Languages::php(); // Every refresh says what is wrong with the map.
+        }
+    }
+
+    /**
+     * The languages of the map, each with who reads it here.
+     */
+    private function languagesOf(MapPreparationRequest $request, AgentMapIndex $index): Languages
+    {
+        try {
+            return ($request->known ?? Languages::known())->only(Languages::namesOfBackend($index->backend));
+        } catch (InvalidArgumentException $exception) {
+            throw new RuntimeException('Cannot refresh ' . $request->indexPath . ': ' . $exception->getMessage(), previous: $exception);
+        }
+    }
+
+    /**
+     * Another program can find something else in the same files, so a map of another language than PHP is current only for
+     * the readers it was built with. What PHP needs is checked where it is patched.
+     */
+    private function assertSameReaders(MapPreparationRequest $request, AgentMapIndex $index, Languages $languages): void
+    {
+        $backend = $this->builder($request, $languages)->backend();
+        if ($languages->isPhpOnly() || $backend === $index->backend) {
+            return;
+        }
+
+        throw new MapPreparationException(
+            reason: 'backend_mismatch',
+            recoveryCommand: $this->rebuildCommandFor($request, $index),
+            message: 'Cannot refresh ' . $request->indexPath . ': it carries backend "' . $index->backend
+                . '" and this run resolves "' . $backend . '". Run a full build:'
+                . "\n  " . $this->rebuildCommandFor($request, $index),
+        );
     }
 
     /**
@@ -439,7 +454,11 @@ final readonly class MapPreparationService
             $request,
             // A map built on an explicit or unknown PHPStan configuration is never reproduced on
             // the default one: the build names the recorded configuration, or a placeholder.
-            $explicit ? 'phpstan' : null,
+            match (true) {
+                $explicit => 'phpstan',
+                str_ends_with($index->backend, '+structural-only') => 'structural',
+                default => null,
+            },
             AgentMapBuilder::languagesOptionForBackend($index->backend),
             $this->semanticScope($index, $request),
             $explicit ? $this->configurationToSelect($index) : null,
@@ -549,17 +568,7 @@ final readonly class MapPreparationService
             );
         }
 
-        $builder = $this->builderForBackend($backend, $request);
-        if ($builder->backend() !== $index->backend) {
-            throw new MapPreparationException(
-                reason: 'backend_mismatch',
-                recoveryCommand: $this->fullBuildCommand($request),
-                message: 'Cannot refresh ' . $request->indexPath . ': it carries backend "' . $index->backend
-                    . '" and the requested run resolves "' . $builder->backend() . '".',
-            );
-        }
-
-        return new MapPreparationRequest(
+        $normalized = new MapPreparationRequest(
             root: $request->root,
             indexPath: $request->indexPath,
             outputPath: $request->outputPath,
@@ -575,22 +584,21 @@ final readonly class MapPreparationService
             phpStanMemoryLimit: $request->phpStanMemoryLimit,
             artifacts: $request->artifacts,
             includeRelationsInResult: $request->includeRelationsInResult,
+            known: $request->known,
         );
-    }
+        $languages = $this->languagesOf($request, $index);
+        $this->assertSameReaders($normalized, $index, $languages);
+        $builder = $this->builder($normalized, $languages);
+        if ($builder->backend() !== $index->backend) {
+            throw new MapPreparationException(
+                reason: 'backend_mismatch',
+                recoveryCommand: $this->fullBuildCommand($request),
+                message: 'Cannot refresh ' . $request->indexPath . ': it carries backend "' . $index->backend
+                    . '" and the requested run resolves "' . $builder->backend() . '".',
+            );
+        }
 
-    private function builderForBackend(string $backend, MapPreparationRequest $request): AgentMapBuilder
-    {
-        return match ($backend) {
-            'structural' => new AgentMapBuilder(
-                semanticAnalyzer: new StructuralOnlySemanticAnalyzer(),
-                artifacts: $request->artifacts,
-            ),
-            'phpstan' => new AgentMapBuilder(
-                semanticAnalyzer: new PhpStanSemanticAnalyzer($request->artifacts),
-                artifacts: $request->artifacts,
-            ),
-            default => $this->builder($request),
-        };
+        return $normalized;
     }
 
     private function fullBuildCommand(
@@ -687,9 +695,11 @@ final readonly class MapPreparationService
         );
     }
 
-    private function builder(MapPreparationRequest $request): AgentMapBuilder
+    private function builder(MapPreparationRequest $request, ?Languages $languages = null): AgentMapBuilder
     {
-        $semanticAnalyzer = match ($request->backend) {
+        $languages ??= Languages::php();
+        // PHPStan reads PHP alone, so without PHP a map never has its name.
+        $semanticAnalyzer = match ($languages->has(PhpLanguage::NAME) ? $request->backend : 'structural') {
             // Decided against the analysed root, as the CLI does: the builder's own default only
             // sees the PHPStan the running process lists.
             'auto', 'existing' => PhpStanSemanticAnalyzer::isAvailable($request->root)
@@ -699,10 +709,7 @@ final readonly class MapPreparationService
             'phpstan' => new PhpStanSemanticAnalyzer($request->artifacts),
         };
 
-        return new AgentMapBuilder(
-            semanticAnalyzer: $semanticAnalyzer,
-            artifacts: $request->artifacts,
-        );
+        return AgentMapBuilder::forLanguages($languages, $semanticAnalyzer, $request->artifacts);
     }
 
     /**
