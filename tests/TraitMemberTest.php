@@ -638,7 +638,8 @@ final class TraitMemberTest extends TestCase
             'another trait of the class has the new name' => ['trait More# ' . $store . ' class A# { use Saves#, More#; }', 'method:App\More#::store'],
             'an anonymous class has the new name' => ['function a#(): object { return new class { use Saves#; public function store(): int { return 2; } }; }', 'anonymous class at src/C#.php:5'],
             'an anonymous class has its own' => ['function a#(): object { return new class { use Saves#; public function save(): int { return 2; } }; }', 'anonymous class at src/C#.php:5 has its own save'],
-            'the map has the declaration of the class without the trait' => ['if (PHP_VERSION_ID > 1) { class A# {} } else { class A# { use Saves#; public function store(): int { return 2; } } }', 'App\A# is declared more than once in src/C#.php'],
+            'the map has the declaration of the class without the trait' => ['if (PHP_VERSION_ID > 1) { class A# {} } else { class A# { use Saves#; public function store(): int { return 2; } } }', 'App\A# is declared more than once, and the map has only one of the declarations: see src/C#.php'],
+            'comments in the lines that bring the trait' => ['class A# { use /* ( */ Saves# // ; {' . "\n" . ' { save as protected; } }', 'src/C#.php:5 names save'],
             'an interface outside the map asks for it' => ['class A# implements Stores { use Saves#; }', 'method:App\Stores::save'],
             'it replaces the method of a parent class outside the map' => ['class A# extends Base { use Saves#; }', 'method:App\Base::save'],
         ];

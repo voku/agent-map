@@ -50,6 +50,12 @@ final readonly class MethodRenamePlanner
         if (!str_ends_with($map->backend, '+phpstan')) {
             $blockers[] = 'Method rename requires a PHPStan-backed map so caller identity is semantic rather than textual.';
         }
+        // `new Order()` or `(string) $order` is no call of a method in the map, and no name that could be rewritten.
+        foreach ([$originalName, $replacementName] as $name) {
+            if (MagicMethod::isOne($name)) {
+                $blockers[] = sprintf('PHP itself calls a method with the name %s, so the rename would change what the program does.', $name);
+            }
+        }
 
         if ($staleEvidence !== [] || $blockers !== []) {
             return $this->result($map, $seed, $originalName, $replacementName, [$seed->id => $seed], [], $blindSpots, $staleEvidence, $blockers);

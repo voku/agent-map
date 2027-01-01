@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace voku\AgentMap\Rename;
 
-use PhpParser\Node\Name;
 use PhpParser\Node\Stmt\ClassLike;
 use PhpParser\Node\Stmt\TraitUseAdaptation\Alias;
 use PhpParser\NodeFinder;
@@ -12,7 +11,6 @@ use RuntimeException;
 use voku\AgentMap\IO\FilesystemPath;
 use voku\AgentMap\Index\AgentMapIndex;
 use voku\AgentMap\Index\ResolvedMethod;
-use voku\AgentMap\Language\PhpLanguage;
 use voku\SimplePhpParser\Parsers\PhpCodeParser;
 
 /**
@@ -83,8 +81,7 @@ final readonly class TraitMethodRename
             return [];
         }
 
-        $blockers = $this->usesOutsideTheMap($related);
-        $files = [];
+        $blockers = $files = [];
         foreach (array_keys($related) as $id) {
             $resolved = $this->map->symbolById($id);
             if ($resolved === null) {
@@ -113,7 +110,7 @@ final readonly class TraitMethodRename
             }
             // To parse takes long, so only a file that can have one of the two is parsed.
             if ((stripos($source, $originalName) === false && stripos($source, $replacementName) === false)
-                || ($anonymous === [] && preg_match('/\buse\b[^;{(]*\{/i', $source) !== 1)) {
+                || ($anonymous === [] && preg_match('/\buse\b(?:[^;{(\/#]++|' . MethodRenameRelatives::COMMENT . ')*+\{/i', $source) === 0)) {
                 continue;
             }
             foreach ((new NodeFinder())->findInstanceOf(PhpCodeParser::getAstFromString($source), ClassLike::class) as $class) {
@@ -133,54 +130,6 @@ final readonly class TraitMethodRename
         }
 
         return array_values(array_unique($blockers));
-    }
-
-    /**
-     * `if (...) { class Foo { use Saves; } } else { class Foo {} }`: the map has one of the two declarations. If that is the
-     * one without the trait, nothing says that an object of the class can have the method.
-     *
-     * @param array<string, true> $related
-     * @return list<string>
-     */
-    private function usesOutsideTheMap(array $related): array
-    {
-        $name = static fn (string $id): string => strtolower(substr($id, (int) strpos($id, ':') + 1));
-        $users = [];
-        foreach (array_keys($related) as $id) {
-            if (str_starts_with($id, 'trait:')) {
-                $users[$name($id)] = array_fill_keys(array_map($name, $this->below[$id] ?? []), true);
-            }
-        }
-
-        $blockers = [];
-        foreach ($this->map->files as $file) {
-            if ($file->language !== PhpLanguage::NAME) {
-                continue;
-            }
-            // To parse takes long, so only a file that seems to declare a type twice is parsed. A comment can speak of one.
-            $source = $this->source($file->path);
-            preg_match_all('/\b(?:class|trait|enum)\s+([A-Za-z_\x80-\xff][\w\x80-\xff]*)/i', $source, $types);
-            if (count(array_unique(array_map(strtolower(...), $types[1]))) === count($types[1])) {
-                continue;
-            }
-            foreach ((new NodeFinder())->findInstanceOf(PhpCodeParser::getAstFromString($source), ClassLike::class) as $class) {
-                $user = $class->namespacedName?->toString();
-                if ($user === null) {
-                    continue;
-                }
-                foreach ($class->getTraitUses() as $use) {
-                    foreach ($use->traits as $trait) {
-                        $resolved = $trait->getAttribute('resolvedName');
-                        $known = $users[strtolower(($resolved instanceof Name ? $resolved : $trait)->toString())] ?? null;
-                        if ($known !== null && !isset($known[strtolower($user)])) {
-                            $blockers[] = sprintf('%s is declared more than once in %s, and the map has the declaration that does not use %s.', $user, $file->path, $trait->toString());
-                        }
-                    }
-                }
-            }
-        }
-
-        return $blockers;
     }
 
     private function adapts(ClassLike $class, string $name): bool

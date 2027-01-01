@@ -154,7 +154,7 @@ PHP;
         yield 'static:: and a private method' => ['Job::name', 'takes the method of the class that runs'];
         yield 'static:: and a private method, and an anonymous child class' => ['Shift::name', 'takes the method of the class that runs'];
         yield 'the same, seen from the child class' => ['NightJob::name', 'takes the method of the class that runs'];
-        yield 'a class that is declared twice' => ['Reader::read', 'Reader is declared 2 times in src/Shop.php'];
+        yield 'a class that is declared twice' => ['Reader::read', 'Reader is declared more than once, and the map has only one of the declarations: see src/Shop.php:'];
     }
 
     #[DataProvider('neighbours')]
@@ -177,6 +177,45 @@ PHP;
         yield 'an interface of an interface without the new name' => ['Sheet::head'];
         yield 'self:: and $this-> and a private method' => ['Task::name'];
         yield 'a child class that is declared twice and has neither name' => ['Pen::write'];
+    }
+
+    /** PHPStan knows one file for the name `Order`, and the map has only the relations of that declaration. */
+    public function testASecondDeclarationIsReadForWhatItExtends(): void
+    {
+        $child = 'class Order# extends Base# { public function store(): void {} }';
+        // All in one map, since each map is a run of PHPStan. The # is the number of the case.
+        $cases = [
+            'in one file, the child first' => ['if (PHP_VERSION_ID > 1) { ' . $child . ' } else { class Order# {} }', null, 'src/A#.php'],
+            'in one file, the child last' => ['if (PHP_VERSION_ID > 1) { class Order# {} } else { ' . $child . ' }', null, 'src/A#.php'],
+            'in one file, with a comment before the name' => ['if (PHP_VERSION_ID > 1) { class Order# {} } else { class /* a */ // b' . "\n" . ' Order# extends Base# {} }', null, 'src/A#.php'],
+            'in two files, the child first' => [$child, 'class Order# {}', 'src/A#.php'],
+            'in two files, the child last' => ['class Order# {}', $child, 'src/B#.php'],
+            'in two files, and both are children' => ['class Order# extends Base# {}', $child, 'src/B#.php'],
+            'in two files, and neither is a child' => ['class Order# {}', 'class Order# { public function store(): void {} }', null],
+            'in two files, and no child has one of the names' => ['class Order# extends Base# {}', 'class Order# extends Base# { public function other(): void {} }', null],
+        ];
+        $root = sys_get_temp_dir() . '/agent-map-twice-' . bin2hex(random_bytes(6));
+        mkdir($root . '/src', 0o775, true);
+        foreach (array_values($cases) as $number => [$first, $second]) {
+            $base = ' class Base# { public function save(): int { return 1; } }';
+            foreach (['A' => $first . $base, 'B' => $second] as $file => $code) {
+                if ($code !== null) {
+                    file_put_contents($root . '/src/' . $file . $number . '.php', str_replace('#', (string) $number, "<?php\n\nnamespace Shop;\n\n" . $code . "\n"));
+                }
+            }
+        }
+        $map = (new AgentMapBuilder())->build(root: $root, paths: ['src'], excludes: []);
+
+        try {
+            foreach (array_keys($cases) as $number => $case) {
+                $place = $cases[$case][2];
+                $expected = $place === null ? [] : [sprintf('Shop\Order%1$d is declared more than once, and the map has only one of the declarations: see %2$s', $number, str_replace('#', (string) $number, $place))];
+                $blockers = (new MethodRenamePlanner())->plan($map, 'Shop\Base' . $number . '::save', 'store')->blockers;
+                self::assertSame($expected, preg_replace('/:\d+\.$/', '', $blockers), $case);
+            }
+        } finally {
+            exec('rm -rf ' . escapeshellarg($root));
+        }
     }
 
     public function testANameThatAParentClassOfPhpHasIsRefused(): void

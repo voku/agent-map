@@ -73,12 +73,13 @@ No edits are published. Blocking conditions include:
 
 - stale source/map evidence (reported separately in `stale_evidence`);
 - structural-only map without PHPStan semantic call identity;
+- an old or a new name that PHP itself calls, such as `__construct`, `__toString` or `__invoke`. `new Order()` is no call of `__construct` in the map;
 - an override/prototype outside the indexed map;
 - a `use Saves { … }` that names the old or the new name (`save as …`, `… as store`, `insteadof`), if the class shares an object with the family and the family has a method of a trait. The plan does not rewrite these lines;
 - an alias of a trait that has the old name, if a class of the family, a parent or a child of it has it. The renamed method hides it, and without the old name PHP uses it or refuses to load the class;
 - a replacement name that already collides in a related type, or with a method or alias that a trait brings. Related types are also an anonymous child class, an interface that another interface extends, and a parent class or interface of PHP itself, such as `ArrayObject`;
 - a call such as `static::save()` if `save` is private and a parent or child class has its own. Which one runs depends on the object;
-- a type of the family, or a parent or child of it, that one file declares twice (`if (…) { class Foo {} } else { class Foo {} }`) with the old or the new name. The map has only one of the two;
+- a type of the family, or a parent or child of it, that is declared twice, in one file (`if (…) { class Foo {} } else { class Foo {} }`) or in two. This counts if one of the declarations has the old or the new name, or if only the other one is a parent or child. The map has the relations of one of them;
 - a call that may target both a rename-family method and a method outside the family;
 - semantic evidence that cannot be mapped to exactly one parser identifier token;
 - overlapping edit ranges.

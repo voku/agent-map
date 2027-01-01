@@ -15,6 +15,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - `rename-plan` was `safe` if the program asks for the new name with `method_exists($order, 'store')` or `hasMethod('store')`. After the rename the answer is yes, and the code behind it runs. The plan now shows such a place (`method_name_text`, `review_required`).
 - It was `safe` too for `static::save()` on a private method if an anonymous child class has its own `save()`. This is `blocked` now, as it is for a child class with a name.
+- `rename-plan` was `safe` for most constructors. `new Order()` is no call of `__construct` in the map, so the plan only changed the declaration, and the constructor no longer ran. An old or a new name that PHP itself calls (`__construct`, `__destruct`, `__toString`, `__invoke` and the others) is `blocked` now.
+- It was `safe` if a child class is declared in two files and one of the declarations has the new name, or if it is a child only in the declaration that the map does not have. Both are `blocked` now, also with a comment between `class` and the name.
 
 ## 0.26.35 - 2027-01-01
 
