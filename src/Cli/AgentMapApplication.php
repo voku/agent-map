@@ -11,6 +11,7 @@ use voku\AgentMap\Build\StructuralOnlySemanticAnalyzer;
 use voku\AgentMap\Context\EditContextPlanner;
 use voku\AgentMap\Context\EditContextPolicy;
 use voku\AgentMap\Discovery\CallSites;
+use voku\AgentMap\Discovery\LanguageCallers;
 use voku\AgentMap\Index\AgentMapBuilder;
 use voku\AgentMap\Index\AgentMapIndex;
 use voku\AgentMap\Index\FileEntry;
@@ -18,7 +19,6 @@ use voku\AgentMap\Index\IndexReader;
 use voku\AgentMap\Index\IndexWriter;
 use voku\AgentMap\Index\RelationEntry;
 use voku\AgentMap\Index\SemanticScope;
-use voku\AgentMap\Index\SymbolEntry;
 use voku\AgentMap\IO\FilesystemPath;
 use voku\AgentMap\IO\PhpFileFinder;
 use voku\AgentMap\Language\FindsCallers;
@@ -1170,16 +1170,8 @@ final readonly class AgentMapApplication
         $reason = 'non_php_target';
         $message = null;
         if ($language instanceof FindsCallers) {
-            $name = substr($target->label, (int) strpos($target->label, '#') + 1);
             try {
-                foreach ($language->callersOf($index->root, $file->namespace, $name) as $caller) {
-                    $in = $index->file($caller['file']);
-                    $prefix = ($in->namespace ?? '') . '.';
-                    $fqn = $caller['file'] . '#' . (str_starts_with($caller['name'], $prefix) ? substr($caller['name'], strlen($prefix)) : $caller['name']);
-                    $declared = array_values(array_filter($in->symbols ?? [], static fn (SymbolEntry $symbol): bool => $symbol->fqn === $fqn))[0] ?? null;
-                    $line = $declared->lineStart ?? $caller['line'];
-                    $relations[] = RelationEntry::create($declared?->id() ?? $caller['kind'] . ':' . $fqn, 'uses', [$id], $caller['file'], $line, $declared->lineEnd ?? $line, $language->name());
-                }
+                $relations = LanguageCallers::of($index, $language, $file, $target);
                 $reason = null;
             } catch (RuntimeException $exception) {
                 $reason = 'tool_failed';

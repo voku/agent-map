@@ -8,6 +8,8 @@ use RuntimeException;
 use voku\AgentMap\Extract\BloodSymbolExtractor;
 use voku\AgentMap\Extract\SymbolExtractor;
 use voku\AgentMap\Extract\ToolProcess;
+use voku\AgentMap\Index\AgentMapIndex;
+use voku\AgentMap\Index\FileEntry;
 
 final readonly class BloodLanguage implements Language, FindsCallers, FindsDeclarations
 {
@@ -58,10 +60,10 @@ final readonly class BloodLanguage implements Language, FindsCallers, FindsDecla
         return new BloodDeclarations($source);
     }
 
-    public function callersOf(string $root, string $namespace, string $name): array
+    public function callersOf(AgentMapIndex $index, FileEntry $file, string $name): array
     {
-        $target = ($namespace === '' ? '' : $namespace . '.') . $name;
-        $run = ToolProcess::run(['blood', 'show', '--callers', $target, '--frozen', '--json'], '', self::SECONDS, $root);
+        $target = ($file->namespace === '' ? '' : $file->namespace . '.') . $name;
+        $run = ToolProcess::run(['blood', 'show', '--callers', $target, '--frozen', '--json'], '', self::SECONDS, $index->root);
         if ($run->exitCode === null) {
             throw new RuntimeException('`blood show --callers` did not answer: ' . $run->error . '.');
         }
