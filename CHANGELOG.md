@@ -14,6 +14,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - `symbols` no longer calls its answer partial (`structural_only_map`) for a map without PHP: for the other languages no other backend knows more.
 
+### Fixed
+
+- `query`, `file` and the other commands that print a declaration show the parameters of a language other than PHP as its source has them, `input: string`. Before, they were printed as PHP, `string $input`. PHP is printed as before.
+
 ## 0.26.34 - 2027-01-01
 
 ### Fixed
