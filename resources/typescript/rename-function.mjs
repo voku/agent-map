@@ -54,10 +54,15 @@ function unclearIn(program, source) {
     const found = [];
     const add = (name, why) => found.push({ start: name.getStart(source), line: source.getLineAndCharacterOfPosition(name.getStart(source)).line + 1, why });
     const isWanted = (name) => name !== undefined && (ts.isIdentifier(name) || ts.isStringLiteralLike(name)) && name.text === request.name;
+    const isFunction = (symbol) => {
+        const one = symbol !== undefined && (symbol.flags & ts.SymbolFlags.Alias) !== 0 ? checker.getAliasedSymbol(symbol) : symbol;
+
+        return declared !== null && one?.declarations?.some((each) => each.getSourceFile() === declaring && ts.getNameOfDeclaration(each) === declared) === true;
+    };
     const property = (name, symbol) => {
         if (symbol === undefined || symbol.name === '__index') {
             add(name, 'The compiler does not know this ' + request.name + ', so it can be this function.');
-        } else if (declared !== null && symbol.declarations?.some((one) => one.getSourceFile() === declaring && ts.getNameOfDeclaration(one) === declared)) {
+        } else if (isFunction(symbol)) {
             add(name, 'This is the function, and the compiler does not rename it here.');
         }
     };
@@ -80,6 +85,14 @@ function unclearIn(program, source) {
             const symbol = checker.getSymbolAtLocation(node.name);
             if (symbol === undefined || ((symbol.flags & ts.SymbolFlags.Alias) !== 0 && checker.getAliasedSymbol(symbol).declarations === undefined)) {
                 add(node.propertyName ?? node.name, 'The compiler does not find the module, so ' + request.name + ' can be this function.');
+            }
+        }
+        if (ts.isCallExpression(node) || ts.isNewExpression(node)) {
+            // `spyOn(cart, 'total')`: only TypeScript that asks for a key of the value finds an error there.
+            for (const text of (node.arguments ?? []).filter((one) => ts.isStringLiteralLike(one) && isWanted(one))) {
+                if (node.arguments.some((one) => one !== text && isFunction(checker.getPropertyOfType(checker.getApparentType(checker.getNonNullableType(checker.getTypeAtLocation(one))), request.name)))) {
+                    add(text, 'This is the name of the function as a text, and the compiler does not rename it here.');
+                }
             }
         }
         if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) && MOCKS.includes(node.expression.name.text)) {
