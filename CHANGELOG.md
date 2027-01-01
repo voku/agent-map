@@ -9,11 +9,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Added
 
 - `build --languages=blood` (also together with `php` and `typescript`) indexes the top-level declarations of `.blood` files: functions with their parameters and return type, constants, structs, enums, traits, types, services and layers, each with its lines. agent-map reads them itself, so neither the Blood compiler nor a build of the project is needed. `symbols` finds them by `insert`, `Field.insert` or `shop.form.Field`.
+- `build --languages=go,python,rust,java,kotlin` indexes the declarations of these languages with Universal Ctags, which has to be installed. `symbols` finds them like all others: `Order.Total`.
+- Any other language: `Languages::known()->with(new CtagsLanguage('ruby', ['.rb']))`, or with a command of the project that writes the same JSON lines. agent-loop takes them from `map.readers` of a project.
 
 ### Changed
 
 - `symbols` no longer calls its answer partial (`structural_only_map`) for a map without PHP: for the other languages no other backend knows more.
-
 - Everything that depends on the language of a file stands behind one interface, `voku\AgentMap\Language\Language`, and `Languages` lists what there is. PHP, TypeScript and Blood are implementations of it, and a map of them is as it was. In the fingerprint `tool_versions` (by language) replaces `typescript_version`. `SourceLanguage` stays until 0.27 for a program that was written for 0.26.33.
 - `AgentMapBuilder`: `forLanguages()` also takes a `Languages`, and the constructor takes one in place of a list of names. The argument for the TypeScript compiler is gone: it belongs to `TypeScriptLanguage`. `LanguageRoutingSymbolExtractor` is now `Language\LanguageRouter`.
 

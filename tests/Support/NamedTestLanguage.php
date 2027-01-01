@@ -48,4 +48,9 @@ final readonly class NamedTestLanguage implements Language
     {
         return true;
     }
+
+    public function missing(string $root): ?string
+    {
+        return null;
+    }
 }

@@ -82,7 +82,7 @@ final class CliBackendSelectionTest extends TestCase
         $output = (string) ob_get_clean();
 
         self::assertSame(0, $exit);
-        self::assertStringContainsString("The map is empty: no php file was found in src. agent-map reads php, typescript, blood.\n", $output);
+        self::assertStringContainsString("The map is empty: no php file was found in src. agent-map reads php, typescript, blood, go, python, rust, java, kotlin.\n", $output);
         $matches = (new SymbolFinder($this->root, (new IndexReader())->read($index)))->find('main');
         self::assertSame('empty_map', $matches->reason);
     }

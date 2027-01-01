@@ -107,7 +107,7 @@ final readonly class SymbolFinder
             $tooMany => 'too_many_files',
             $builder !== null && $builder !== BuilderDigest::current() => 'map_of_other_builder',
             // Only PHP has more to offer than this.
-            str_ends_with($this->index->backend, '+structural-only') && Languages::ofBackend($this->index->backend)->has(PhpLanguage::NAME) => 'structural_only_map',
+            str_ends_with($this->index->backend, '+structural-only') && in_array(PhpLanguage::NAME, Languages::namesOfBackend($this->index->backend), true) => 'structural_only_map',
             default => null,
         };
 

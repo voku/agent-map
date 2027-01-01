@@ -6,16 +6,19 @@ namespace voku\AgentMap\Cli;
 
 use InvalidArgumentException;
 use Throwable;
+use voku\AgentMap\Language\Languages;
 use voku\AgentMap\MapArtifactPaths;
 use voku\AgentMap\Plan\PlanCapability;
 
 /** Public routing boundary for standalone and embedded agent-map. */
 final readonly class CliApplication
 {
+    /** @param ?Languages $languages what a build can be asked for; null for what agent-map knows by itself */
     public function __construct(
         private ?string $projectRoot = null,
         private ?string $mapRoot = null,
         private string $commandPrefix = 'agent-map',
+        private ?Languages $languages = null,
     ) {
     }
 
@@ -88,6 +91,7 @@ final readonly class CliApplication
             artifacts: $artifacts,
             defaultRoot: $this->projectRoot,
             commandPrefix: $this->commandPrefix,
+            languages: $this->languages,
         ))->run($argv);
         $generalHelp = $this->isGeneralHelp($argv);
         if ($generalHelp) {

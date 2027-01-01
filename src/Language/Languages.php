@@ -9,38 +9,102 @@ use InvalidArgumentException;
 /** Some languages, always in the same order. Two of them never claim the same file. */
 final readonly class Languages
 {
+    /** Except below `src`, where a package can have such a name. */
+    private const string BUILD_OF_THE_JVM = '~^(?:(?!src/)[^/]+/)*(?:target|build|out|\.gradle)/~';
+
     /** @param non-empty-array<string, Language> $languages by name */
     private function __construct(private array $languages)
     {
     }
 
-    /** All that agent-map knows by itself. A new one is a class that implements `Language`, and a line here. */
+    /**
+     * All that agent-map knows by itself. A new one that ctags reads is a line here; one with a reader of its own is a class
+     * that implements `Language`. A project can add more `with()` its own settings.
+     */
     public static function known(): self
     {
-        return self::from([new PhpLanguage(), new TypeScriptLanguage(), new BloodLanguage()]);
+        return self::from([
+            new PhpLanguage(),
+            new TypeScriptLanguage(),
+            new BloodLanguage(),
+            new CtagsLanguage('go', ['.go']),
+            new CtagsLanguage('python', ['.py', '.pyi'], generated: '~(?:^|/)(?:\.?venv|site-packages|__pycache__|\.tox)/~'),
+            new CtagsLanguage('rust', ['.rs'], generated: '~(?:^|/)target/~'),
+            new CtagsLanguage('java', ['.java'], generated: self::BUILD_OF_THE_JVM),
+            new CtagsLanguage('kotlin', ['.kt', '.kts'], generated: self::BUILD_OF_THE_JVM),
+        ]);
+    }
+
+    /** These and the languages of a project, which replace one of the same name. */
+    public function with(Language ...$own): self
+    {
+        foreach ($own as $language) {
+            if ($language->name() === PhpLanguage::NAME) {
+                throw new InvalidArgumentException('agent-map reads PHP itself; it cannot be replaced.');
+            }
+        }
+
+        return self::from([...$this->all(), ...array_values($own)]);
     }
 
     /** @param list<string> $names */
-    public static function named(array $names): self
+    public function only(array $names): self
     {
-        $known = self::known()->languages;
-        $supported = ' Supported: ' . implode(', ', array_keys($known)) . '.';
-        $unknown = array_diff($names, array_keys($known));
+        $supported = ' Supported: ' . implode(', ', $this->names()) . '.';
+        $unknown = array_diff($names, $this->names());
         if ($unknown !== []) {
             throw new InvalidArgumentException('Unknown language: ' . implode(', ', $unknown) . '.' . $supported);
         }
-        $chosen = array_intersect_key($known, array_flip($names));
+        $chosen = array_intersect_key($this->languages, array_flip($names));
+        if ($chosen === []) {
+            throw new InvalidArgumentException('At least one language is required.' . $supported);
+        }
+        $claimed = [];
+        foreach ($chosen as $name => $language) {
+            foreach ($language->suffixes() as $suffix) {
+                foreach ($claimed as $other => $by) {
+                    if ($by !== $name && (str_ends_with($suffix, $other) || str_ends_with($other, $suffix))) {
+                        throw new InvalidArgumentException('Both ' . $by . ' and ' . $name . ' would read the files that end with ' . $suffix . '.');
+                    }
+                }
+                $claimed[$suffix] = $name;
+            }
+        }
 
-        return $chosen === [] ? throw new InvalidArgumentException('At least one language is required.' . $supported) : new self($chosen);
+        return new self($chosen);
     }
 
-    /** The languages that the backend of a map names; PHP for a backend that names none, such as that of a very old map. */
-    public static function ofBackend(string $backend): self
+    /**
+     * The languages that the backend of a map names, also those that only its project knows; PHP for a backend that names
+     * none, such as that of a very old map.
+     *
+     * @return non-empty-list<string>
+     */
+    public static function namesOfBackend(string $backend): array
     {
-        $parts = explode('+', $backend);
-        $named = array_filter(self::known()->languages, static fn (Language $language): bool => in_array($language->backend(), $parts, true));
+        $names = [];
+        foreach (self::known()->languages as $name => $language) {
+            $names[$language->backend()] = $name;
+        }
+        $found = [];
+        foreach (explode('+', $backend) as $part) {
+            $name = $names[$part] ?? CtagsLanguage::nameOf($part);
+            if ($name !== null) {
+                $found[] = $name;
+            }
+        }
 
-        return $named === [] ? self::php() : new self($named);
+        return $found === [] ? [PhpLanguage::NAME] : $found;
+    }
+
+    /**
+     * The option that builds a map with these languages again, with a space before it; empty for PHP alone.
+     *
+     * @param list<string> $names
+     */
+    public static function option(array $names): string
+    {
+        return $names === [PhpLanguage::NAME] ? '' : ' --languages=' . implode(',', $names);
     }
 
     public static function php(): self
@@ -104,11 +168,5 @@ final readonly class Languages
     public function backend(): string
     {
         return implode('+', array_map(static fn (Language $language): string => $language->backend(), $this->all()));
-    }
-
-    /** The option that builds a map with these languages again, with a space before it; empty for PHP alone. */
-    public function option(): string
-    {
-        return $this->isPhpOnly() ? '' : ' --languages=' . implode(',', $this->names());
     }
 }

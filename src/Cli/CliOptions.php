@@ -64,6 +64,7 @@ final readonly class CliOptions
         ?MapArtifactPaths $artifacts = null,
         ?string $defaultRoot = null,
         string $commandPrefix = 'agent-map',
+        ?Languages $known = null,
     ): self {
         $command = array_shift($tokens);
         if ($command === null || $command === '') {
@@ -236,7 +237,7 @@ final readonly class CliOptions
         if ($values['backend'] === 'existing' && !in_array($command, ['refresh', 'watch'], true)) {
             throw new InvalidArgumentException('--backend=existing is only supported on refresh and watch.');
         }
-        $languages = Languages::named(self::splitList($values['languages']));
+        $languages = ($known ?? Languages::known())->only(self::splitList($values['languages']));
         if (!$languages->has(PhpLanguage::NAME)) {
             // PHPStan is the semantic backend of PHP files only. Without PHP in scope there is
             // nothing it could analyse, so the map must not carry its identity.

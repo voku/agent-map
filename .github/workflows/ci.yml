@@ -27,10 +27,13 @@ jobs:
           node-version: '26'
           package-manager-cache: false
       - run: npm ci --ignore-scripts
+      # Reads Go, Python, Rust, Java and Kotlin in the tests.
+      - run: sudo apt-get update && sudo apt-get install --yes universal-ctags
       - run: composer install --no-interaction --prefer-dist
       - run: composer ci
         env:
           AGENT_MAP_REQUIRE_TYPESCRIPT: '1'
+          AGENT_MAP_REQUIRE_CTAGS: '1'
 
   structural-without-phpstan:
     runs-on: ubuntu-latest

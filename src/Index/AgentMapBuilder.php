@@ -61,7 +61,7 @@ final readonly class AgentMapBuilder
         return new self(
             semanticAnalyzer: $semanticAnalyzer,
             artifacts: $artifacts,
-            languages: $languages instanceof Languages ? $languages : Languages::named($languages),
+            languages: $languages instanceof Languages ? $languages : Languages::known()->only($languages),
         );
     }
 
@@ -85,7 +85,7 @@ final readonly class AgentMapBuilder
      */
     public static function languagesOptionForBackend(string $backend): string
     {
-        return Languages::ofBackend($backend)->option();
+        return Languages::option(Languages::namesOfBackend($backend));
     }
 
     /**
@@ -96,7 +96,7 @@ final readonly class AgentMapBuilder
      */
     public static function languagesForBackend(string $backend): array
     {
-        return Languages::ofBackend($backend)->names();
+        return Languages::namesOfBackend($backend);
     }
 
     /**
