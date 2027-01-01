@@ -12,6 +12,8 @@ use RecursiveIteratorIterator;
 use SplFileInfo;
 use voku\AgentMap\Build\StructuralOnlySemanticAnalyzer;
 use voku\AgentMap\Cli\AgentMapApplication;
+use voku\AgentMap\Extract\ToolProcess;
+use voku\AgentMap\Extract\TypeScriptSymbolExtractor;
 use voku\AgentMap\Index\AgentMapBuilder;
 use voku\AgentMap\Index\IndexReader;
 use voku\AgentMap\Index\IndexWriter;
@@ -47,6 +49,7 @@ final class CallersOfEveryLanguageTest extends TestCase
     protected function tearDown(): void
     {
         putenv('PATH=' . $this->path);
+        putenv(TypeScriptSymbolExtractor::TYPESCRIPT_PATH_ENV);
         $files = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($this->root, FilesystemIterator::SKIP_DOTS), RecursiveIteratorIterator::CHILD_FIRST);
         /** @var SplFileInfo $file */
         foreach ($files as $file) {
@@ -122,6 +125,52 @@ final class CallersOfEveryLanguageTest extends TestCase
         self::assertFileDoesNotExist($this->root . '/asked');
     }
 
+    public function testTypeScriptNamesEveryUseWithTheDeclarationAroundIt(): void
+    {
+        $this->typeScriptProject();
+
+        [$exit, $answer] = $this->ask('callers', 'total');
+        self::assertSame(0, $exit, (string) json_encode($answer));
+        self::assertTrue($answer['call_edges']);
+        self::assertSame([
+            // In a package with a configuration and a path of its own.
+            ['function:admin/report.ts#report', 'admin/report.ts', 3],
+            ['method:web/cart.ts#Cart::sum', 'web/cart.ts', 8],
+            // A re-export is where others get it from. The local list and the imports are no uses.
+            ['file:web/index.ts', 'web/index.ts', 1],
+            ['function:web/page.ts#page', 'web/page.ts', 5],
+            ['function:web/page.ts#page', 'web/page.ts', 6],
+            // Outside every declaration, in JavaScript.
+            ['file:web/start.js', 'web/start.js', 3],
+        ], self::places($answer));
+
+        [, $member] = $this->ask('callers', 'Cart::sum');
+        self::assertSame([['function:web/page.ts#page', 'web/page.ts', 7]], self::places($member));
+        [, $type] = $this->ask('callers', 'Cart');
+        self::assertSame([['function:web/page.ts#page', 'web/page.ts', 7]], self::places($type));
+        [$exit, $unused] = $this->ask('callers', 'page');
+        self::assertSame([1, true], [$exit, $unused['call_edges']]);
+        self::assertSame('non_php_target', $this->ask('callees', 'page')[1]['call_edges_unknown_reason']);
+    }
+
+    public function testTypeScriptWithoutAWholeAnswerIsNeverNobody(): void
+    {
+        $this->typeScriptProject();
+        // Without the configuration the import of `@web/cart` leads nowhere.
+        $this->put('admin/tsconfig.json', '{"extends": "./gone.json"}');
+        $answer = $this->ask('callers', 'total')[1];
+        self::assertSame([false, 'tool_failed'], [$answer['call_edges'], $answer['call_edges_unknown_reason']]);
+        self::assertStringStartsWith('TypeScript did not answer: admin/tsconfig.json could not be read: ', $answer['call_edges_message']);
+
+        foreach (['typescript-7' => 'gives no complete list of uses', 'nowhere' => 'could not be loaded'] as $compiler => $message) {
+            putenv(TypeScriptSymbolExtractor::TYPESCRIPT_PATH_ENV . '=' . dirname(__DIR__) . '/node_modules/' . $compiler);
+            [$exit, $answer] = $this->ask('callers', 'total');
+            self::assertSame([1, false, 'tool_failed'], [$exit, $answer['call_edges'], $answer['call_edges_unknown_reason']]);
+            self::assertStringStartsWith('TypeScript did not answer: ', $answer['call_edges_message']);
+            self::assertStringContainsString($message, $answer['call_edges_message']);
+        }
+    }
+
     public function testANameThatSeveralDeclarationsHaveListsThem(): void
     {
         $this->blood(self::ANSWER);
@@ -132,6 +181,38 @@ final class CallersOfEveryLanguageTest extends TestCase
         $stderr = (string) shell_exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(dirname(__DIR__) . '/bin/agent-map') . ' callers total --root=' . escapeshellarg($this->root) . ' --index=' . escapeshellarg($this->root . '/map.json') . ' 2>&1');
 
         self::assertStringContainsString('Several declarations have the name total: app/shop.blood#total (app/shop.blood #L3), app/till.blood#total (app/till.blood #L3)', $stderr);
+    }
+
+    private function typeScriptProject(): void
+    {
+        $compiler = dirname(__DIR__) . '/node_modules/typescript';
+        if (ToolProcess::find('node') === null || !is_file($compiler . '/package.json')) {
+            getenv('AGENT_MAP_REQUIRE_TYPESCRIPT') === '1' ? self::fail('TypeScript is missing.') : self::markTestSkipped('Run `npm ci`.');
+        }
+        putenv(TypeScriptSymbolExtractor::TYPESCRIPT_PATH_ENV . '=' . $compiler);
+        // As a new Vite project has it: this file only refers to the one with the files.
+        $this->put('web/tsconfig.json', '{"files": [], "references": [{"path": "./tsconfig.app.json"}]}');
+        $this->put('web/tsconfig.app.json', '{"compilerOptions": {"module": "ESNext", "moduleResolution": "bundler", "composite": true, "types": []}, "include": ["*.ts"]}');
+        $this->put('admin/tsconfig.json', '{"compilerOptions": {"module": "ESNext", "moduleResolution": "bundler", "types": [], "paths": {"@web/*": ["../web/*"]}}}');
+        $this->put('web/cart.ts', "function total(price: number): number {\n    return price;\n}\n\nexport class Cart {\n    /** See {@link total}. */\n    sum(): number {\n        return total(1);\n    }\n}\nexport { total };\n");
+        $this->put('web/index.ts', "export { total } from './cart';\nexport * from './cart';\n");
+        $this->put('web/page.ts', "import { total as all, Cart } from './cart';\nimport * as shop from './index';\n\nexport function page(): number {\n    const one = all(1);\n    const two = shop.total(2);\n    return one + two + new Cart().sum();\n}\n");
+        $this->put('web/start.js', "import { total } from './cart';\n\ntotal(3);\n");
+        $this->put('admin/report.ts', "import { total } from '@web/cart';\n\nexport const report = (): number => total(4);\n");
+        $this->put('admin/other.ts', "export function other(): number {\n    const total = (): number => 1;\n    return total();\n}\n");
+        $builder = AgentMapBuilder::forLanguages(Languages::known()->only(['typescript']), new StructuralOnlySemanticAnalyzer());
+        (new IndexWriter())->write($builder->build($this->root, ['web', 'admin'], []), $this->root . '/map.json', 'json');
+        IndexReader::clearCache();
+    }
+
+    /**
+     * @param array<string, mixed> $answer
+     *
+     * @return array<mixed>
+     */
+    private static function places(array $answer): array
+    {
+        return array_map(static fn (array $one): array => [$one['source_id'], $one['file'], $one['line_start']], $answer['relations']);
     }
 
     /** @return array{int, array<string, mixed>} */

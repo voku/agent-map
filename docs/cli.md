@@ -27,7 +27,11 @@ vendor/bin/agent-map callees 'App\Service\UserService::save'
 
 Both need a PHPStan-backed map, and PHPStan records call edges for PHP only. On a structural-only map they print "No call edges: this map was built structural-only", and for a TypeScript/JavaScript target "No call edges: the map records call edges for PHP code only", instead of `No matches` (JSON: `"call_edges": false` with `"call_edges_unknown_reason"` `structural_only` or `non_php_target`); see [scoped silence](when-to-use.md#when-not-to-use-it).
 
-For Blood, `callers` asks the compiler (`blood show --callers`) about the files as they are now: functions, types and constants, each with every function, type and test that uses it (`"kind": "uses"`, with the place of the declaration that uses it, not of the use). It takes as long as the compiler needs for the project. Without `blood` on `PATH`, or for code that does not compile, the callers are unknown (`"call_edges_unknown_reason": "tool_failed"`, the reason in `call_edges_message`), never none.
+For TypeScript and JavaScript, `callers` asks the compiler of the project, version 6 or older, for every use in these files (`"kind": "uses"`, with the line of the use and the declaration around it, or the file). It follows renamed imports, re-exports and the paths of every `tsconfig.json`; imports are not listed. Uses in other files, such as `.vue`, `.svelte` or a template, are not found, and neither are those behind an import that only a bundler can resolve. TypeScript 7 has no such answer for other programs yet.
+
+For Blood, `callers` asks the compiler (`blood show --callers`) about the files as they are now: functions, types and constants, each with every function, type and test that uses it (`"kind": "uses"`, with the place of the declaration that uses it, not of the use).
+
+Both run when you ask, not with the build, and need seconds in a project of some hundred files. Without the compiler, for Blood code that does not compile and for a `tsconfig.json` that cannot be read, the callers are unknown (`"call_edges_unknown_reason": "tool_failed"`, the reason in `call_edges_message`), never none.
 
 Both list at most `--limit` relations (default 20). The rest are counted, not dropped silently: text output ends with `... N more not shown; raise --limit to list them`, and JSON carries `relations_omitted` with the `limit` that applied.
 

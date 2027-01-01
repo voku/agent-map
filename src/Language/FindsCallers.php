@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace voku\AgentMap\Language;
 
 use RuntimeException;
+use voku\AgentMap\Index\AgentMapIndex;
+use voku\AgentMap\Index\FileEntry;
 
 /**
  * A language with a tool that knows who uses a declaration. The map holds no such relations for a language other than PHP,
@@ -13,13 +15,16 @@ use RuntimeException;
 interface FindsCallers
 {
     /**
-     * Every declaration of the project that uses the one of this name, each once.
+     * Every use of a declaration in this project.
      *
-     * @param string $namespace as the map has it for the file
+     * A tool that only knows which declaration uses it gives the `name` of that one, with the namespace of its file and a
+     * dot before it, and the place of that declaration. Otherwise `name` is null and the place is that of the use.
      *
-     * @return list<array{kind: string, name: string, file: string, line: int}> `name` with the namespace of its file and a dot before it
+     * @param string $name as the map has it: `total`, or `Cart::total` for a member
+     *
+     * @return list<array{file: string, line: int, kind: ?string, name: ?string}>
      *
      * @throws RuntimeException with the reason when the tool is missing or gives no whole answer: never an empty list instead
      */
-    public function callersOf(string $root, string $namespace, string $name): array;
+    public function callersOf(AgentMapIndex $index, FileEntry $file, string $name): array;
 }
