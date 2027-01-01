@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- `rename-plan` is `review_required`, and no longer `safe`, if a mock or a reflection call names the method as a text, such as `$mock->method('save')`, `onlyMethods(['save'])` or `new ReflectionMethod($o, 'save')`. The rename does not change the text, and the test fails afterwards. `blind_spots` has every such place, with the kind `method_name_text`. A place that is about an unrelated class is left out if the map or the call says which class it is.
 - `rename-plan` and `method-removal-plan` parse only the files whose text can name the method, and each of them once for this search. Before, `rename-plan` parsed every PHP file of the map twice for every method of the family, which was more than 90 % of its time. The plans are the same.
 
 ## 0.26.31 - 2026-12-31

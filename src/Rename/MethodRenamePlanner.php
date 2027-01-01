@@ -217,6 +217,8 @@ final readonly class MethodRenamePlanner
             }
         }
 
+        $blindSpots = [...$blindSpots, ...(new MethodNameTextFinder($map))->find($originalName, $this->typesWithACommonObject($map, $family, $anonymous))];
+
         $edits = $this->uniqueSortedEdits($edits);
         $blockers = [...$blockers, ...$this->overlapBlockers($edits)];
         $blockers = array_values(array_unique($blockers));
@@ -394,6 +396,34 @@ final readonly class MethodRenamePlanner
         sort($blockers, SORT_STRING);
 
         return $blockers;
+    }
+
+    /**
+     * The types of the family, all below them, and all above those: an object of the family can be any of these.
+     *
+     * @param array<string, ResolvedMethod> $family
+     * @param array<string, array{path: string, line_start: int, line_end: int}> $anonymous
+     * @return array<string, true>
+     */
+    private function typesWithACommonObject(AgentMapIndex $map, array $family, array $anonymous): array
+    {
+        $types = [];
+        foreach ($family as $method) {
+            $types[$method->owner->id()] = true;
+        }
+        foreach (array_keys($anonymous) as $anonymousId) {
+            $types['class:' . AnonymousMethod::ownerFqn($anonymousId)] = true;
+        }
+        foreach ([true, false] as $below) {
+            do {
+                $known = count($types);
+                foreach (['extends', 'implements', 'uses_trait'] as $kind) {
+                    $types = $this->follow($map, $types, $kind, toSource: $below);
+                }
+            } while (count($types) !== $known);
+        }
+
+        return $types;
     }
 
     /**
