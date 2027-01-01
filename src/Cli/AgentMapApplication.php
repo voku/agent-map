@@ -1278,9 +1278,9 @@ final readonly class AgentMapApplication
         $this->assertGitWorkTreeRoot($root);
 
         $files = [
-            ...$this->gitChangedFiles($root, ['diff', '-z', '--name-only', $base . '...HEAD'], true),
-            ...$this->gitChangedFiles($root, ['diff', '-z', '--name-only']),
-            ...$this->gitChangedFiles($root, ['diff', '-z', '--cached', '--name-only']),
+            ...$this->gitChangedFiles($root, ['diff', '-z', '--no-renames', '--name-only', $base . '...HEAD'], true),
+            ...$this->gitChangedFiles($root, ['diff', '-z', '--no-renames', '--name-only']),
+            ...$this->gitChangedFiles($root, ['diff', '-z', '--no-renames', '--cached', '--name-only']),
             ...$this->gitChangedFiles($root, ['ls-files', '-z', '--others', '--exclude-standard']),
         ];
 

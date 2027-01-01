@@ -217,6 +217,13 @@ PHP);
         self::assertStringContainsString("src/new.blood\n  not indexed", $both);
         self::assertStringNotContainsString('notes.md', $both);
         self::assertStringNotContainsString('.blood', $changed('php'));
+
+        // Git calls this a rename, and would name only a file that no language reads.
+        $this->git(['checkout', '--', 'src/EvidenceValidator.php']);
+        $this->git(['mv', 'src/EvidenceValidator.php', 'src/EvidenceValidator.txt']);
+        $renamed = $this->runApp(['agent-map', 'changed', '--index=' . $this->root . '/map.json', '--base=main'])['output'];
+        self::assertStringContainsString('src/EvidenceValidator.php', $renamed);
+        self::assertStringNotContainsString('.txt', $renamed);
     }
 
     public function testRelatedSkipsSymbolLessMentionFiles(): void
