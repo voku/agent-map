@@ -76,6 +76,21 @@ PHP);
         self::assertNotSame([], $plan->edits, 'the edits that are known are still published');
     }
 
+    /** Before the rename there is no method `charge`. After it there is one, and the code behind the question runs. */
+    public function testAQuestionForTheNewNameIsShown(): void
+    {
+        $plan = $this->plan(<<<'PHP'
+        method_exists($anything, 'charge');
+        (new \ReflectionClass(Card::class))->hasMethod('charge');
+        method_exists(Invoice::class, 'charge'); // another class
+        $mock->method('charge'); // no mock can have a method that the class does not have
+PHP);
+
+        self::assertSame(MethodRenamePlan::STATUS_REVIEW_REQUIRED, $plan->status);
+        self::assertSame(['1 method_exists()', '2 hasMethod()'], $this->texts($plan));
+        self::assertStringContainsString('asks for a method called charge', $plan->blindSpots[0]->message);
+    }
+
     /** A file is parsed only if its text has one of the calls, and none of these is written as usual. */
     public function testACallIsFoundHoweverItIsWritten(): void
     {

@@ -16,6 +16,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - The warning about a stale map named a `build` without the paths and languages of the map, which would have replaced it by another one. It names `refresh` now, which takes them from the map.
 
+## 0.26.36 - 2027-01-01
+
+### Changed
+
+- `rename-plan` renames a method of a trait. It was always `blocked`. The methods of the classes that use the trait go with it, and those that an interface or a parent class has for the same call, so that a class never keeps one of them under the old name. It is still `blocked` if `use Saves { save as …; }` or `insteadof` names the method, if a class that uses the trait has the new name already, if one file declares such a class twice and the map has the declaration without the trait, or if an interface or a parent class outside the map has the method.
+- A method that hides one of a trait is renamed together with it. This was `blocked` too.
+
+### Fixed
+
+- `rename-plan` was `safe` if the program asks for the new name with `method_exists($order, 'store')` or `hasMethod('store')`. After the rename the answer is yes, and the code behind it runs. The plan now shows such a place (`method_name_text`, `review_required`).
+- It was `safe` too for `static::save()` on a private method if an anonymous child class has its own `save()`. This is `blocked` now, as it is for a child class with a name.
+- `rename-plan` was `safe` for most constructors. `new Order()` is no call of `__construct` in the map, so the plan only changed the declaration, and the constructor no longer ran. An old or a new name that PHP itself calls (`__construct`, `__destruct`, `__toString`, `__invoke` and the others) is `blocked` now.
+- It was `safe` if a child class is declared in two files and one of the declarations has the new name, or if it is a child only in the declaration that the map does not have. Both are `blocked` now, also with a comment between `class` and the name.
+
 ## 0.26.35 - 2027-01-01
 
 ### Added
