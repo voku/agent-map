@@ -9,6 +9,7 @@ use voku\AgentMap\Build\PhpStanSemanticAnalyzer;
 use voku\AgentMap\Build\SemanticAnalysisResult;
 use voku\AgentMap\Build\SemanticAnalyzer;
 use voku\AgentMap\Build\StructuralOnlySemanticAnalyzer;
+use voku\AgentMap\Extract\BloodSymbolExtractor;
 use voku\AgentMap\Extract\LanguageRoutingSymbolExtractor;
 use voku\AgentMap\Extract\PhpStringLiteral;
 use voku\AgentMap\Extract\ProjectRootAware;
@@ -31,6 +32,7 @@ final readonly class AgentMapBuilder
     private const STRUCTURAL_BACKENDS = [
         SourceLanguage::PHP => 'simple-php-code-parser',
         SourceLanguage::TYPESCRIPT => 'typescript-compiler',
+        SourceLanguage::BLOOD => 'blood-declarations',
     ];
 
     private SemanticAnalyzer $semanticAnalyzer;
@@ -62,7 +64,8 @@ final readonly class AgentMapBuilder
      * A builder that indexes exactly the given languages.
      *
      * `['php']` is the plain default builder. Enabling `typescript` adds the TypeScript/JavaScript
-     * suffixes to the finder and routes those files to the TypeScript compiler extractor.
+     * suffixes to the finder and routes those files to the TypeScript compiler extractor; `blood`
+     * does the same for `.blood` files, which agent-map reads itself.
      *
      * @param list<string> $languages
      * @param string|null $typeScriptPath explicit `typescript` package directory, used when the
@@ -209,10 +212,10 @@ final readonly class AgentMapBuilder
             }
 
             $sourceHashes[$relative] = $sha256;
-            // Only PHP symbols are a function of the file's own bytes. A TypeScript symbol's
+            // PHP and Blood symbols are a function of the file's own bytes. A TypeScript symbol's
             // extends/implements identity also depends on the files its imports resolve to, so a
             // hash-keyed cache entry could go stale without the file changing.
-            $symbols = self::languageOf($relative) === SourceLanguage::PHP
+            $symbols = self::languageOf($relative) !== SourceLanguage::TYPESCRIPT
                 ? $this->cachedSymbols($cache, $relative, $sha256)
                 : null;
             if ($symbols === null) {
@@ -245,14 +248,22 @@ final readonly class AgentMapBuilder
             $sha256 = $sourceHashes[$relative];
             $symbols = $cachedSymbols[$relative];
             $language = self::languageOf($relative);
+            if ($language !== SourceLanguage::TYPESCRIPT) {
+                $nextCache[$relative] = [
+                    'sha256' => $sha256,
+                    'symbols' => array_map(static fn (SymbolEntry $symbol): array => $symbol->toArray(), $symbols),
+                ];
+            }
 
             if ($language !== SourceLanguage::PHP) {
                 $directory = dirname($relative);
                 $structuralFiles[] = new FileEntry(
                     path: $relative,
                     sha256: 'sha256:' . $sha256,
-                    // A module has no declared namespace; its directory is the nearest equivalent.
-                    namespace: $directory === '.' ? '' : $directory,
+                    // A TypeScript module has no declared namespace; its directory is the nearest equivalent.
+                    namespace: $language === SourceLanguage::BLOOD
+                        ? BloodSymbolExtractor::namespaceOf((string) file_get_contents($realRoot . '/' . $relative))
+                        : ($directory === '.' ? '' : $directory),
                     symbols: $symbols,
                     semanticStatus: 'pending',
                     language: $language,
@@ -261,11 +272,6 @@ final readonly class AgentMapBuilder
             }
 
             $phpRelatives[] = $relative;
-            $nextCache[$relative] = [
-                'sha256' => $sha256,
-                'symbols' => array_map(static fn (SymbolEntry $symbol): array => $symbol->toArray(), $symbols),
-            ];
-
             $structuralFiles[] = new FileEntry(
                 path: $relative,
                 sha256: 'sha256:' . $sha256,

@@ -16,6 +16,8 @@ final class SourceLanguage
     /** TypeScript and JavaScript: one syntax-only extractor covers both. */
     public const TYPESCRIPT = 'typescript';
 
+    public const BLOOD = 'blood';
+
     /**
      * File name suffixes per language, in canonical language order.
      *
@@ -24,6 +26,7 @@ final class SourceLanguage
     public const EXTENSIONS = [
         self::PHP => PhpFileFinder::EXTENSIONS,
         self::TYPESCRIPT => ['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs'],
+        self::BLOOD => ['.blood'],
     ];
 
     /**

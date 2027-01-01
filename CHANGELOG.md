@@ -4,6 +4,16 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## Unreleased
+
+### Added
+
+- `build --languages=blood` (also together with `php` and `typescript`) indexes the top-level declarations of `.blood` files: functions with their parameters and return type, constants, structs, enums, traits, types, services and layers, each with its lines. agent-map reads them itself, so neither the Blood compiler nor a build of the project is needed. `symbols` finds them by `insert`, `Field.insert` or `shop.form.Field`.
+
+### Changed
+
+- `symbols` no longer calls its answer partial (`structural_only_map`) for a map without PHP: for the other languages no other backend knows more.
+
 ## 0.26.34 - 2027-01-01
 
 ### Fixed

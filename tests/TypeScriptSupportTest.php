@@ -567,7 +567,7 @@ final class TypeScriptSupportTest extends TestCase
         }
 
         $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage('Unknown language: rust. Supported: php, typescript.');
+        $this->expectExceptionMessage('Unknown language: rust. Supported: php, typescript, blood.');
         CliOptions::parse(['build', '--root=' . $this->root, '--languages=php,rust']);
     }
 
