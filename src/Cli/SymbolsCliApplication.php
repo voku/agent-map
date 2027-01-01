@@ -70,6 +70,7 @@ final readonly class SymbolsCliApplication
         return 'Usage: ' . $this->commandPrefix . " symbols <name> [--root=.] [--index=PATH] [--limit=20] [--format=text|json|markdown|toon] [--json]\n\n"
             . "Find types, functions, methods, properties and constants by a part of their name, best match first:\n"
             . "UserService, userserv, the capitals US or UsSe, App\\Service\\User, or UserService::find for a member.\n"
+            . "In Blood also Field.insert, or a name behind its namespace: shop.form.Field.\n"
             . "Lines are read from the current text. A declaration written after the last build is missing, and so is one in a\n"
             . "file that is not valid PHP at the moment. TypeScript and JavaScript files that changed since are not parsed again: the\n"
             . "line is the nearest that declares the name, for a method in its class. For an overloaded method it can be another signature.\n"

@@ -103,11 +103,13 @@ final readonly class OutputFormatter
         $php = !str_contains($symbol->fqn, '#');
 
         return array_map(static function (ParameterEntry $parameter) use ($php): string {
-            $type = $parameter->displayType() ?? '';
+            if ($php) {
+                return $parameter->display();
+            }
+            // Blood writes how a value is handed over before the name.
+            preg_match('~\A((?:(?:mut|move|view|linear) )*+)(.*)\z~s', $parameter->displayType() ?? '', $blood);
 
-            return $php
-                ? $parameter->display()
-                : ($parameter->variadic ? '...' : '') . $parameter->name . ($type === '' ? '' : ': ' . $type);
+            return ($parameter->variadic ? '...' : '') . ($blood[1] ?? '') . $parameter->name . (($blood[2] ?? '') === '' ? '' : ': ' . $blood[2]);
         }, $parameters);
     }
 

@@ -6,9 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+### Added
+
+- `build --languages=blood` (also together with `php` and `typescript`) indexes the top-level declarations of `.blood` files: functions with their parameters and return type, constants, structs, enums, traits, types, services and layers, each with its lines. agent-map reads them itself, so neither the Blood compiler nor a build of the project is needed. `symbols` finds them by `insert`, `Field.insert` or `shop.form.Field`.
+
+### Changed
+
+- `symbols` no longer calls its answer partial (`structural_only_map`) for a map without PHP: for the other languages no other backend knows more.
+
 ### Fixed
 
-- `query`, `file` and the other commands that print a declaration show the parameters of TypeScript and JavaScript as the source has them, `input: string`. Before, they were printed as PHP, `string $input`. PHP is printed as before.
+- `query`, `file` and the other commands that print a declaration show the parameters of a language other than PHP as its source has them, `input: string`. Before, they were printed as PHP, `string $input`. PHP is printed as before.
 
 ## 0.26.33 - 2027-01-01
 

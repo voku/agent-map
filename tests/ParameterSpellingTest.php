@@ -6,6 +6,7 @@ namespace voku\AgentMap\Tests;
 
 use PHPUnit\Framework\TestCase;
 use voku\AgentMap\Cli\OutputFormatter;
+use voku\AgentMap\Extract\BloodSymbolExtractor;
 use voku\AgentMap\Index\MethodEntry;
 use voku\AgentMap\Index\ParameterEntry;
 use voku\AgentMap\Index\SymbolEntry;
@@ -30,5 +31,8 @@ final class ParameterSpellingTest extends TestCase
         $typeScript = $payload('src/matcher.ts#Matcher');
         self::assertSame(['input: string', '...rest'], $typeScript['params']);
         self::assertSame($typeScript['params'], $typeScript['methods'][0]['params']);
+
+        $blood = BloodSymbolExtractor::symbols('fn Field.insert(mut f: Field, text: str, move rest: Vec<u8>) { }', 'app/field.blood')[0];
+        self::assertSame(['mut f: Field', 'text: str', 'move rest: Vec<u8>'], (new OutputFormatter())->symbolPayload($blood)['params']);
     }
 }
