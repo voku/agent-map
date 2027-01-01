@@ -32,8 +32,9 @@ read the same list, so an advertised contract is always routable:
 vendor/bin/agent-map plan-capabilities --format=json
 ```
 
-`function-rename-plan` also plans functions of Blood, on a map with `--languages=blood`. Blood's own `blood rewrite` finds the
-places there, see [Blood](building-a-map.md#rename-a-function).
+`function-rename-plan` also plans functions of other languages, on a map with them. Their own tool finds the places there:
+`blood rewrite` for [Blood](building-a-map.md#rename-a-function), the compiler's language service for
+[TypeScript and JavaScript](building-a-map.md#rename-a-function-of-typescript-or-javascript).
 
 See [class rename](class-rename.md) and [method rename](method-rename.md) for the full
 evidence, status and mutation-host validation semantics.

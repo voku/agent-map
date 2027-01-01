@@ -12,6 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `MapPreparationRequest` takes the languages a project adds (`known`).
 - `callers` names who uses a declaration in Blood, TypeScript and JavaScript. It asks the compiler about the files as they are now: `blood show --callers`, or the language service of the project's TypeScript up to version 6. When the compiler is missing or gives no whole answer, the callers are unknown (`tool_failed`, with the reason), never none. Another language gets this by implementing `FindsCallers`.
 - `function-rename-plan` plans the rename of a Blood function. The places are those that Blood's own `blood rewrite` finds in a temporary copy, also for a private function, for which the command finds nothing by itself. Everything that Blood only notes, such as a new name that is taken already, is `blocked`, and so is the entry point of a package. `non_php_references` lists the comments, strings and Markdown documents that keep the old name.
+- `function-rename-plan` plans the rename of a TypeScript or JavaScript function with the compiler of the project, up to version 6. It is `blocked` when the new name would mean something else or brings an error, and `review_required` for uses that the compiler cannot see: on a value of the type `any`, in the mock of a module, and in a `.vue`, `.svelte`, `.astro` or `.html` file.
 
 ### Fixed
 

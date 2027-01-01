@@ -54,6 +54,22 @@ final class ScriptDeclarations implements DeclarationLines
         $this->tokens = [];
     }
 
+    /** @return list<int> the bytes at which the name stands in a comment or a string, also in the code of a template */
+    public static function mentions(string $source, string $name): array
+    {
+        preg_match_all(self::TOKENS, $source, $matches, PREG_OFFSET_CAPTURE);
+        $found = [];
+        foreach ($matches[0] ?? [] as [$text, $offset]) {
+            if (preg_match('~\A(?:[\w$@#\x80-\xff]|.\z)~s', $text) !== 1 && preg_match_all('~(?<![\w$])' . preg_quote($name, '~') . '(?![\w$])~', $text, $names, PREG_OFFSET_CAPTURE) > 0) {
+                foreach ($names[0] as [, $at]) {
+                    $found[] = $offset + $at;
+                }
+            }
+        }
+
+        return $found;
+    }
+
     public function line(string $kind, string $name, int $near): ?int
     {
         return $this->nearest($kind, $name, $near)['line'] ?? null;

@@ -214,7 +214,7 @@ final readonly class FunctionRenamePlanner
             return $this->result($map, $symbol, $newName, [], [], $staleEvidence, [], self::NOT_OBSERVABLE_BY_A_TOOL);
         }
 
-        $rename = $language->renameFunction($map->root, $file, $symbol, $newName);
+        $rename = $language->renameFunction($map, $file, $symbol, $newName);
         $blockers = $rename->problems;
         $edits = [];
         $declared = false;
@@ -248,9 +248,10 @@ final readonly class FunctionRenamePlanner
             $blockers[] = 'The places that were found belong to another function of this name.';
         }
 
+        $blindSpots = array_map(static fn (array $place): PlanBlindSpot => new PlanBlindSpot('unresolved_use', $place['why'], $place['path'], $place['line'], $place['line']), $rename->unclear);
         $mentions = $blockers === [] ? $this->mentions($map, $file, $symbol, $shortName, $rename, $language) : null;
 
-        return $this->result($map, $symbol, $newName, $this->uniqueSortedEdits($edits), [], [], $blockers, self::NOT_OBSERVABLE_BY_A_TOOL, $mentions);
+        return $this->result($map, $symbol, $newName, $this->uniqueSortedEdits($edits), $blindSpots, [], $blockers, self::NOT_OBSERVABLE_BY_A_TOOL, $mentions);
     }
 
     /** Where the old name stays: in comments and strings of the files of this language, and as code in Markdown documents. */
