@@ -311,10 +311,9 @@ final readonly class FunctionRenamePlanner
                 if ($symbol->kind !== 'function') {
                     continue;
                 }
-                $matchesTarget = $qualified
-                    ? strcasecmp(ltrim($symbol->fqn, '\\'), $target) === 0
-                    : strcasecmp($symbol->name, $target) === 0;
-                if ($matchesTarget) {
+                $name = $qualified ? ltrim($symbol->fqn, '\\') : $symbol->name;
+                // Only PHP takes `total` and `Total` for one function.
+                if ($name === $target || ($file->language === PhpLanguage::NAME && strcasecmp($name, $target) === 0)) {
                     $matches[] = [$file, $symbol];
                 }
             }

@@ -27,9 +27,15 @@ final readonly class Languages
             new PhpLanguage(),
             new TypeScriptLanguage(),
             new BloodLanguage(),
-            new CtagsLanguage('go', ['.go']),
-            new CtagsLanguage('python', ['.py', '.pyi'], generated: '~(?:^|/)(?:\.?venv|site-packages|__pycache__|\.tox)/~'),
-            new CtagsLanguage('rust', ['.rs'], generated: '~(?:^|/)target/~'),
+            new ServerLanguage(new CtagsLanguage('go', ['.go']), ['gopls'], called: '~\A(?:main|init|(?:Test|Benchmark|Fuzz|Example)(?![a-z]).*)\z~'),
+            new ServerLanguage(new CtagsLanguage('python', ['.py', '.pyi'], generated: '~(?:^|/)(?:\.?venv|site-packages|__pycache__|\.tox)/~'), ['pyright-langserver', '--stdio'], called: '~\A(?:__\w+__|test_\w+)\z~'),
+            new ServerLanguage(new CtagsLanguage('rust', ['.rs'], generated: '~(?:^|/)target/~'), ['rust-analyzer'], [
+                // It would run code of the project, and leave a `target` directory in it.
+                'checkOnSave' => false,
+                'cargo' => ['buildScripts' => ['enable' => false]],
+                'procMacro' => ['enable' => false],
+                'cachePriming' => ['enable' => false],
+            ], '~\Amain\z~'),
             new CtagsLanguage('java', ['.java'], generated: self::BUILD_OF_THE_JVM),
             new CtagsLanguage('kotlin', ['.kt', '.kts'], generated: self::BUILD_OF_THE_JVM),
         ]);
