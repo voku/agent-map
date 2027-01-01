@@ -19,7 +19,8 @@ use voku\AgentMap\Index\IndexWriter;
 use voku\AgentMap\Index\SemanticScope;
 use voku\AgentMap\IO\FilesystemPath;
 use voku\AgentMap\IO\PhpFileFinder;
-use voku\AgentMap\IO\SourceLanguage;
+use voku\AgentMap\Language\Languages;
+use voku\AgentMap\Language\PhpLanguage;
 use voku\AgentMap\MapArtifactPaths;
 use voku\AgentMap\Prepare\MapPreparationException;
 use voku\AgentMap\Prepare\MapPreparationRequest;
@@ -116,10 +117,10 @@ final readonly class AgentMapApplication
         echo 'Wrote ' . count($index->files) . ' file(s), ' . count($index->relations) . ' relation(s), and ' . count($index->diagnostics) . ' diagnostic(s) to ' . $options->out . "\n";
         if ($index->files === []) {
             // PHPStan would not change that.
-            echo 'The map is empty: no ' . implode(' or ', $options->languages) . ' file was found in '
-                . implode(', ', $options->paths) . '. agent-map reads ' . implode(', ', array_keys(SourceLanguage::EXTENSIONS)) . ".\n";
+            echo 'The map is empty: no ' . implode(' or ', $options->languages->names()) . ' file was found in '
+                . implode(', ', $options->paths) . '. agent-map reads ' . implode(', ', Languages::known()->names()) . ".\n";
         } elseif ($options->backend === 'auto' && str_ends_with($index->backend, '+structural-only')
-            && in_array(SourceLanguage::PHP, $options->languages, true)) {
+            && $options->languages->has(PhpLanguage::NAME)) {
             // Without this, a PHP map silently loses its semantic layer: every file then reports
             // "no semantic records" as if PHPStan had run and found nothing.
             fwrite(STDERR, 'No PHPStan installation found for ' . $options->root
@@ -270,10 +271,9 @@ final readonly class AgentMapApplication
      */
     private function assertPhpOnly(CliOptions $options): void
     {
-        if ($options->languages !== [SourceLanguage::PHP]) {
+        if (!$options->languages->isPhpOnly()) {
             throw new RuntimeException(
-                $options->command . ' covers PHP-only maps; build or rebuild a map with other languages with: ' . $this->commandPrefix . ' build --languages='
-                . implode(',', $options->languages),
+                $options->command . ' covers PHP-only maps; build or rebuild a map with other languages with: ' . $this->commandPrefix . ' build' . $options->languages->option(),
             );
         }
     }
@@ -320,10 +320,8 @@ final readonly class AgentMapApplication
         return preg_match('#^[A-Za-z0-9_@%+=:,./-]+$#', $value) === 1 ? $value : escapeshellarg($value);
     }
 
-    /**
-     * @param list<string>|null $languages override of `--languages`
-     */
-    private function builder(CliOptions $options, ?array $languages = null): AgentMapBuilder
+    /** @param ?Languages $languages instead of `--languages` */
+    private function builder(CliOptions $options, ?Languages $languages = null): AgentMapBuilder
     {
         $semanticAnalyzer = match ($options->backend) {
             // Decided here, against the analysed root: the builder's own default only sees the
@@ -971,7 +969,7 @@ final readonly class AgentMapApplication
             $structuralOnly = str_ends_with($index->backend, '+structural-only');
             // What the printed command produces: it carries the map's own languages, so the
             // identity it announces must be computed with them, not with this read's defaults.
-            $rebuiltBackend = $this->builder($options, AgentMapBuilder::languagesForBackend($index->backend))->backend();
+            $rebuiltBackend = $this->builder($options, Languages::ofBackend($index->backend))->backend();
 
             throw new RuntimeException(
                 'Cannot use ' . $options->index . ': it is stale in ' . count($index->staleEntries())
@@ -1103,7 +1101,7 @@ final readonly class AgentMapApplication
         // A call whose receiver type PHPStan could not resolve has no target, so it never appears above. Listing the
         // calls that use this method's name keeps such callers visible as unknown instead of silently absent.
         $unresolved = [];
-        if ($incoming && $method->file->language === SourceLanguage::PHP) {
+        if ($incoming && $method->file->language === PhpLanguage::NAME) {
             foreach ($index->relations as $relation) {
                 if ($relation->kind === 'calls' && $relation->resolution === 'dynamic' && $relation->memberName !== null
                     && strcasecmp($relation->memberName, $method->method->name) === 0
@@ -1117,7 +1115,7 @@ final readonly class AgentMapApplication
         // Call edges come from PHPStan, which analyses PHP only: a structural-only map, or a target in a
         // non-PHP file, has none recorded, so an empty answer there means "not analysed", not "no callers".
         $callEdgesUnknownReason = match (true) {
-            $method->file->language !== SourceLanguage::PHP => 'non_php_target',
+            $method->file->language !== PhpLanguage::NAME => 'non_php_target',
             str_ends_with($index->backend, '+structural-only') => 'structural_only',
             default => null,
         };

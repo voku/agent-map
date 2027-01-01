@@ -7,7 +7,8 @@ namespace voku\AgentMap\Cli;
 use InvalidArgumentException;
 use voku\AgentMap\Build\PhpStanSemanticAnalyzer;
 use voku\AgentMap\IO\FilesystemPath;
-use voku\AgentMap\IO\SourceLanguage;
+use voku\AgentMap\Language\Languages;
+use voku\AgentMap\Language\PhpLanguage;
 use voku\AgentMap\MapArtifactPaths;
 
 final readonly class CliOptions
@@ -17,7 +18,6 @@ final readonly class CliOptions
      * @param list<string> $scanPaths
      * @param list<string> $excludes
      * @param 'auto'|'structural'|'phpstan'|'existing' $backend
-     * @param list<string> $languages
      */
     public function __construct(
         public string $command,
@@ -52,7 +52,7 @@ final readonly class CliOptions
         public int $maxTypeDefinitions,
         public int $watchIntervalMilliseconds,
         public MapArtifactPaths $artifacts,
-        public array $languages = [SourceLanguage::PHP],
+        public Languages $languages,
         public bool $ifExists = false,
         public bool $withSearch = false,
     ) {
@@ -91,7 +91,7 @@ final readonly class CliOptions
             'method-limit' => '10',
             'base' => 'main',
             'backend' => 'auto',
-            'languages' => SourceLanguage::PHP,
+            'languages' => PhpLanguage::NAME,
             'phpstan-config' => '',
             'phpstan-memory-limit' => '',
             'context-budget' => '60000',
@@ -236,8 +236,8 @@ final readonly class CliOptions
         if ($values['backend'] === 'existing' && !in_array($command, ['refresh', 'watch'], true)) {
             throw new InvalidArgumentException('--backend=existing is only supported on refresh and watch.');
         }
-        $languages = SourceLanguage::normalize(self::splitList($values['languages']));
-        if (!in_array(SourceLanguage::PHP, $languages, true)) {
+        $languages = Languages::named(self::splitList($values['languages']));
+        if (!$languages->has(PhpLanguage::NAME)) {
             // PHPStan is the semantic backend of PHP files only. Without PHP in scope there is
             // nothing it could analyse, so the map must not carry its identity.
             if ($values['backend'] === 'phpstan') {

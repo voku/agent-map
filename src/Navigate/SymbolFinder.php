@@ -5,12 +5,12 @@ declare(strict_types=1);
 namespace voku\AgentMap\Navigate;
 
 use InvalidArgumentException;
-use voku\AgentMap\Index\AgentMapBuilder;
 use voku\AgentMap\Index\AgentMapIndex;
 use voku\AgentMap\Index\BuilderDigest;
 use voku\AgentMap\IO\FilesystemPath;
 use voku\AgentMap\IO\PhpFileFinder;
-use voku\AgentMap\IO\SourceLanguage;
+use voku\AgentMap\Language\Languages;
+use voku\AgentMap\Language\PhpLanguage;
 
 /**
  * Finds a declaration by its name while somebody types it: `UserService`, a part of it, its capitals `US`, or
@@ -107,7 +107,7 @@ final readonly class SymbolFinder
             $tooMany => 'too_many_files',
             $builder !== null && $builder !== BuilderDigest::current() => 'map_of_other_builder',
             // Only PHP has more to offer than this.
-            str_ends_with($this->index->backend, '+structural-only') && in_array(SourceLanguage::PHP, AgentMapBuilder::languagesForBackend($this->index->backend), true) => 'structural_only_map',
+            str_ends_with($this->index->backend, '+structural-only') && Languages::ofBackend($this->index->backend)->has(PhpLanguage::NAME) => 'structural_only_map',
             default => null,
         };
 
@@ -147,8 +147,8 @@ final readonly class SymbolFinder
                     'full' => $identity,
                     'place' => PhpFileFinder::isPhpSource($relation->file) ? null : [$relation->file, $relation->lineStart],
                 ];
-                if (SourceLanguage::ofPath($relation->file) === SourceLanguage::BLOOD) {
-                    $declared = $this->bloodName($declared, $index->file($relation->file)->namespace ?? '');
+                if ($declared['place'] !== null && $member === false) {
+                    $declared = $this->nameOfAType($declared, $index->file($relation->file)->namespace ?? '');
                 }
                 // The name of an anonymous class stands in no file, so nothing of it can be located.
                 if (preg_match('~\AAnonymousClass[0-9a-f]{32}(?:::|\z)~', $identity) !== 1) {
@@ -164,12 +164,12 @@ final readonly class SymbolFinder
     }
 
     /**
-     * In Blood `Field.insert` is one name, of a function that belongs to the type `Field`.
+     * Outside of PHP a name can hold the one of the type that it belongs to: `Field.insert`.
      *
      * @param Declared $declared
      * @return Declared
      */
-    private function bloodName(array $declared, string $namespace): array
+    private function nameOfAType(array $declared, string $namespace): array
     {
         $dot = strrpos($declared['name'], '.');
         if ($dot !== false) {

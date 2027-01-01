@@ -14,6 +14,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - `symbols` no longer calls its answer partial (`structural_only_map`) for a map without PHP: for the other languages no other backend knows more.
 
+- Everything that depends on the language of a file stands behind one interface, `voku\AgentMap\Language\Language`, and `Languages` lists what there is. PHP, TypeScript and Blood are implementations of it, and a map of them is as it was. In the fingerprint `tool_versions` (by language) replaces `typescript_version`. `SourceLanguage` stays until 0.27 for a program that was written for 0.26.33.
+- `AgentMapBuilder`: `forLanguages()` also takes a `Languages`, and the constructor takes one in place of a list of names. The argument for the TypeScript compiler is gone: it belongs to `TypeScriptLanguage`. `LanguageRoutingSymbolExtractor` is now `Language\LanguageRouter`.
+
 ### Fixed
 
 - `query`, `file` and the other commands that print a declaration show the parameters of a language other than PHP as its source has them, `input: string`. Before, they were printed as PHP, `string $input`. PHP is printed as before.
