@@ -262,7 +262,7 @@ list as structured output (`ok` and `stale`). `--format=markdown` is a human-rea
 list. `changed` marks the
 ones that Git reports with `not indexed`. It lists at most `--limit` indexed and unindexed files and reports
 `files_omitted` / `unindexed_omitted` when the rest are hidden. `changed` exits `1` when Git reports zero
-changed PHP files, and `0` when at least one changed file is listed.
+changed files in the languages of the map, and `0` when at least one changed file is listed.
 
 `related`, `scope`, `callers`, `callees` and `context` first repair a stale map, or refuse it when the repair
 is not safe. `context` never prints source from a stale map.

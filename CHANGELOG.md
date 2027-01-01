@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Fixed
+
+- `changed` lists the changed files of every language of the map. It looked at PHP files alone, so for a changed Blood or TypeScript file it said that nothing changed.
+
 ## 0.26.36 - 2027-01-01
 
 ### Changed

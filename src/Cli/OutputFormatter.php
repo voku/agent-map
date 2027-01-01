@@ -291,7 +291,7 @@ final readonly class OutputFormatter
      */
     private function changedText(array $payload): string
     {
-        $out = "Changed PHP files:\n\n";
+        $out = (string) ($payload['title'] ?? 'Changed files') . ":\n\n";
         $out .= $this->filesText(is_array($payload['files'] ?? null) ? $payload['files'] : [], false);
         foreach (is_array($payload['unindexed'] ?? null) ? $payload['unindexed'] : [] as $path) {
             $out .= (string) $path . "\n  not indexed\n";
