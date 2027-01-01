@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## Unreleased
+
+### Changed
+
+- `rename-plan` and `method-removal-plan` parse only the files whose text can name the method, and each of them once for this search. Before, `rename-plan` parsed every PHP file of the map twice for every method of the family, which was more than 90 % of its time. The plans are the same.
+
 ## 0.26.31 - 2026-12-31
 
 ### Fixed
