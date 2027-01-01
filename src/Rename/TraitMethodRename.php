@@ -10,9 +10,9 @@ use PhpParser\Node\Stmt\TraitUseAdaptation\Alias;
 use PhpParser\NodeFinder;
 use RuntimeException;
 use voku\AgentMap\IO\FilesystemPath;
-use voku\AgentMap\IO\SourceLanguage;
 use voku\AgentMap\Index\AgentMapIndex;
 use voku\AgentMap\Index\ResolvedMethod;
+use voku\AgentMap\Language\PhpLanguage;
 use voku\SimplePhpParser\Parsers\PhpCodeParser;
 
 /**
@@ -154,7 +154,7 @@ final readonly class TraitMethodRename
 
         $blockers = [];
         foreach ($this->map->files as $file) {
-            if ($file->language !== SourceLanguage::PHP) {
+            if ($file->language !== PhpLanguage::NAME) {
                 continue;
             }
             // To parse takes long, so only a file that seems to declare a type twice is parsed. A comment can speak of one.

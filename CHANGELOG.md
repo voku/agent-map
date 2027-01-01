@@ -4,6 +4,18 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## Unreleased
+
+### Changed
+
+- `rename-plan` renames a method of a trait. It was always `blocked`. The methods of the classes that use the trait go with it, and those that an interface or a parent class has for the same call, so that a class never keeps one of them under the old name. It is still `blocked` if `use Saves { save as …; }` or `insteadof` names the method, if a class that uses the trait has the new name already, if one file declares such a class twice and the map has the declaration without the trait, or if an interface or a parent class outside the map has the method.
+- A method that hides one of a trait is renamed together with it. This was `blocked` too.
+
+### Fixed
+
+- `rename-plan` was `safe` if the program asks for the new name with `method_exists($order, 'store')` or `hasMethod('store')`. After the rename the answer is yes, and the code behind it runs. The plan now shows such a place (`method_name_text`, `review_required`).
+- It was `safe` too for `static::save()` on a private method if an anonymous child class has its own `save()`. This is `blocked` now, as it is for a child class with a name.
+
 ## 0.26.35 - 2027-01-01
 
 ### Added
@@ -14,8 +26,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
-- `rename-plan` renames a method of a trait. It was always `blocked`. The methods of the classes that use the trait go with it, and those that an interface or a parent class has for the same call, so that a class never keeps one of them under the old name. It is still `blocked` if `use Saves { save as …; }` or `insteadof` names the method, if a class that uses the trait has the new name already, if one file declares such a class twice and the map has the declaration without the trait, or if an interface or a parent class outside the map has the method.
-- A method that hides one of a trait is renamed together with it. This was `blocked` too.
 - `symbols` no longer calls its answer partial (`structural_only_map`) for a map without PHP: for the other languages no other backend knows more.
 - Everything that depends on the language of a file stands behind one interface, `voku\AgentMap\Language\Language`, and `Languages` lists what there is. PHP, TypeScript and Blood are implementations of it, and a map of them is as it was. In the fingerprint `tool_versions` (by language) replaces `typescript_version`. `SourceLanguage` stays until 0.27 for programs that were written for an older 0.26.
 - `AgentMapBuilder`: `forLanguages()` also takes a `Languages`, and the constructor takes one in place of a list of names. The argument for the TypeScript compiler is gone: it belongs to `TypeScriptLanguage`. `LanguageRoutingSymbolExtractor` is now `Language\LanguageRouter`.
@@ -23,11 +33,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Fixed
 
 - `query`, `file` and the other commands that print a declaration show the parameters of a language other than PHP as its source has them, `input: string`. Before, they were printed as PHP, `string $input`. PHP is printed as before.
-
-### Fixed
-
-- `rename-plan` was `safe` if the program asks for the new name with `method_exists($order, 'store')` or `hasMethod('store')`. After the rename the answer is yes, and the code behind it runs. The plan now shows such a place (`method_name_text`, `review_required`).
-- It was `safe` too for `static::save()` on a private method if an anonymous child class has its own `save()`. This is `blocked` now, as it is for a child class with a name.
 
 ## 0.26.34 - 2027-01-01
 
