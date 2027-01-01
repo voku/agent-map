@@ -103,6 +103,21 @@ final class MethodRenamePlannerTest extends TestCase
         self::assertStringContainsString('method:Demo\\Impl::renamed', implode("\n", $plan->blockers));
     }
 
+    /** `new Impl()` and `(string) $impl` are no calls of a method in the map. */
+    public function testAMethodThatPhpCallsByItselfIsNeitherRenamedNorMade(): void
+    {
+        $code = ['__construct' => 'public function __construct() {}', '__INVOKE' => 'public function __INVOKE(): void {}', 'plain' => 'public function plain(): void {}', '__custom' => 'public function __custom(): void {}'];
+        file_put_contents($this->root . '/src/Impl.php', "<?php\n\nnamespace Demo;\n\nfinal class Impl\n{\n    " . implode("\n    ", $code) . "\n}\n");
+        $map = $this->map(relations: []);
+        $status = static fn (string $from, string $to): string => (new MethodRenamePlanner())->plan($map, 'Demo\\Impl::' . $from, $to)->status;
+
+        foreach ([['__construct', 'boot'], ['__INVOKE', 'run'], ['plain', '__toString'], ['plain', '__callstatic']] as [$from, $to]) {
+            self::assertSame(MethodRenamePlan::STATUS_BLOCKED, $status($from, $to), $from . ' to ' . $to);
+        }
+        self::assertSame(MethodRenamePlan::STATUS_SAFE, $status('plain', '__other'));
+        self::assertSame(MethodRenamePlan::STATUS_SAFE, $status('__custom', 'other'));
+    }
+
     public function testUnindexedPrototypeBlocksTheWholeFamily(): void
     {
         $this->writeFixture();
