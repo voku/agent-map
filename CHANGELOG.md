@@ -14,6 +14,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - `symbols` no longer calls its answer partial (`structural_only_map`) for a map without PHP: for the other languages no other backend knows more.
 
+## 0.26.34 - 2027-01-01
+
+### Fixed
+
+- `rename-plan` was `safe` in seven cases in which the program broke afterwards. The first two now give a warning (`review_required`), the others are `blocked`:
+  - A call with a name from a variable, `$item->$name()`, if `$item` is a parent, a child or an interface of the renamed class.
+  - `self::save()` in a closure that is bound to the renamed class later. `callers` of the method now lists such a call as unresolved. This needs a new map.
+  - An anonymous child class already has the new name.
+  - An interface has the new name, and the class gets it only through another interface.
+  - A parent class or an interface of PHP itself has the new name, for example `ArrayObject::count()`.
+  - `static::save()` on a private method, if a child class has its own.
+  - A class that one file declares twice. Only one of the two declarations was renamed.
+
+  In seven open-source projects 2 of 307 plans that were `safe` now have a warning, and no other plan changed.
+
 ## 0.26.33 - 2027-01-01
 
 ### Fixed
