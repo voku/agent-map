@@ -104,6 +104,30 @@ final class LanguageServerTest extends TestCase
         );
     }
 
+    public function testAnImportThatTheServerCannotFollowNeedsAReview(): void
+    {
+        $this->put('more.zz', "from shop.cart import (\n  other,\n  x.total,\n)\n'total'\n");
+
+        self::assertSame([['more.zz', 3]], array_map(static fn (object $spot): array => [$spot->path, $spot->lineStart], $this->plan('sum')->blindSpots));
+    }
+
+    /** A program breaks when only one of two methods gets the new name and one type stands for the other. */
+    public function testAnOverriddenMethodNeedsAReview(): void
+    {
+        if (ToolProcess::find('pyright-langserver') === null || ToolProcess::find('ctags') === null) {
+            self::markTestSkipped('pyright or ctags is not installed.');
+        }
+        $this->put('cart.py', "class Cart:\n    def total(self) -> int:\n        return 1\n\n\nclass Big(Cart, shop.Base[int]):\n    def total(self) -> int:\n        return 2\n");
+        $index = AgentMapBuilder::forLanguages(Languages::known()->only(['python']), new StructuralOnlySemanticAnalyzer())->build($this->root, ['.'], []);
+        $notes = static fn (string $target): array => array_map(static fn (object $spot): string => $spot->message, (new FunctionRenamePlanner())->plan($index, $target, 'amount')->blindSpots);
+
+        self::assertSame(['Big.total keeps its name. When one of the two types stands for the other, its name has to change too.'], $notes('cart.py#Cart.total'));
+        self::assertSame([
+            'Cart.total keeps its name. When one of the two types stands for the other, its name has to change too.',
+            'The map has no type shop.Base[int], from which Big inherits. When it has a total too, this one has to keep its name.',
+        ], $notes('cart.py#Big.total'));
+    }
+
     /** @param non-empty-list<string> $server */
     #[DataProvider('broken')]
     public function testWithoutAnAnswerTheCallersAreUnknown(array $server, string $reason): void

@@ -246,14 +246,19 @@ A rename is `blocked` when
 - the server finds other uses after the rename than before, as with a name that is taken,
 - the language or its tools call a function by its name, such as `main` or `test_total`, and only one of the two names is one of those.
 
-It is `review_required` when the name stands behind a value of which the server does not know what it is, which is common in Python without types. Names in strings and comments are not looked at, so search for them.
+It is `review_required`
 
-Tried with 58 functions and methods of Cobra, Flask and aho-corasick, the plans that were not blocked applied:
+- when the name stands behind a value of which the server does not know what it is, which is common in Python without types, or in an import that it cannot follow,
+- when another type has a method of the same name that stays, or the type inherits from one that the map does not have. One of them can stand for the other. `gopls` and `rust-analyzer` take care of that themselves, so for Go and Rust it is not said.
+
+Names in strings and comments are not looked at, so search for them.
+
+Tried with 58 functions and methods of Cobra, Flask and aho-corasick. The plans that were not `blocked` were applied:
 
 | Project | Server | `safe` | `review_required` | `blocked` | Afterwards |
 | --- | --- | --- | --- | --- | --- |
 | Cobra | `gopls` | 21 | 1 | 2 | `go vet` passes |
-| Flask | `pyright` | 10 | 4 | 6 | the same 188 type errors as before |
+| Flask | `pyright` | 8 | 6 | 6 | the same 188 type errors as before |
 | aho-corasick | `rust-analyzer` | 6 | 2 | 6 | `cargo check` passes |
 
 Most of the `blocked` ones in Rust are in code that the build on this computer leaves out, and a plan took 1 to 8 seconds.
