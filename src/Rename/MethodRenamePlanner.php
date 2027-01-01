@@ -71,11 +71,12 @@ final readonly class MethodRenamePlanner
         // same reason removal refuses it. First-class callable syntax is the
         // exception when the map resolved it: it is recorded as a call relation
         // with its byte range, and the relation loop below rewrites it.
+        // The methods of a family have one name, so each file is asked once and not once for every method.
         $nodeRemover = new MethodNodeRemover($map->root);
-        foreach ($family as $method) {
+        foreach (array_unique(array_map(static fn (ResolvedMethod $method): string => strtolower($method->method->name), $family)) as $name) {
             foreach ($map->files as $file) {
-                if ($nodeRemover->hasNonFirstClassCallableReference($file->path, $method->method->name)
-                    || !$this->firstClassCallablesAreResolved($map, $nodeRemover, $file->path, $method->method->name)) {
+                if ($nodeRemover->hasNonFirstClassCallableReference($file->path, $name)
+                    || !$this->firstClassCallablesAreResolved($map, $nodeRemover, $file->path, $name)) {
                     $blockers[] = sprintf(
                         'A callable naming this method exists in indexed source %s; building a callable is not a call relation, so the rename cannot prove every reference is rewritten.',
                         $file->path,
