@@ -19,6 +19,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Fixed
 
 - `rename-plan` was `safe` if the program asks for the new name with `method_exists($order, 'store')` or `hasMethod('store')`. After the rename the answer is yes, and the code behind it runs. The plan now shows such a place (`method_name_text`, `review_required`).
+- It was `safe` too for `static::save()` on a private method if an anonymous child class has its own `save()`. This is `blocked` now, as it is for a child class with a name.
 
 ## 0.26.34 - 2027-01-01
 

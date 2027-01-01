@@ -66,6 +66,8 @@ class Basket extends \ArrayObject { public function amount(): int { return 1; } 
 // `static::` takes the method of the class that runs, `$this->` and `self::` the private one.
 class Job { private static function name(): string { return 'job'; } public function run(): string { return static::name(); } }
 class NightJob extends Job { public static function name(): string { return 'night'; } }
+class Shift { private function name(): string { return 'shift'; } public function run(): string { return static::name(); } }
+function lateShift(): Shift { return new class extends Shift { public function name(): string { return 'late'; } }; }
 class Task { private static function name(): string { return 'task'; } public function run(): string { return self::name() . $this->name(); } }
 class NightTask extends Task { public static function name(): string { return 'night'; } }
 
@@ -150,6 +152,7 @@ PHP;
         yield 'an anonymous child class has the new name' => ['Door::open', 'a method of the anonymous class at src/Shop.php:'];
         yield 'an interface of an interface has the new name' => ['Page::head', 'method:Shop\Named::renamed'];
         yield 'static:: and a private method' => ['Job::name', 'takes the method of the class that runs'];
+        yield 'static:: and a private method, and an anonymous child class' => ['Shift::name', 'takes the method of the class that runs'];
         yield 'the same, seen from the child class' => ['NightJob::name', 'takes the method of the class that runs'];
         yield 'a class that is declared twice' => ['Reader::read', 'Reader is declared 2 times in src/Shop.php'];
     }

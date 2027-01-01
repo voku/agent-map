@@ -89,7 +89,19 @@ final readonly class MethodRenameRelatives
      */
     private function anonymousClassesWithTheNewName(array $types, string $replacementName): array
     {
-        $blockers = [];
+        return array_map(
+            static fn (string $place): string => sprintf('Replacement name would collide with a method of the anonymous class at %s.', $place),
+            $this->anonymousClassesThatDeclare($types, $replacementName),
+        );
+    }
+
+    /**
+     * @param array<string, true> $types
+     * @return list<string> file and line of each
+     */
+    private function anonymousClassesThatDeclare(array $types, string $name): array
+    {
+        $places = [];
         foreach (array_keys($types) as $id) {
             $resolved = str_starts_with($id, 'class:AnonymousClass') ? $this->map->symbolById($id) : null;
             if ($resolved === null) {
@@ -97,20 +109,20 @@ final readonly class MethodRenameRelatives
             }
             ['file' => $file, 'symbol' => $symbol] = $resolved;
             // To parse takes long, so only a file that has the name is parsed.
-            if (stripos($this->source($file->path), $replacementName) === false) {
+            if (stripos($this->source($file->path), $name) === false) {
                 continue;
             }
             // Several classes can stand on the same lines. Any of them with the name is enough.
             foreach ($this->classes($file->path) as $class) {
                 if ($class instanceof Class_ && $class->name === null
                     && $class->getStartLine() === $symbol->lineStart && $class->getEndLine() === $symbol->lineEnd
-                    && $this->declares($class, $replacementName)) {
-                    $blockers[] = sprintf('Replacement name would collide with a method of the anonymous class at %s:%d.', $file->path, $symbol->lineStart);
+                    && $this->declares($class, $name)) {
+                    $places[] = $file->path . ':' . $symbol->lineStart;
                 }
             }
         }
 
-        return $blockers;
+        return $places;
     }
 
     /**
@@ -184,7 +196,7 @@ final readonly class MethodRenameRelatives
                 }
             }
         }
-        if ($private === [] || $declared < 2) {
+        if ($private === [] || ($declared < 2 && $this->anonymousClassesThatDeclare($types, $originalName) === [])) {
             return [];
         }
 
