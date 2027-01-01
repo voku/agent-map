@@ -32,6 +32,9 @@ final readonly class MethodNameTextFinder
         'shouldreceive', 'shouldnotreceive', 'shouldhavereceived', 'shouldnothavereceived', 'allows', 'expects',
     ];
 
+    /** Calls that ask whether there is a method with the name. */
+    private const QUESTIONS = ['method_exists', 'hasmethod'];
+
     /** Types that say that a receiver is a mock or a reflection class, and not which class it stands for. */
     private const API_TYPE = '/^(?:PHPUnit\\\\Framework\\\\MockObject\\\\|Mockery\\\\|Reflection(?:Class|Object|Enum)$)/i';
 
@@ -44,6 +47,28 @@ final readonly class MethodNameTextFinder
      * @return list<PlanBlindSpot>
      */
     public function find(string $name, array $types): array
+    {
+        return $this->spots($name, $types, [...self::WITH_CLASS, ...self::ON_OBJECT], '%s() gets the method name %s as a text, which the rename does not change.');
+    }
+
+    /**
+     * `method_exists($o, 'store')` is false as long as the method is called `save`. After the rename it is true, and the
+     * code behind it runs.
+     *
+     * @param array<string, true> $types ids of the types whose objects can have the method
+     * @return list<PlanBlindSpot>
+     */
+    public function questionsAfter(string $replacementName, array $types): array
+    {
+        return $this->spots($replacementName, $types, self::QUESTIONS, '%s() asks for a method called %s, and after the rename there is one.');
+    }
+
+    /**
+     * @param array<string, true> $types
+     * @param list<string> $calls
+     * @return list<PlanBlindSpot>
+     */
+    private function spots(string $name, array $types, array $calls, string $message): array
     {
         $related = [];
         foreach (array_keys($types) as $id) {
@@ -58,23 +83,23 @@ final readonly class MethodNameTextFinder
             }
             // To parse takes long, so only a file that has the text and one of the calls is parsed. A call can have an alias from `use`.
             if (preg_match('/([\'"])' . preg_quote($name, '/') . '\1/i', $source) === 0
-                || preg_match('/\b(?:' . implode('|', [...self::WITH_CLASS, ...self::ON_OBJECT]) . ')\s*(?:[(\/#]|as\b)/i', $source) === 0) {
+                || preg_match('/\b(?:' . implode('|', $calls) . ')\s*(?:[(\/#]|as\b)/i', $source) === 0) {
                 continue;
             }
-            $calls = (new NodeFinder())->find(
+            $found = (new NodeFinder())->find(
                 PhpCodeParser::getAstFromString($source),
-                fn (Node $node): bool => $node instanceof Expr\CallLike && !$node->isFirstClassCallable() && $this->text($node, $name) !== null,
+                fn (Node $node): bool => $node instanceof Expr\CallLike && !$node->isFirstClassCallable() && $this->text($node, $name, $calls) !== null,
             );
-            foreach ($calls as $call) {
+            foreach ($found as $call) {
                 /** @var Expr\CallLike $call */
                 $classes = $this->classes($call, $file->path);
-                $text = $this->text($call, $name);
+                $text = $this->text($call, $name, $calls);
                 if ($text === null || ($classes !== [] && array_intersect_key(array_fill_keys($classes, true), $related) === [])) {
                     continue;
                 }
                 $spots[] = new PlanBlindSpot(
                     kind: 'method_name_text',
-                    message: sprintf('%s() gets the method name %s as a text, which the rename does not change.', $this->calledName($call), $name),
+                    message: sprintf($message, $this->calledName($call), $name),
                     path: $file->path,
                     lineStart: $text->getStartLine(),
                     lineEnd: $text->getEndLine(),
@@ -85,10 +110,14 @@ final readonly class MethodNameTextFinder
         return $spots;
     }
 
-    /** The method name in an argument of the call, alone or in an array: `['save']` or, with what the mock returns, `['save' => true]`. */
-    private function text(Expr\CallLike $call, string $name): ?Node\Scalar\String_
+    /**
+     * The method name in an argument of the call, alone or in an array: `['save']` or, with what the mock returns, `['save' => true]`.
+     *
+     * @param list<string> $calls
+     */
+    private function text(Expr\CallLike $call, string $name, array $calls): ?Node\Scalar\String_
     {
-        if (!in_array(strtolower($this->calledName($call)), [...self::WITH_CLASS, ...self::ON_OBJECT], true)) {
+        if (!in_array(strtolower($this->calledName($call)), $calls, true)) {
             return null;
         }
         foreach ($call->getArgs() as $argument) {

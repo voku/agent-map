@@ -53,6 +53,8 @@ Staleness is not a semantic blocker. Source snapshot mismatches are emitted as t
 
 Every observed declaration in the override/interface family and every PHPStan-resolved call into that family mapped to exactly one source identifier. No observable dynamic dispatch remains.
 
+A method of a trait belongs to the family of every class that uses the trait, also through another trait: the method of the class that hides it, the one of a parent that it replaces, and the one of an interface that it fulfils are renamed together with it.
+
 ### `review_required`
 
 All deterministic edits are available, but the map contains a concrete dynamic-dispatch blind spot on a receiver type belonging to the rename family. A human or coding agent must decide whether the dynamic use also carries the old method name.
@@ -60,6 +62,8 @@ All deterministic edits are available, but the map contains a concrete dynamic-d
 With a method name that only the running program knows, as in `$item->$name()`, a parent, a child or an interface of the family counts as well, because the object can be one of the family. `self::save()` in a closure is shown as `unresolved_receiver` if the class around it has no `save`, because the closure can be bound to another class.
 
 The same goes for a mock or a reflection call that names the method as a text (`method_name_text`): `$mock->method('save')`, `onlyMethods(['save'])`, `createPartialMock(Service::class, ['save'])`, `shouldReceive('save')`, `new ReflectionMethod($service, 'save')`, `getMethod('save')`, `method_exists($service, 'save')`. The plan does not rewrite the text, so change it together with the edits. If the call or its receiver type says that it is about a class that shares no object with the family, it is not listed. If the class is not known, it is.
+
+A question for the new name is shown under the same kind: as long as the method is called `save`, `method_exists($service, 'store')` is false, and after the rename it is true.
 
 A call that PHPStan did not analyse is shown too (`call_not_in_map`). PHPStan reports nothing for code that it takes for unreachable, such as the lines after `if (PHP_VERSION_ID >= 80000) { return; }` or after `trigger_error('…', E_USER_ERROR)`, for a trait that no class in the map uses, and for the second declaration of a class. The map has no receiver type for such a call, so every one with the old name is listed, and none is rewritten.
 
@@ -69,12 +73,13 @@ No edits are published. Blocking conditions include:
 
 - stale source/map evidence (reported separately in `stale_evidence`);
 - structural-only map without PHPStan semantic call identity;
+- an old or a new name that PHP itself calls, such as `__construct`, `__toString` or `__invoke`. `new Order()` is no call of `__construct` in the map;
 - an override/prototype outside the indexed map;
-- trait methods, until trait aliases and `insteadof` adaptations are explicit rename evidence;
-- a method or an alias of a trait that has the old name and does not belong to the family, if a class of the family, a parent or a child of it uses that trait. The renamed method hides it, and without the old name PHP uses it or refuses to load the class;
+- a `use Saves { … }` that names the old or the new name (`save as …`, `… as store`, `insteadof`), if the class shares an object with the family and the family has a method of a trait. The plan does not rewrite these lines;
+- an alias of a trait that has the old name, if a class of the family, a parent or a child of it has it. The renamed method hides it, and without the old name PHP uses it or refuses to load the class;
 - a replacement name that already collides in a related type, or with a method or alias that a trait brings. Related types are also an anonymous child class, an interface that another interface extends, and a parent class or interface of PHP itself, such as `ArrayObject`;
 - a call such as `static::save()` if `save` is private and a parent or child class has its own. Which one runs depends on the object;
-- a type of the family, or a parent or child of it, that one file declares twice (`if (…) { class Foo {} } else { class Foo {} }`) with the old or the new name. The map has only one of the two;
+- a type of the family, or a parent or child of it, that is declared twice, in one file (`if (…) { class Foo {} } else { class Foo {} }`) or in two. This counts if one of the declarations has the old or the new name, or if only the other one is a parent or child. The map has the relations of one of them;
 - a call that may target both a rename-family method and a method outside the family;
 - semantic evidence that cannot be mapped to exactly one parser identifier token;
 - overlapping edit ranges.
