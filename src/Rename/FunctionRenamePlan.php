@@ -10,8 +10,9 @@ use voku\AgentMap\Plan\PlanEdit;
 use voku\AgentMap\Plan\PlanProvenance;
 use voku\AgentMap\Plan\PlanStaleEvidence;
 use voku\AgentMap\Plan\PlanStatus;
+use voku\AgentMap\Reference\NonPhpReferenceReport;
 
-/** Versioned read-only plan for one PHP function rename. */
+/** Versioned read-only plan for one function rename. */
 final readonly class FunctionRenamePlan implements GovernedPlan
 {
     public const PLAN_TYPE = 'function_rename_plan';
@@ -38,6 +39,7 @@ final readonly class FunctionRenamePlan implements GovernedPlan
         public array $staleEvidence,
         public array $blockers,
         public array $notObservable,
+        public ?NonPhpReferenceReport $nonPhpReferences = null,
     ) {
         PlanStatus::assertPublishable(self::PLAN_TYPE, $status, $edits);
     }
@@ -50,7 +52,7 @@ final readonly class FunctionRenamePlan implements GovernedPlan
     /** @return array<string, mixed> */
     public function toArray(): array
     {
-        return [
+        $data = [
             'type' => self::PLAN_TYPE,
             'contract_version' => self::CONTRACT_VERSION,
             'status' => $this->status,
@@ -64,5 +66,10 @@ final readonly class FunctionRenamePlan implements GovernedPlan
             'blockers' => $this->blockers,
             'not_observable' => $this->notObservable,
         ];
+        if ($this->nonPhpReferences !== null && !$this->nonPhpReferences->isEmpty()) {
+            $data['non_php_references'] = $this->nonPhpReferences->toArray();
+        }
+
+        return $data;
     }
 }

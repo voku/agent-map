@@ -181,6 +181,22 @@ final readonly class BloodSymbolExtractor implements SymbolExtractor, ProjectRoo
         return $symbols;
     }
 
+    /** @return list<int> the bytes at which the name stands in a comment or a string, also in code that a string holds */
+    public static function mentions(string $source, string $name): array
+    {
+        $word = '~(?<![\w\#])' . preg_quote($name, '~') . '(?!\w)~';
+        $found = [];
+        for ($offset = 0; preg_match($word, $source, $match, 0, $offset) === 1 && preg_match(self::LITERALS, $source, $match, PREG_OFFSET_CAPTURE, $offset) === 1; $offset = $match[0][1] + strlen($match[0][0])) {
+            if (($match['found'][0] ?? '') !== '' && preg_match_all($word, $match[0][0], $names, PREG_OFFSET_CAPTURE) > 0) {
+                foreach ($names[0] as [, $at]) {
+                    $found[] = $match[0][1] + $at;
+                }
+            }
+        }
+
+        return $found;
+    }
+
     /**
      * The source with every character in its place, but blank where no top-level declaration can stand: between brackets and
      * in comments. Of a string only quotes are left.

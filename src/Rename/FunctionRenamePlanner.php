@@ -9,13 +9,20 @@ use RuntimeException;
 use voku\AgentMap\Index\AgentMapIndex;
 use voku\AgentMap\Index\FileEntry;
 use voku\AgentMap\Index\SymbolEntry;
+use voku\AgentMap\Language\FunctionRename;
+use voku\AgentMap\Language\Languages;
 use voku\AgentMap\Language\PhpLanguage;
+use voku\AgentMap\Language\RenamesFunctions;
 use voku\AgentMap\Plan\PlanBlindSpot;
 use voku\AgentMap\Plan\PlanEdit;
 use voku\AgentMap\Plan\PlanProvenance;
 use voku\AgentMap\Plan\PlanStaleEvidence;
+use voku\AgentMap\Reference\NonPhpReference;
+use voku\AgentMap\Reference\NonPhpReferenceReport;
+use voku\AgentMap\Reference\NonPhpReferenceScanner;
+use voku\AgentMap\Reference\ReferenceTarget;
 
-/** Builds a read-only, fail-closed plan for one PHP function rename. */
+/** Builds a read-only, fail-closed plan for one function rename: of PHP, or of a language whose own tool finds the places. */
 final readonly class FunctionRenamePlanner
 {
     /** @var list<string> */
@@ -26,34 +33,48 @@ final readonly class FunctionRenamePlanner
         'Namespace moves, imported aliases and qualified function-call spellings require separate source evidence.',
     ];
 
+    /** @var list<string> */
+    private const NOT_OBSERVABLE_BY_A_TOOL = [
+        'The places are those that the tool of the language finds; agent-map reads no calls of this language itself.',
+        'Code outside of this project that uses the function is not seen.',
+        'The name in comments, strings and documents is not changed.',
+    ];
+
+    private Languages $languages;
+
+    public function __construct(?Languages $languages = null)
+    {
+        $this->languages = $languages ?? Languages::known();
+    }
+
     public function plan(AgentMapIndex $map, string $target, string $replacementName): FunctionRenamePlan
     {
         $target = ltrim(trim($target), '\\');
         $replacementName = trim($replacementName);
-        $this->assertFunctionName($replacementName);
         if (str_contains($replacementName, '\\')) {
             throw new InvalidArgumentException('Function rename currently supports a replacement short name only; namespace moves require a separate evidence contract.');
         }
 
         [$file, $symbol] = $this->resolveFunction($map, $target);
         if ($file->language !== PhpLanguage::NAME) {
-            // Every locator and relation this planner relies on is PHP evidence. A plan for another
-            // language would be a guess, so it is refused before any edit is computed.
+            $language = $this->languages->ofPath($file->path);
+            if ($language instanceof RenamesFunctions) {
+                return $this->planOfLanguage($map, $file, $symbol, $replacementName, $language);
+            }
+
+            // Every locator and relation this planner relies on is PHP evidence. A plan for a language without a tool of its
+            // own would be a guess, so it is refused before any edit is computed.
             throw new InvalidArgumentException(
-                'Function rename supports PHP declarations only: ' . $symbol->fqn . ' is a ' . $file->language
+                'Function rename supports PHP, and languages with a tool that does it: ' . $symbol->fqn . ' is a ' . $file->language
                 . ' declaration (' . $file->path . '). No rename plan is published for it.',
             );
         }
+        $this->assertFunctionName($replacementName);
         if (strcasecmp($symbol->name, $replacementName) === 0) {
             throw new InvalidArgumentException('Replacement function name is semantically identical to the current name: ' . $symbol->name);
         }
 
-        $staleEntries = $map->staleEntries();
-        usort($staleEntries, static fn (array $left, array $right): int => $left['path'] <=> $right['path']);
-        $staleEvidence = array_map(
-            static fn (array $entry): PlanStaleEvidence => new PlanStaleEvidence($entry['path'], $entry['reason']),
-            $staleEntries,
-        );
+        $staleEvidence = $this->staleEvidence($map);
         $blockers = [];
         $blindSpots = [];
         if (!str_ends_with($map->backend, '+phpstan')) {
@@ -178,6 +199,102 @@ final readonly class FunctionRenamePlanner
         return $this->result($map, $symbol, $replacementName, $edits, $blindSpots, $staleEvidence, $blockers);
     }
 
+    /** The tool finds the places; the rest of the evidence is the same as for PHP: nothing stale, known files, exact bytes. */
+    private function planOfLanguage(AgentMapIndex $map, FileEntry $file, SymbolEntry $symbol, string $newName, RenamesFunctions $language): FunctionRenamePlan
+    {
+        $shortName = substr($symbol->name, (int) strrpos('.' . $symbol->name, '.'));
+        if (preg_match('/^[A-Za-z_][A-Za-z0-9_]*$/D', $newName) !== 1) {
+            throw new InvalidArgumentException('Invalid function name: ' . $newName);
+        }
+        if ($shortName === $newName) {
+            throw new InvalidArgumentException('Replacement function name is the current name: ' . $newName);
+        }
+        $staleEvidence = $this->staleEvidence($map);
+        if ($staleEvidence !== []) {
+            return $this->result($map, $symbol, $newName, [], [], $staleEvidence, [], self::NOT_OBSERVABLE_BY_A_TOOL);
+        }
+
+        $rename = $language->renameFunction($map->root, $file, $symbol, $newName);
+        $blockers = $rename->problems;
+        $edits = [];
+        $declared = false;
+        foreach ($rename->places as $path => $places) {
+            $entry = $map->file($path);
+            $source = $entry === null ? false : @file_get_contents(rtrim($map->root, '/') . '/' . $path);
+            if ($entry === null || $source === false) {
+                $blockers[] = 'The function is used in ' . $path . ', which the map does not have. Build the map with this file too.';
+                continue;
+            }
+            foreach ($places as [$start, $replacement]) {
+                $line = substr_count($source, "\n", 0, $start) + 1;
+                $isDeclaration = !$declared && $path === $file->path && $line >= $symbol->lineStart && $line <= $symbol->lineEnd;
+                $declared = $declared || $isDeclaration;
+                $edits[] = new PlanEdit(
+                    path: $path,
+                    sourceSha256: $entry->sha256,
+                    startFilePos: $start,
+                    endFilePos: $start + strlen($shortName) - 1,
+                    lineStart: $line,
+                    lineEnd: $line,
+                    expected: $shortName,
+                    replacement: $replacement,
+                    role: $isDeclaration ? 'declaration' : 'reference',
+                    symbolId: $symbol->id(),
+                    resolution: $rename->by,
+                );
+            }
+        }
+        if ($blockers === [] && !$declared) {
+            $blockers[] = 'The places that were found belong to another function of this name.';
+        }
+
+        $mentions = $blockers === [] ? $this->mentions($map, $file, $symbol, $shortName, $rename, $language) : null;
+
+        return $this->result($map, $symbol, $newName, $this->uniqueSortedEdits($edits), [], [], $blockers, self::NOT_OBSERVABLE_BY_A_TOOL, $mentions);
+    }
+
+    /** Where the old name stays: in comments and strings of the files of this language, and as code in Markdown documents. */
+    private function mentions(AgentMapIndex $map, FileEntry $declaredIn, SymbolEntry $symbol, string $shortName, FunctionRename $rename, RenamesFunctions $language): NonPhpReferenceReport
+    {
+        $references = [];
+        $scanned = 0;
+        foreach ($map->files as $file) {
+            if ($file->language !== $declaredIn->language) {
+                continue;
+            }
+            ++$scanned;
+            $source = (string) @file_get_contents(rtrim($map->root, '/') . '/' . $file->path);
+            $renamed = array_column($rename->places[$file->path] ?? [], 0);
+            foreach (str_contains($source, $shortName) ? array_diff($language->mentions($source, $shortName), $renamed) : [] as $at) {
+                $references[] = new NonPhpReference(
+                    NonPhpReference::KIND_COMMENT_OR_STRING,
+                    NonPhpReference::CONFIDENCE_CODE_NAME,
+                    $file->path,
+                    substr_count($source, "\n", 0, $at) + 1,
+                    $at,
+                    $at + strlen($shortName) - 1,
+                    $shortName,
+                    false,
+                );
+            }
+        }
+        $documents = (new NonPhpReferenceScanner())->scan($map->root, ReferenceTarget::functionOfLanguage($symbol->name));
+
+        return new NonPhpReferenceReport([...$references, ...$documents->references], count($references) + $documents->total, $scanned + $documents->scannedFiles);
+    }
+
+    /** @return list<PlanStaleEvidence> */
+    private function staleEvidence(AgentMapIndex $map): array
+    {
+        $staleEntries = $map->staleEntries();
+        usort($staleEntries, static fn (array $left, array $right): int => $left['path'] <=> $right['path']);
+
+        return array_map(
+            static fn (array $entry): PlanStaleEvidence => new PlanStaleEvidence($entry['path'], $entry['reason']),
+            $staleEntries,
+        );
+    }
+
     /** @return array{0: FileEntry, 1: SymbolEntry} */
     private function resolveFunction(AgentMapIndex $map, string $target): array
     {
@@ -273,6 +390,7 @@ final readonly class FunctionRenamePlanner
      * @param list<PlanBlindSpot> $blindSpots
      * @param list<PlanStaleEvidence> $staleEvidence
      * @param list<string> $blockers
+     * @param list<string> $notObservable
      */
     private function result(
         AgentMapIndex $map,
@@ -282,6 +400,8 @@ final readonly class FunctionRenamePlanner
         array $blindSpots,
         array $staleEvidence,
         array $blockers,
+        array $notObservable = self::NOT_OBSERVABLE,
+        ?NonPhpReferenceReport $nonPhpReferences = null,
     ): FunctionRenamePlan {
         $blockers = array_values(array_unique($blockers));
         $blindSpots = $this->uniqueBlindSpots($blindSpots);
@@ -299,7 +419,8 @@ final readonly class FunctionRenamePlanner
             blindSpots: $blindSpots,
             staleEvidence: $staleEvidence,
             blockers: $blockers,
-            notObservable: self::NOT_OBSERVABLE,
+            notObservable: $notObservable,
+            nonPhpReferences: $nonPhpReferences,
         );
     }
 

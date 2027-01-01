@@ -24,13 +24,16 @@ boundary. A `blocked` plan publishes no edits.
 
 Which map a contract needs differs. Static class-name tokens are name-resolvable, so class renaming,
 class-constant renaming and class moves work on a structural-only map. Method, parameter, property and
-function renaming, and every removal contract, need semantic evidence and therefore a PHPStan-backed
+renaming of PHP functions, and every removal contract, need semantic evidence and therefore a PHPStan-backed
 map. Ask the registry rather than guessing - it covers all three families, and routing and discovery
 read the same list, so an advertised contract is always routable:
 
 ```bash
 vendor/bin/agent-map plan-capabilities --format=json
 ```
+
+`function-rename-plan` also plans functions of Blood, on a map with `--languages=blood`. Blood's own `blood rewrite` finds the
+places there, see [Blood](building-a-map.md#rename-a-function).
 
 See [class rename](class-rename.md) and [method rename](method-rename.md) for the full
 evidence, status and mutation-host validation semantics.

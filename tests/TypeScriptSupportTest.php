@@ -922,7 +922,7 @@ final class TypeScriptSupportTest extends TestCase
                 self::fail('A TypeScript function must not get a rename plan.');
             } catch (InvalidArgumentException $exception) {
                 self::assertSame(
-                    'Function rename supports PHP declarations only: src/kinds.ts#distance is a typescript declaration (src/kinds.ts). No rename plan is published for it.',
+                    'Function rename supports PHP, and languages with a tool that does it: src/kinds.ts#distance is a typescript declaration (src/kinds.ts). No rename plan is published for it.',
                     $exception->getMessage(),
                 );
             }

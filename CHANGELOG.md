@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## Unreleased
+
+### Added
+
+- `function-rename-plan` plans the rename of a Blood function. The places are those that Blood's own `blood rewrite` finds in a temporary copy, also for a private function, for which the command finds nothing by itself. Everything that Blood only notes, such as a new name that is taken already, is `blocked`, and so is the entry point of a package. `non_php_references` lists the comments, strings and Markdown documents that keep the old name.
+
 ## 0.26.36 - 2027-01-01
 
 ### Changed

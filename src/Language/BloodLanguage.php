@@ -6,8 +6,10 @@ namespace voku\AgentMap\Language;
 
 use voku\AgentMap\Extract\BloodSymbolExtractor;
 use voku\AgentMap\Extract\SymbolExtractor;
+use voku\AgentMap\Index\FileEntry;
+use voku\AgentMap\Index\SymbolEntry;
 
-final readonly class BloodLanguage implements Language, FindsDeclarations
+final readonly class BloodLanguage implements Language, FindsDeclarations, RenamesFunctions
 {
     public function name(): string
     {
@@ -52,5 +54,15 @@ final readonly class BloodLanguage implements Language, FindsDeclarations
     public function declarationsIn(string $source): DeclarationLines
     {
         return new BloodDeclarations($source);
+    }
+
+    public function renameFunction(string $root, FileEntry $file, SymbolEntry $function, string $newName): FunctionRename
+    {
+        return (new BloodRewrite())->rename($root, $file, $function, $newName);
+    }
+
+    public function mentions(string $source, string $name): array
+    {
+        return BloodSymbolExtractor::mentions($source, $name);
     }
 }
