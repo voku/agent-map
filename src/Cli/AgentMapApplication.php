@@ -142,7 +142,7 @@ final readonly class AgentMapApplication
      */
     private function refresh(CliOptions $options): int
     {
-        $this->assertPhpOnly($options);
+        $this->assertNoLanguagesChosen($options);
         $format = match ($options->format) {
             'json' => 'json',
             'toon' => 'toon',
@@ -165,6 +165,7 @@ final readonly class AgentMapApplication
             phpStanMemoryLimit: $options->phpStanMemoryLimit,
             artifacts: $options->artifacts,
             includeRelationsInResult: false,
+            known: $this->languages,
         );
         $service = new MapPreparationService();
         $result = $options->ifExists ? $service->refreshIfExists($request) : $service->refresh($request);
@@ -205,7 +206,7 @@ final readonly class AgentMapApplication
      */
     private function watch(CliOptions $options): int
     {
-        $this->assertPhpOnly($options);
+        $this->assertNoLanguagesChosen($options);
         $format = match ($options->format) {
             'json' => 'json',
             'toon' => 'toon',
@@ -248,6 +249,7 @@ final readonly class AgentMapApplication
             phpStanMemoryLimit: $options->phpStanMemoryLimit,
             artifacts: $options->artifacts,
             includeRelationsInResult: false,
+            known: $this->languages,
         );
         // Refused before the banner: "Watching ..." must not precede a watch that cannot run.
         (new MapPreparationService())->assertRefreshSupported($request);
@@ -271,14 +273,13 @@ final readonly class AgentMapApplication
     }
 
     /**
-     * `refresh` and `watch` discover and re-analyse PHP files only; accepting `--languages` there
-     * would build or patch a PHP-only map while appearing to honour it.
+     * `refresh` and `watch` keep the languages of the map; to accept `--languages` there would look like a way to change them.
      */
-    private function assertPhpOnly(CliOptions $options): void
+    private function assertNoLanguagesChosen(CliOptions $options): void
     {
         if (!$options->languages->isPhpOnly()) {
             throw new RuntimeException(
-                $options->command . ' covers PHP-only maps; build or rebuild a map with other languages with: ' . $this->commandPrefix . ' build' . Languages::option($options->languages->names()),
+                $options->command . ' keeps the languages of the map. To change them, build it: ' . $this->commandPrefix . ' build' . Languages::option($options->languages->names()),
             );
         }
     }
