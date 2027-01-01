@@ -10,6 +10,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - `function-rename-plan` plans the rename of a Blood function. The places are those that Blood's own `blood rewrite` finds in a temporary copy, also for a private function, for which the command finds nothing by itself. Everything that Blood only notes, such as a new name that is taken already, is `blocked`, and so is the entry point of a package. `non_php_references` lists the comments, strings and Markdown documents that keep the old name.
 
+### Fixed
+
+- The map has no files below `.agent-edit` and `.agent-loop` any more. agent-edit keeps a copy there of every file as it was before an edit. So after the first rename, a map of the whole project had such a class twice: a second rename was only `review_required`, and renaming the class back was `blocked`.
+
 ## 0.26.36 - 2027-01-01
 
 ### Changed

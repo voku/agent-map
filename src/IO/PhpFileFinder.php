@@ -30,6 +30,8 @@ final readonly class PhpFileFinder
         '~(^|/)var/cache(/|$)~',
         // MapArtifactPaths::phpStanCache(): agent-map's own cache, below whichever folder holds the map.
         '~(^|/)phpstan-cache(/|$)~',
+        // agent-edit keeps the files as they were before an edit, and agent-loop keeps such receipts below its own folder.
+        '~(^|/)\.agent-(?:edit|loop)(/|$)~',
     ];
 
     private Languages $languages;
@@ -173,7 +175,7 @@ final readonly class PhpFileFinder
     private static function isDefaultExcludedDirectory(SplFileInfo $directory): bool
     {
         $name = $directory->getFilename();
-        if ($name === 'vendor' || $name === '.git' || $name === 'node_modules' || $name === 'phpstan-cache') {
+        if ($name === 'vendor' || $name === '.git' || $name === 'node_modules' || $name === 'phpstan-cache' || $name === '.agent-edit' || $name === '.agent-loop') {
             return true;
         }
 
