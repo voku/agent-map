@@ -26,6 +26,10 @@ single-declaration safety rules, was adapted from
 `cd3ec48e1209436d03d9c67d47c51ac4972a20cc`. Agent-map adds hash guarding, whole-project AST fetch
 evidence, explicit uncertainty, and a read-only plan boundary.
 
+Two scenarios for methods of traits were adapted from the fixtures `rename_trait_method_which_is_overwritten` and
+`Enum/rename_trait_method_on_enum_case` of `rules-tests/Renaming/Rector/MethodCall/RenameMethodRector` at upstream source commit
+`981108e4cf2abd0ae4c0750b92c6e11b464f721d`. The rules that decide whether such a rename is safe are agent-map's own.
+
 ### MIT License
 
 The MIT License
