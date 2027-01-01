@@ -412,7 +412,8 @@ final class TraitMemberTest extends TestCase
         // Everything in one file: the wrong file of the relation cannot stop the plan.
         $abstract = str_replace('trait T {', 'trait T { abstract protected function hook(): void;', $trait);
         $required = $plan(['src/T.php' => $abstract . "\n" . $a]);
-        self::assertSame(MethodRenamePlan::STATUS_BLOCKED, $required->status);
+        self::assertSame(MethodRenamePlan::STATUS_SAFE, $required->status, implode("\n", $required->blockers));
+        self::assertSame(['method:App\A::hook', 'method:App\T::hook'], $required->family);
     }
 
     public function testAMethodThatATraitOutsideTheMapRequiresIsNeitherRenamedNorRemoved(): void
@@ -535,10 +536,11 @@ final class TraitMemberTest extends TestCase
 
         $plan = (new MethodRenamePlanner())->plan($map, 'App\Named::label', 'text');
         self::assertSame(MethodRenamePlan::STATUS_SAFE, $plan->status, implode("\n", $plan->blockers));
-        self::assertSame(['method:App\Base::label', 'method:App\Both::label', 'method:App\Named::label', 'method:App\Shown::label'], $plan->family);
+        // A class below Open has to keep the promise of the trait and those of the interfaces with one method.
+        self::assertSame(['method:App\Base::label', 'method:App\Both::label', 'method:App\Named::label', 'method:App\Needs::label', 'method:App\Shown::label', 'method:App\User::label'], $plan->family);
     }
 
-    public function testAMethodThatHidesOneOfATraitIsNotRenamedAwayFromIt(): void
+    public function testAMethodThatHidesOneOfATraitIsRenamedTogetherWithIt(): void
     {
         $map = $this->build([
             'src/Traits.php' => <<<'PHP'
@@ -570,26 +572,95 @@ final class TraitMemberTest extends TestCase
                 PHP,
         ]);
 
-        $blockers = [];
+        $result = [];
         foreach (['Direct::hook', 'Nested::Hook', 'Aliased::hook', 'Above::hook', 'Free::hook', 'Given::hook', 'Right::hook', 'Shape::area', 'Size::size'] as $method) {
             $plan = (new MethodRenamePlanner())->plan($map, 'App\\' . $method, 'renamed');
             self::assertSame($plan->blockers === [] ? MethodRenamePlan::STATUS_SAFE : MethodRenamePlan::STATUS_BLOCKED, $plan->status);
-            $blockers[$method] = preg_replace('/AnonymousClass[0-9a-f]{32}/', 'AnonymousClass', $plan->blockers);
+            $result[$method] = preg_replace(['/AnonymousClass[0-9a-f]{32}/', '/^method:App\\\\/'], ['AnonymousClass', ''], $plan->blockers ?: $plan->family);
         }
+        $inner = ['Above::hook', 'Direct::hook', 'Inner::hook', 'Nested::Hook'];
         self::assertSame([
-            'Direct::hook' => ['The rename would uncover a method of a trait with the old name: method:App\Inner::hook.'],
-            'Nested::Hook' => ['The rename would uncover a method of a trait with the old name: method:App\Inner::hook.'],
+            'Direct::hook' => $inner,
+            'Nested::Hook' => $inner,
             'Aliased::hook' => ['The rename would uncover a trait alias with the old name in App\Aliased.'],
             // PHP checks the methods of the traits against each other only after the private method is gone.
-            'Above::hook' => ['The rename would uncover a method of a trait with the old name: method:App\Inner::hook.'],
-            'Free::hook' => [],
+            'Above::hook' => $inner,
+            'Free::hook' => ['Free::hook', 'Sibling::hook'],
             // PHP refuses a child without the method that the trait of its parent requires.
-            'Given::hook' => ['The rename would uncover a method of a trait with the old name: method:App\Hidden::hook.', 'The rename would uncover a method of a trait with the old name: method:App\Requires::hook.'],
+            'Given::hook' => ['Given::hook', 'Hidden::hook', 'Requires::hook'],
             // A class beside it is not concerned.
-            'Right::hook' => [],
-            'Shape::area' => ['The rename would uncover a method of a trait with the old name: method:App\Area::area.'],
+            'Right::hook' => ['Right::hook'],
+            'Shape::area' => ['method:AnonymousClass::area', 'Area::area', 'Shape::area'],
             'Size::size' => ['The rename would uncover a trait alias with the old name in anonymous class method:AnonymousClass::size.'],
-        ], $blockers);
+        ], $result);
+    }
+
+    public function testAMethodOfATraitIsRenamedWithItsCalls(): void
+    {
+        $map = $this->build([
+            'src/Saves.php' => 'trait Saves { public function save(): int { return 1; } public function twice(): int { return $this->save() + self::save(); } }',
+            'src/Order.php' => 'class Order { use Saves; }',
+            'src/Express.php' => 'final class Express extends Order { public function save(): int { return parent::save() + 1; } }',
+            'src/Status.php' => 'enum Status { use Saves; case Open; public function run(self $case): int { return self::Open->save() + $case->save(); } }',
+            'src/Other.php' => 'final class Other { public function save(): int { return 2; } public function run(Order $order): int { return $order->save() + $this->save(); } }',
+        ]);
+
+        $plan = (new MethodRenamePlanner())->plan($map, 'App\Saves::save', 'store');
+        self::assertSame(MethodRenamePlan::STATUS_SAFE, $plan->status, implode("\n", $plan->blockers));
+        self::assertSame(['method:App\Express::save', 'method:App\Saves::save'], $plan->family);
+        $edits = array_count_values(array_map(static fn ($edit): string => $edit->path . ' ' . $edit->role, $plan->edits));
+        ksort($edits);
+        self::assertSame([
+            'src/Express.php call' => 1,
+            'src/Express.php declaration' => 1,
+            'src/Other.php call' => 1,
+            'src/Saves.php call' => 2,
+            'src/Saves.php declaration' => 1,
+            'src/Status.php call' => 2,
+        ], $edits);
+
+        // It does not matter which of them is named.
+        self::assertSame($plan->family, (new MethodRenamePlanner())->plan($map, 'App\Express::save', 'store')->family);
+    }
+
+    public function testAMethodOfATraitIsNotRenamedIfThatWouldChangeAClass(): void
+    {
+        $save = '{ public function save(): int { return 2; } }';
+        $store = '{ public function store(): int { return 2; } }';
+        // All in one map, since each map is a run of PHPStan. The # is the number of the case.
+        $cases = [
+            'an alias of it' => ['class A# { use Saves# { save as keep; } }', 'src/C#.php:5 names save'],
+            'an alias with the new name' => ['trait More# ' . $save . ' class A# { use Saves#, More# { More#::save as store; Saves#::save insteadof More#; } }', 'src/C#.php:5 names store'],
+            'insteadof' => ['trait More# ' . $save . ' class A# { use Saves#, More# { Saves#::save insteadof More#; } }', 'src/C#.php:5 names save'],
+            'another visibility' => ['class A# { use Saves# { save as protected; } }', 'src/C#.php:5 names save'],
+            'the class has the new name' => ['class A# { use Saves#; public function store(): int { return 2; } }', 'method:App\A#::store'],
+            'a child of the class has the new name' => ['class A# { use Saves#; } class B# extends A# ' . $store, 'method:App\B#::store'],
+            'another trait of the class has the new name' => ['trait More# ' . $store . ' class A# { use Saves#, More#; }', 'method:App\More#::store'],
+            'an anonymous class has the new name' => ['function a#(): object { return new class { use Saves#; public function store(): int { return 2; } }; }', 'anonymous class at src/C#.php:5'],
+            'an anonymous class has its own' => ['function a#(): object { return new class { use Saves#; public function save(): int { return 2; } }; }', 'anonymous class at src/C#.php:5 has its own save'],
+            'the map has the declaration of the class without the trait' => ['if (PHP_VERSION_ID > 1) { class A# {} } else { class A# { use Saves#; public function store(): int { return 2; } } }', 'App\A# is declared more than once in src/C#.php'],
+            'an interface outside the map asks for it' => ['class A# implements Stores { use Saves#; }', 'method:App\Stores::save'],
+            'it replaces the method of a parent class outside the map' => ['class A# extends Base { use Saves#; }', 'method:App\Base::save'],
+        ];
+        $files = ['lib/Stores.php' => 'interface Stores { public function save(): int; }', 'lib/Base.php' => 'class Base ' . $save];
+        foreach (array_values($cases) as $number => [$code]) {
+            $files['src/C' . $number . '.php'] = str_replace('#', (string) $number, 'trait Saves# { public function save(): int { return 1; } } ' . $code);
+        }
+        $map = $this->build($files);
+
+        foreach (array_keys($cases) as $number => $case) {
+            $plan = (new MethodRenamePlanner())->plan($map, 'App\Saves' . $number . '::save', 'store');
+            self::assertSame(MethodRenamePlan::STATUS_BLOCKED, $plan->status, $case);
+            self::assertStringContainsString(str_replace('#', (string) $number, $cases[$case][1]), implode("\n", $plan->blockers), $case);
+        }
+    }
+
+    public function testACallInATraitThatNoClassUsesIsShown(): void
+    {
+        $plan = (new MethodRenamePlanner())->plan($this->build(['src/Saves.php' => 'trait Saves { public function save(): int { return 1; } public function twice(): int { return $this->save(); } }']), 'App\Saves::save', 'store');
+
+        self::assertSame(MethodRenamePlan::STATUS_REVIEW_REQUIRED, $plan->status);
+        self::assertSame(['call_not_in_map'], array_map(static fn ($spot): string => $spot->kind, $plan->blindSpots));
     }
 
     public function testANewNameMustNotBeOneThatATraitBrings(): void

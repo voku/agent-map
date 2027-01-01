@@ -12,7 +12,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- `rename-plan` renames a method of a trait. It was always `blocked`. The methods of the classes that use the trait go with it, and those that an interface or a parent class has for the same call, so that a class never keeps one of them under the old name. It is still `blocked` if `use Saves { save as …; }` or `insteadof` names the method, if a class that uses the trait has the new name already, if one file declares such a class twice and the map has the declaration without the trait, or if an interface or a parent class outside the map has the method.
+- A method that hides one of a trait is renamed together with it. This was `blocked` too.
 - `symbols` no longer calls its answer partial (`structural_only_map`) for a map without PHP: for the other languages no other backend knows more.
+
+### Fixed
+
+- `rename-plan` was `safe` if the program asks for the new name with `method_exists($order, 'store')` or `hasMethod('store')`. After the rename the answer is yes, and the code behind it runs. The plan now shows such a place (`method_name_text`, `review_required`).
 
 ## 0.26.34 - 2027-01-01
 

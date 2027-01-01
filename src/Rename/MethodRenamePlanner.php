@@ -55,21 +55,25 @@ final readonly class MethodRenamePlanner
             return $this->result($map, $seed, $originalName, $replacementName, [$seed->id => $seed], [], $blindSpots, $staleEvidence, $blockers);
         }
 
-        [$family, $anonymous, $familyBlockers] = $this->family($map, $seed);
-        $blockers = [...$blockers, ...$familyBlockers];
-        foreach ($family as $method) {
-            if ($method->owner->kind === 'trait') {
-                $blockers[] = 'Trait method rename is blocked until trait alias and insteadof adaptations are represented as rename evidence: ' . $method->id;
+        [$family, $anonymous, $familyBlockers] = $this->family($map, [$seed->id => $seed]);
+        // No `overrides` relation joins a method of a trait to the one of a class that hides it, so these are added here. Each
+        // of them can bring its own overrides, and these another trait.
+        $traits = new TraitMethodRename($map);
+        do {
+            $anonymousOwners = array_fill_keys(array_map(
+                static fn (string $anonymousId): string => 'class:' . AnonymousMethod::ownerFqn($anonymousId),
+                array_keys($anonymous),
+            ), true);
+            $related = $this->typesWithACommonObject($map, $family, $anonymous);
+            $missing = $traits->missing($family, $this->owners($family) + $anonymousOwners, $related, $originalName);
+            if ($missing !== []) {
+                [$family, $anonymous, $familyBlockers] = $this->family($map, $family + $missing);
             }
-        }
+        } while ($missing !== []);
+        $blockers = [...$blockers, ...$familyBlockers, ...$traits->blockers($family, $anonymousOwners, $related, $originalName, $replacementName)];
         $blockers = [...$blockers, ...$this->uncoveredTraitMethodBlockers($map, $family, $anonymous, $originalName)];
         $blockers = [...$blockers, ...$this->collisionBlockers($map, $family, $replacementName)];
         $blockers = [...$blockers, ...$this->anonymousCollisionBlockers($map, $anonymous, $originalName, $replacementName)];
-        $related = $this->typesWithACommonObject($map, $family, $anonymous);
-        $anonymousOwners = array_fill_keys(array_map(
-            static fn (string $anonymousId): string => 'class:' . AnonymousMethod::ownerFqn($anonymousId),
-            array_keys($anonymous),
-        ), true);
         $relatives = new MethodRenameRelatives($map);
         $blockers = [...$blockers, ...$relatives->blockers($related, $anonymousOwners, $originalName, $replacementName)];
 
@@ -243,7 +247,8 @@ final readonly class MethodRenamePlanner
                 lineEnd: $call['line'],
             );
         }
-        $blindSpots = [...$blindSpots, ...(new MethodNameTextFinder($map))->find($originalName, $related)];
+        $texts = new MethodNameTextFinder($map);
+        $blindSpots = [...$blindSpots, ...$texts->find($originalName, $related), ...$texts->questionsAfter($replacementName, $related)];
 
         $edits = $this->uniqueSortedEdits($edits);
         $blockers = [...$blockers, ...$this->overlapBlockers($edits)];
@@ -253,14 +258,25 @@ final readonly class MethodRenamePlanner
     }
 
     /**
+     * @param array<string, ResolvedMethod> $family
+     * @return array<string, true>
+     */
+    private function owners(array $family): array
+    {
+        return array_fill_keys(array_map(static fn (ResolvedMethod $method): string => $method->owner->id(), array_values($family)), true);
+    }
+
+    /**
+     * The given methods and all that `overrides` relations join to them.
+     *
+     * @param array<string, ResolvedMethod> $family
      * @return array{0: array<string, ResolvedMethod>, 1: array<string, array{path: string, line_start: int, line_end: int}>, 2: list<string>}
      */
-    private function family(AgentMapIndex $map, ResolvedMethod $seed): array
+    private function family(AgentMapIndex $map, array $family): array
     {
-        $family = [$seed->id => $seed];
         $anonymous = [];
         $blockers = [];
-        $queue = [$seed->id];
+        $queue = array_keys($family);
 
         for ($offset = 0; isset($queue[$offset]); ++$offset) {
             $current = $queue[$offset];

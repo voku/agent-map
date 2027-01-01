@@ -19,6 +19,8 @@ use voku\AgentMap\Plan\PlanEdit;
  * Focused regression scenarios adapted from Rector's method-rename coverage:
  * - rectorphp/rector-src/rules-tests/Renaming/Rector/MethodCall/RenameMethodRector/
  *   Fixture/rename_nullsafe_method_call.php.inc@83496b5d65035792e7b8eea3bb083e8f3b16bec0
+ * - the same folder, rename_trait_method_which_is_overwritten.php.inc and
+ *   Enum/rename_trait_method_on_enum_case.php.inc@981108e4cf
  * - rectorphp/rector/rules/Renaming/Rector/MethodCall/
  *   RenameMethodRector.php@29ac8eb5d206c9d62486c9e8ff018b27f94f34ce
  *
@@ -142,6 +144,67 @@ PHP);
         self::assertSame(MethodRenamePlan::STATUS_SAFE, $plan->status, implode("\n", $plan->blockers));
         self::assertSame(['call', 'declaration'], $this->roles($plan));
         self::assertSame(['oldName', 'oldName'], $this->expectedTokens($plan));
+    }
+
+    /** A call on a case of an enum reaches the method of its trait, and a class that replaces that method is renamed with it. */
+    public function testPlansAMethodOfATraitThatAnEnumAndAClassUse(): void
+    {
+        $this->write('src/SomeTrait.php', <<<'PHP'
+<?php
+
+declare(strict_types=1);
+
+namespace RectorParity;
+
+trait SomeTrait
+{
+    public function oldName(): void
+    {
+    }
+}
+PHP);
+        $this->write('src/SomeEnum.php', <<<'PHP'
+<?php
+
+declare(strict_types=1);
+
+namespace RectorParity;
+
+enum SomeEnum
+{
+    use SomeTrait;
+
+    case First;
+
+    public function run(self $case): void
+    {
+        self::First->oldName();
+        $case->oldName();
+    }
+}
+PHP);
+        $this->write('src/Overwrites.php', <<<'PHP'
+<?php
+
+declare(strict_types=1);
+
+namespace RectorParity;
+
+final class Overwrites
+{
+    use SomeTrait;
+
+    public function oldName(): void
+    {
+    }
+}
+PHP);
+
+        $plan = $this->plan($this->map(), MethodRenameDefinition::fromTarget('RectorParity\\SomeTrait::oldName', 'renamed'));
+
+        self::assertSame(MethodRenamePlan::STATUS_SAFE, $plan->status, implode("\n", $plan->blockers));
+        self::assertSame(['call', 'call', 'declaration', 'declaration'], $this->roles($plan));
+        self::assertSame(['method:RectorParity\\Overwrites::oldName', 'method:RectorParity\\SomeTrait::oldName'], $plan->family);
     }
 
     private function plan(AgentMapIndex $map, MethodRenameDefinition $rename): MethodRenamePlan
