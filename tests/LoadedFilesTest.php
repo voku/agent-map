@@ -201,6 +201,28 @@ final class LoadedFilesTest extends TestCase
         self::assertSame([], $files->loadersOf('web/js/gone.js'));
     }
 
+    public function testAFileThatGitIgnoresIsNoLoader(): void
+    {
+        $this->write('.gitignore', "/public/build\n/dist\n*.cache.js\n");
+        $this->write('src/app.css', '');
+        foreach (['src/main.js', 'src/fresh.js', 'public/build/app-1.js', 'dist/own.js', 'dist/made.js', 'src/main.cache.js'] as $loader) {
+            $this->write($loader, "import '" . str_repeat('../', substr_count($loader, '/')) . "src/app.css';");
+        }
+        $withoutGit = new LoadedFiles($this->root);
+        self::assertCount(6, $withoutGit->loadersOf('src/app.css'));
+
+        // A tracked file below an ignored folder, and a new one that nothing ignores, are files of the project.
+        exec('cd ' . escapeshellarg($this->root) . ' && git init -q && git add .gitignore src/main.js && git add -f dist/own.js', $output, $exit);
+        self::assertSame(0, $exit);
+        self::assertSame(['dist/own.js', 'src/fresh.js', 'src/main.js'], array_column((new LoadedFiles($this->root))->loadersOf('src/app.css'), 'file'));
+        // The root can be a folder of the repository, and an ignored file itself can be asked for.
+        $this->write('src/near.js', "import './app.css';");
+        $this->write('src/near.cache.js', "import './app.css';");
+        self::assertSame(['near.js'], array_column((new LoadedFiles($this->root . '/src'))->loadersOf('app.css'), 'file'));
+        $this->write('src/page.html', '<script src="main.cache.js"></script>');
+        self::assertSame(['src/page.html'], array_column((new LoadedFiles($this->root))->loadersOf('src/main.cache.js'), 'file'));
+    }
+
     public function testFindsTheLoaderThroughALinkAndWithAnyCaseOfItsEnding(): void
     {
         $this->write('releases/1/app.js', '');

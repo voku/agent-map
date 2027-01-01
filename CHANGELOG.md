@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## Unreleased
+
+### Fixed
+
+- `loaded_by` of `file-links` (and `LoadedFiles::loadersOf()`) leaves out the files that Git ignores. Before, it read the whole output of a build: in a project with Vite the question took 4 seconds, and a bundle could stand there as the loader of a source file. Without Git nothing changes.
+
 ## 0.26.32 - 2027-01-01
 
 ### Changed

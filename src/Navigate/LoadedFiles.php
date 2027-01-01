@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace voku\AgentMap\Navigate;
 
 use InvalidArgumentException;
+use RuntimeException;
 use voku\AgentMap\IO\FilesystemPath;
 use voku\AgentMap\IO\PhpFileFinder;
+use voku\AgentMap\Temporal\GitCommandRunner;
 
 /**
  * Which files of the project a page, a stylesheet or a script loads, and which of them load a given file.
@@ -60,6 +62,9 @@ final class LoadedFiles
     /** @var array<string, bool> by directory */
     private array $checkouts = [];
 
+    /** @var array<string, true>|null what Git ignores: files, and folders of which it ignores everything */
+    private ?array $ignored = null;
+
     public function __construct(string $root)
     {
         $real = realpath($root);
@@ -106,7 +111,7 @@ final class LoadedFiles
     /**
      * @param string $path relative to the root
      *
-     * @return list<Loader> in the order of the paths; a file that loads it twice is listed once
+     * @return list<Loader> in the order of the paths; a file that loads it twice is listed once, one that Git ignores never
      */
     public function loadersOf(string $path): array
     {
@@ -118,7 +123,7 @@ final class LoadedFiles
         $real = realpath($this->root . '/' . $path);
         $endings = LoadScanner::extensions();
         foreach ($source === null ? [] : $this->filesWith([...$endings, ...array_map(strtoupper(...), $endings)]) as $file) {
-            $text = $file === $path ? null : $this->read($file);
+            $text = $file === $path || $this->isIgnored($file) ? null : $this->read($file);
             if ($text === null || ($name !== 'index' && !self::names($text, $name))) {
                 continue;
             }
@@ -313,6 +318,26 @@ final class LoadedFiles
     {
         return $directory !== '.'
             && ($this->checkouts[$directory] ??= file_exists($this->root . '/' . $directory . '/.git') || $this->isOtherCheckout(dirname($directory)));
+    }
+
+    /** A file that Git ignores is made from others or belongs to one machine. Without Git nothing is ignored. */
+    private function isIgnored(string $file): bool
+    {
+        if ($this->ignored === null) {
+            try {
+                $list = (new GitCommandRunner())->run($this->root, ['-c', 'core.fsmonitor=false', 'ls-files', '--others', '--ignored', '--exclude-standard', '--directory', '-z']);
+            } catch (RuntimeException) {
+                $list = '';
+            }
+            $this->ignored = array_fill_keys(array_map(static fn (string $name): string => rtrim($name, '/'), explode("\0", $list)), true);
+        }
+        for ($part = $file; $part !== '.'; $part = dirname($part)) {
+            if (isset($this->ignored[$part])) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /** The text of a file of the project, null for one that is not there, a link that leaves the project, or a library. */
