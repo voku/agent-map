@@ -26,6 +26,7 @@ final readonly class StaticCallCollector implements Collector
     {
         $type = $node->class instanceof Node\Name ? $scope->resolveTypeByName($node->class) : $scope->getType($node->class);
         $methodName = $node->name instanceof Node\Identifier ? $node->name->toString() : null;
+        $rebound = $scope->isInAnonymousFunction() && $node->class instanceof Node\Name && $node->class->isSpecialClassName();
         [$targets, $magic] = Projection::callTargets($type, $methodName, '__callStatic', $scope);
 
         return Projection::relation(
@@ -35,8 +36,9 @@ final readonly class StaticCallCollector implements Collector
             targetIds: $targets,
             receiverType: TypeProjector::describe($type),
             resultType: TypeProjector::describe($scope->getType($node)),
-            // A written class name is a known receiver, even if PHPStan does not find the class.
-            memberName: Projection::namesClass($node->class) ? null : $methodName,
+            // A written class name is a known receiver, even if PHPStan does not find the class. In a closure, `self` and
+            // `parent` are not: the closure can be bound to another class.
+            memberName: Projection::namesClass($node->class) && !$rebound ? null : $methodName,
             reachesMore: $magic,
         );
     }
