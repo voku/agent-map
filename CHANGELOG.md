@@ -4,7 +4,7 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## Unreleased
+## 0.26.35 - 2027-01-01
 
 ### Added
 
@@ -15,7 +15,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Changed
 
 - `symbols` no longer calls its answer partial (`structural_only_map`) for a map without PHP: for the other languages no other backend knows more.
-- Everything that depends on the language of a file stands behind one interface, `voku\AgentMap\Language\Language`, and `Languages` lists what there is. PHP, TypeScript and Blood are implementations of it, and a map of them is as it was. In the fingerprint `tool_versions` (by language) replaces `typescript_version`. `SourceLanguage` stays until 0.27 for a program that was written for 0.26.33.
+- Everything that depends on the language of a file stands behind one interface, `voku\AgentMap\Language\Language`, and `Languages` lists what there is. PHP, TypeScript and Blood are implementations of it, and a map of them is as it was. In the fingerprint `tool_versions` (by language) replaces `typescript_version`. `SourceLanguage` stays until 0.27 for programs that were written for an older 0.26.
 - `AgentMapBuilder`: `forLanguages()` also takes a `Languages`, and the constructor takes one in place of a list of names. The argument for the TypeScript compiler is gone: it belongs to `TypeScriptLanguage`. `LanguageRoutingSymbolExtractor` is now `Language\LanguageRouter`.
 
 ### Fixed
