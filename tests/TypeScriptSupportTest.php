@@ -15,7 +15,6 @@ use voku\AgentMap\Build\StructuralOnlySemanticAnalyzer;
 use voku\AgentMap\Cli\AgentMapApplication;
 use voku\AgentMap\Cli\CliOptions;
 use voku\AgentMap\Extract\ExtractResult;
-use voku\AgentMap\Extract\LanguageRoutingSymbolExtractor;
 use voku\AgentMap\Extract\SymbolExtractor;
 use voku\AgentMap\Extract\TypeScriptSymbolExtractor;
 use voku\AgentMap\Index\AgentMapBuilder;
@@ -27,7 +26,11 @@ use voku\AgentMap\Index\MethodEntry;
 use voku\AgentMap\Index\ParameterEntry;
 use voku\AgentMap\Index\SymbolEntry;
 use voku\AgentMap\IO\PhpFileFinder;
-use voku\AgentMap\IO\SourceLanguage;
+use voku\AgentMap\Language\Language;
+use voku\AgentMap\Language\LanguageRouter;
+use voku\AgentMap\Language\Languages;
+use voku\AgentMap\Language\TypeScriptLanguage;
+use voku\AgentMap\Tests\Support\NamedTestLanguage;
 use voku\AgentMap\MapArtifactPaths;
 use voku\AgentMap\Navigate\SymbolFinder;
 use voku\AgentMap\Prepare\MapPreparationException;
@@ -238,7 +241,7 @@ final class TypeScriptSupportTest extends TestCase
         copy($root . '/src/broken.ts', $this->root . '/src/broken.ts');
         $this->expectException(RuntimeException::class);
         $this->expectExceptionMessage('Parsing failed for src/broken.ts. Syntax error at line 4');
-        $this->builder([SourceLanguage::TYPESCRIPT])->build($this->root, ['.'], []);
+        $this->builder(['typescript'])->build($this->root, ['.'], []);
     }
 
     public function testFinderSkipsDeclarationFilesAndCompiledOutputAndKeepsPhpDefaults(): void
@@ -257,11 +260,11 @@ final class TypeScriptSupportTest extends TestCase
                 // src/types.d.ts and dist/kinds.js are not source.
                 'src/view/Widget.tsx',
             ],
-            (new PhpFileFinder(SourceLanguage::extensions([SourceLanguage::PHP, SourceLanguage::TYPESCRIPT])))->find($this->root, ['.']),
+            (new PhpFileFinder(Languages::known()->only(['php', 'typescript'])))->find($this->root, ['.']),
         );
-        self::assertNull(SourceLanguage::ofPath('src/types.d.ts'));
-        self::assertSame(SourceLanguage::TYPESCRIPT, SourceLanguage::ofPath('src/a.cjs'));
-        self::assertSame(SourceLanguage::PHP, SourceLanguage::ofPath('views/page.phtml'));
+        self::assertNull(Languages::known()->ofPath('src/types.d.ts'));
+        self::assertSame('typescript', Languages::known()->ofPath('src/a.cjs')?->name());
+        self::assertSame('php', Languages::known()->ofPath('views/page.phtml')?->name());
     }
 
     public function testDefaultBuildOfMixedProjectIsThePhpOnlyMap(): void
@@ -272,13 +275,13 @@ final class TypeScriptSupportTest extends TestCase
 
         try {
             $mixed = (new AgentMapBuilder(semanticAnalyzer: new StructuralOnlySemanticAnalyzer()))->build($this->root, ['.'], []);
-            $phpOnly = AgentMapBuilder::forLanguages([SourceLanguage::PHP], new StructuralOnlySemanticAnalyzer())->build($phpOnlyRoot, ['.'], []);
+            $phpOnly = AgentMapBuilder::forLanguages(['php'], new StructuralOnlySemanticAnalyzer())->build($phpOnlyRoot, ['.'], []);
         } finally {
             $this->removeDirectory($phpOnlyRoot);
         }
 
         self::assertNotNull($mixed->fingerprint);
-        self::assertArrayNotHasKey('typescript_version', $mixed->fingerprint->toArray());
+        self::assertArrayNotHasKey('tool_versions', $mixed->fingerprint->toArray());
         self::assertSame(AgentMapIndex::SCHEMA_VERSION, $mixed->schemaVersion);
         self::assertSame('2.0', $mixed->schemaVersion);
         self::assertSame('simple-php-code-parser+structural-only', $mixed->backend);
@@ -291,9 +294,9 @@ final class TypeScriptSupportTest extends TestCase
     public function testEnablingTypeScriptChangesBackendIdentityAndRefusesCrossBackendMerge(): void
     {
         $structural = new StructuralOnlySemanticAnalyzer();
-        $php = AgentMapBuilder::forLanguages([SourceLanguage::PHP], $structural);
+        $php = AgentMapBuilder::forLanguages(['php'], $structural);
         $both = $this->builder(['typescript', 'php']);
-        $typeScript = $this->builder([SourceLanguage::TYPESCRIPT]);
+        $typeScript = $this->builder(['typescript']);
 
         self::assertSame('simple-php-code-parser+structural-only', $php->backend());
         self::assertSame('simple-php-code-parser+typescript-compiler+structural-only', $both->backend());
@@ -311,12 +314,7 @@ final class TypeScriptSupportTest extends TestCase
     public function testMixedBuildRecordsLanguageNamespaceStatusAndStructuralRelations(): void
     {
         $semantic = new TypeScriptTestSemanticAnalyzer();
-        $index = AgentMapBuilder::forLanguages(
-            [SourceLanguage::PHP, SourceLanguage::TYPESCRIPT],
-            $semantic,
-            null,
-            $this->typeScriptPath(),
-        )->build($this->root, ['.'], []);
+        $index = AgentMapBuilder::forLanguages($this->languages(['php', 'typescript']), $semantic)->build($this->root, ['.'], []);
 
         self::assertSame('2.1', $index->schemaVersion);
         self::assertSame(['src/Php/Greeter.php'], $semantic->files, 'The PHP semantic backend must never be handed a TypeScript file.');
@@ -357,14 +355,14 @@ final class TypeScriptSupportTest extends TestCase
             $relations['implements'],
         );
         self::assertNotNull($index->fingerprint);
-        self::assertSame(AgentMapBuilderTestTypeScriptVersion::current(), $index->fingerprint->typeScriptVersion);
-        self::assertSame(AgentMapBuilderTestTypeScriptVersion::current(), $index->fingerprint->toArray()['typescript_version'] ?? null);
+        self::assertSame(AgentMapBuilderTestTypeScriptVersion::current(), $index->fingerprint->toolVersions['typescript'] ?? null);
+        self::assertSame(AgentMapBuilderTestTypeScriptVersion::current(), $index->fingerprint->toArray()['tool_versions']['typescript'] ?? null);
         self::assertContains('method:src/shapes/circle.ts#Circle::area', $relations['declares_method']);
     }
 
     public function testLanguageSurvivesJsonAndToonRoundTripAndMissingLanguageReadsAsPhp(): void
     {
-        $index = $this->builder([SourceLanguage::PHP, SourceLanguage::TYPESCRIPT])->build($this->root, ['.'], []);
+        $index = $this->builder(['php', 'typescript'])->build($this->root, ['.'], []);
 
         foreach (['json', 'toon'] as $format) {
             $path = $this->root . '/out/map.' . $format;
@@ -394,7 +392,7 @@ final class TypeScriptSupportTest extends TestCase
 
     public function testQueryFindsTypeScriptSymbolsByShortNameFqnAndMethod(): void
     {
-        $index = $this->builder([SourceLanguage::PHP, SourceLanguage::TYPESCRIPT])->build($this->root, ['.'], []);
+        $index = $this->builder(['php', 'typescript'])->build($this->root, ['.'], []);
 
         $byName = $index->query('BaseShape');
         self::assertSame('src/shapes/base.ts', $byName->files[0]->path);
@@ -456,7 +454,7 @@ final class TypeScriptSupportTest extends TestCase
         $cart = "export interface Cart { total(): number }\nexport const Cart = 1;\nclass Shelf {\n  total(): number { return 1; }\n}\n"
             . "export class BigCart {\n  #sum = 0;\n  async total(): Promise<number> { return this.#sum; }\n}\nexport const addToCart = (id: string) => id;\n";
         file_put_contents($file, $cart);
-        $index = $this->builder([SourceLanguage::PHP, SourceLanguage::TYPESCRIPT])->build($this->root, ['.'], []);
+        $index = $this->builder(['php', 'typescript'])->build($this->root, ['.'], []);
         $find = fn (string $query): array => array_map(
             static fn (array $symbol): string => $symbol['file'] . ':' . $symbol['line'] . ' ' . $symbol['id'],
             (new SymbolFinder($this->root, $index))->find($query, 20)->symbols,
@@ -484,7 +482,7 @@ final class TypeScriptSupportTest extends TestCase
             . "export function total() { return 1; }\nexport const first = 1, second = (id: string) => id;\nexport class Inline { stop() {} }\n";
         file_put_contents($file, $cart);
         file_put_contents($this->root . '/src/other.ts', "export function total() { return 2; }\n");
-        $index = $this->builder([SourceLanguage::TYPESCRIPT])->build($this->root, ['src/cart.ts', 'src/other.ts'], []);
+        $index = $this->builder(['typescript'])->build($this->root, ['src/cart.ts', 'src/other.ts'], []);
         $find = fn (string $query): array => array_map(
             static fn (array $symbol): string => $symbol['file'] . ':' . $symbol['line'] . ' ' . $symbol['name'],
             (new SymbolFinder($this->root, $index))->find($query, 20)->symbols,
@@ -519,7 +517,7 @@ final class TypeScriptSupportTest extends TestCase
             . "  stop = (at = 1) => at\n  static get<T>(id: T) { return `\${id}{`; }\n}\n"
             . "export default class extends A { only() {} }\nexport function pick(id: string): string;\nexport function pick(id: number): number;\nexport function pick(id: any) { return id; }\nexport const text = `" . str_repeat("a\n", 100_000) . "`;\nexport type Late = { run(): void };\n";
         file_put_contents($file, $cart);
-        $index = $this->builder([SourceLanguage::TYPESCRIPT])->build($this->root, ['src/cart.ts'], []);
+        $index = $this->builder(['typescript'])->build($this->root, ['src/cart.ts'], []);
         $find = fn (string $query): array => array_map(
             static fn (array $symbol): string => $symbol['line'] . ' ' . $symbol['name'],
             (new SymbolFinder($this->root, $index))->find($query, 20)->symbols,
@@ -552,11 +550,11 @@ final class TypeScriptSupportTest extends TestCase
 
     public function testCliOptionsParseLanguagesAndKeepPhpStanOutOfTypeScriptOnlyMaps(): void
     {
-        self::assertSame(['php'], CliOptions::parse(['build', '--root=' . $this->root])->languages);
-        self::assertSame(['php', 'typescript'], CliOptions::parse(['build', '--root=' . $this->root, '--languages=typescript,php'])->languages);
+        self::assertSame(['php'], CliOptions::parse(['build', '--root=' . $this->root])->languages->names());
+        self::assertSame(['php', 'typescript'], CliOptions::parse(['build', '--root=' . $this->root, '--languages=typescript,php'])->languages->names());
 
         $typeScriptOnly = CliOptions::parse(['build', '--root=' . $this->root, '--languages=typescript']);
-        self::assertSame(['typescript'], $typeScriptOnly->languages);
+        self::assertSame(['typescript'], $typeScriptOnly->languages->names());
         self::assertSame('structural', $typeScriptOnly->backend);
 
         try {
@@ -567,8 +565,8 @@ final class TypeScriptSupportTest extends TestCase
         }
 
         $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage('Unknown language: rust. Supported: php, typescript, blood.');
-        CliOptions::parse(['build', '--root=' . $this->root, '--languages=php,rust']);
+        $this->expectExceptionMessage('Unknown language: cobol. Supported: php, typescript, blood, go, python, rust, java, kotlin.');
+        CliOptions::parse(['build', '--root=' . $this->root, '--languages=php,cobol']);
     }
 
     public function testMissingTypeScriptPackageFailsEveryFileWithAnActionableMessage(): void
@@ -591,7 +589,7 @@ final class TypeScriptSupportTest extends TestCase
             self::assertStringContainsString('AGENT_MAP_TYPESCRIPT_PATH', (string) $result->error);
         }
 
-        $builder = AgentMapBuilder::forLanguages([SourceLanguage::TYPESCRIPT], new StructuralOnlySemanticAnalyzer(), null, $this->root . '/no-such-typescript');
+        $builder = AgentMapBuilder::forLanguages(Languages::from([new TypeScriptLanguage($this->root . '/no-such-typescript')]), new StructuralOnlySemanticAnalyzer());
         $this->expectException(RuntimeException::class);
         $this->expectExceptionMessage('Parsing failed for src/kinds.ts. TypeScript symbol extraction failed (exit 3): The "typescript" npm package could not be loaded.');
         $builder->build($this->root, ['.'], []);
@@ -616,7 +614,7 @@ final class TypeScriptSupportTest extends TestCase
         $typeScript = new TypeScriptTestNamedExtractor('typescript');
         $files = ['/p/a.ts', '/p/B.php', '/p/c.mjs', '/p/d.phtml', '/p/e.tsx'];
 
-        $results = (new LanguageRoutingSymbolExtractor($php, $typeScript))->extractMany($files);
+        $results = (new LanguageRouter(Languages::from([new NamedTestLanguage('php', ['.php', '.phtml'], $php), new NamedTestLanguage('typescript', ['.ts', '.mjs', '.tsx'], $typeScript)])))->extractMany($files);
 
         self::assertSame($files, array_keys($results));
         self::assertSame(['/p/B.php', '/p/d.phtml'], $php->files);
@@ -654,7 +652,7 @@ final class TypeScriptSupportTest extends TestCase
         self::assertSame(['X'], $b['class:src/b.ts#V']->extends);
         self::assertSame(['src/a.ts#A'], $b['class:src/b.ts#W']->extends);
 
-        $index = $this->builder([SourceLanguage::PHP, SourceLanguage::TYPESCRIPT])->build($this->root, ['.'], []);
+        $index = $this->builder(['php', 'typescript'])->build($this->root, ['.'], []);
         $heritage = [];
         foreach ($index->relations as $relation) {
             if (in_array($relation->kind, ['extends', 'implements'], true) && preg_match('~^(class|interface):src/[ab]\.ts#~', $relation->sourceId) === 1) {
@@ -692,7 +690,7 @@ final class TypeScriptSupportTest extends TestCase
         mkdir($this->root . '/build', 0o775, true);
         file_put_contents($this->root . '/src/build/pipeline.ts', "export function runPipeline(): void {}\n");
         file_put_contents($this->root . '/build/out.js', "export function emitted() {}\n");
-        $finder = new PhpFileFinder(SourceLanguage::extensions([SourceLanguage::TYPESCRIPT]));
+        $finder = new PhpFileFinder(Languages::known()->only(['typescript']));
 
         $default = $finder->find($this->root, ['.']);
         self::assertContains('src/build/pipeline.ts', $default, 'Only top-level dist/ and build/ are compiled output.');
@@ -916,7 +914,7 @@ final class TypeScriptSupportTest extends TestCase
      */
     public function testFunctionRenameRefusesTypeScriptDeclarationsExplicitly(): void
     {
-        $index = $this->builder([SourceLanguage::PHP, SourceLanguage::TYPESCRIPT])->build($this->root, ['.'], []);
+        $index = $this->builder(['php', 'typescript'])->build($this->root, ['.'], []);
 
         foreach (['distance', 'src/kinds.ts#distance'] as $target) {
             try {
@@ -956,7 +954,16 @@ final class TypeScriptSupportTest extends TestCase
      */
     private function builder(array $languages): AgentMapBuilder
     {
-        return AgentMapBuilder::forLanguages($languages, new StructuralOnlySemanticAnalyzer(), null, $this->typeScriptPath());
+        return AgentMapBuilder::forLanguages($this->languages($languages), new StructuralOnlySemanticAnalyzer());
+    }
+
+    /** @param list<string> $names */
+    private function languages(array $names): Languages
+    {
+        return Languages::from(array_map(
+            fn (Language $language): Language => $language instanceof TypeScriptLanguage ? new TypeScriptLanguage($this->typeScriptPath()) : $language,
+            Languages::known()->only($names)->all(),
+        ));
     }
 
     private function extractor(string $root): TypeScriptSymbolExtractor

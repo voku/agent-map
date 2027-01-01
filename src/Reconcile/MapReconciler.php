@@ -14,7 +14,7 @@ use voku\AgentMap\Index\ParameterEntry;
 use voku\AgentMap\Index\RelationEntry;
 use voku\AgentMap\Index\SymbolEntry;
 use voku\AgentMap\IO\FilesystemPath;
-use voku\AgentMap\IO\SourceLanguage;
+use voku\AgentMap\Language\PhpLanguage;
 
 final readonly class MapReconciler
 {
@@ -76,7 +76,7 @@ final readonly class MapReconciler
         $otherLanguageIds = [];
         foreach ($carriedFiles as $file) {
             foreach ($file->symbols as $symbol) {
-                if ($file->language === SourceLanguage::PHP) {
+                if ($file->language === PhpLanguage::NAME) {
                     $knownFqns[$symbol->fqn] = $symbol->id();
                 } else {
                     $otherLanguageIds[$file->language][$symbol->fqn][$symbol->kind] = $symbol->id();
@@ -85,7 +85,7 @@ final readonly class MapReconciler
         }
 
         foreach ($structuralFiles as $file) {
-            if ($file->language !== SourceLanguage::PHP) {
+            if ($file->language !== PhpLanguage::NAME) {
                 // No semantic backend exists for this language: nothing to reconcile against, and
                 // "PHPStan produced no records" would be a false statement about a file it never saw.
                 // Kept out of `$knownFqns`: a name in one language never identifies a symbol of another.
@@ -636,7 +636,7 @@ final readonly class MapReconciler
                 foreach ($symbol->methods as $method) {
                     $relations[] = RelationEntry::create($symbol->id(), 'declares_method', [$symbol->methodId($method)], $file->path, $method->lineStart, $method->lineEnd, 'structural_only');
                 }
-                if ($file->language !== SourceLanguage::PHP) {
+                if ($file->language !== PhpLanguage::NAME) {
                     $ids = $otherLanguageIds[$file->language] ?? [];
                     foreach (['extends' => $symbol->extends, 'implements' => $symbol->implements] as $kind => $targets) {
                         $allowed = $kind === 'extends' && $symbol->kind === 'class' ? ['class'] : ['interface', 'class', 'trait'];
