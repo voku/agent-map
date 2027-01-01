@@ -4,15 +4,17 @@ declare(strict_types=1);
 
 namespace voku\AgentMap\Language;
 
+use RuntimeException;
 use voku\AgentMap\Extract\SymbolExtractor;
 use voku\AgentMap\Extract\ToolProcess;
-use voku\AgentMap\Extract\TypeScriptCallers;
+use voku\AgentMap\Extract\TypeScriptService;
 use voku\AgentMap\Extract\TypeScriptSymbolExtractor;
 use voku\AgentMap\Index\AgentMapIndex;
 use voku\AgentMap\Index\FileEntry;
+use voku\AgentMap\Index\SymbolEntry;
 
 /** TypeScript and JavaScript: the compiler reads both. */
-final readonly class TypeScriptLanguage implements Language, FindsCallers, FindsDeclarations
+final readonly class TypeScriptLanguage implements Language, FindsCallers, FindsDeclarations, RenamesFunctions
 {
     public const string NAME = 'typescript';
 
@@ -75,10 +77,37 @@ final readonly class TypeScriptLanguage implements Language, FindsCallers, Finds
 
     public function callersOf(AgentMapIndex $index, FileEntry $file, string $name): array
     {
+        return $this->service($index)->callers($file->path, $name);
+    }
+
+    public function isFunctionName(string $name): bool
+    {
+        return preg_match('/\A[\p{L}\p{Nl}_$][\p{L}\p{Nl}\p{Mn}\p{Mc}\p{Nd}\p{Pc}$]*\z/u', $name) === 1;
+    }
+
+    public function renameFunction(AgentMapIndex $index, FileEntry $file, SymbolEntry $function, string $newName): FunctionRename
+    {
+        $by = 'typescript_language_service';
+        try {
+            $answer = $this->service($index)->rename($file->path, $function->name, $newName);
+        } catch (RuntimeException $exception) {
+            return FunctionRename::refused($by, [$exception->getMessage()]);
+        }
+
+        return $answer['problems'] === [] ? FunctionRename::of($by, $answer['places'], $answer['unclear']) : FunctionRename::refused($by, $answer['problems']);
+    }
+
+    public function mentions(string $source, string $name): array
+    {
+        return ScriptDeclarations::mentions($source, $name);
+    }
+
+    private function service(AgentMapIndex $index): TypeScriptService
+    {
         $mine = Languages::from([$this]);
         $files = array_values(array_filter(array_column($index->files, 'path'), static fn (string $path): bool => $mine->ofPath($path) !== null));
 
-        return TypeScriptCallers::of($index->root, $file->path, $name, $files, $this->compilerOf($index->root));
+        return new TypeScriptService($index->root, $files, $this->compilerOf($index->root));
     }
 
     /** A compiler that somebody chose is the only one that is asked. */

@@ -38,7 +38,6 @@ use voku\AgentMap\Prepare\MapPreparationRequest;
 use voku\AgentMap\Prepare\MapPreparationService;
 use voku\AgentMap\Prepare\MapWatcher;
 use voku\AgentMap\Build\PhpStanSemanticAnalyzer;
-use voku\AgentMap\Rename\FunctionRenamePlanner;
 
 /**
  * First slice of TypeScript/JavaScript support: declarations only, through the TypeScript
@@ -867,26 +866,6 @@ final class TypeScriptSupportTest extends TestCase
         self::assertSame(0, $exit, $stderr);
         self::assertStringContainsString('Repairing 1 stale file(s)', $stderr);
         self::assertStringContainsString('#ADDED', (string) file_get_contents($out));
-    }
-
-    /**
-     * Representative planner: the others are untouched in this slice.
-     */
-    public function testFunctionRenameRefusesTypeScriptDeclarationsExplicitly(): void
-    {
-        $index = $this->builder(['php', 'typescript'])->build($this->root, ['.'], []);
-
-        foreach (['distance', 'src/kinds.ts#distance'] as $target) {
-            try {
-                (new FunctionRenamePlanner())->plan($index, $target, 'span');
-                self::fail('A TypeScript function must not get a rename plan.');
-            } catch (InvalidArgumentException $exception) {
-                self::assertSame(
-                    'Function rename supports PHP, and languages with a tool that does it: src/kinds.ts#distance is a typescript declaration (src/kinds.ts). No rename plan is published for it.',
-                    $exception->getMessage(),
-                );
-            }
-        }
     }
 
     public function testPathQualifiedMethodTargetResolvesWhenTwoFilesDeclareTheSameClass(): void

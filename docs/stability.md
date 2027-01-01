@@ -45,9 +45,9 @@ whose per-capability verdicts are the measured basis for anything below marked *
 | surface | CLI | library | tier | note |
 | --- | --- | --- | --- | --- |
 | map build / incremental refresh | `build`, `refresh` | `AgentMapBuilder`, `IndexWriter`, `IndexReader` | stable | Every consumer runs it. Backends must stay explicit; structural-only is a supported backend, not a silent fallback. |
-| TypeScript/JavaScript declarations | `build --languages=php,typescript` | `AgentMapBuilder::forLanguages()`, `Languages`, `TypeScriptLanguage`, `TypeScriptSymbolExtractor` | experimental | First slice: declarations only, opt-in, syntax-only. No relations beyond `defines`/`declares_method`/`extends`/`implements`, no plans, no `refresh`. The `path#Name` identity and the symbol kinds `type_alias`/`constant` may still change. |
-| Declarations by Universal Ctags or a command | `build --languages=go,python,rust,java,kotlin` | `Languages::with()`, `CtagsLanguage`, `CtagsSymbolExtractor` | experimental | Declarations only, opt-in. No relations beyond `defines`/`extends`/`implements`, no plans, no `refresh`. The symbol kinds are those of ctags except for the common ones, and may still change. |
-| Blood declarations | `build --languages=blood` | `AgentMapBuilder::forLanguages()`, `Languages`, `BloodLanguage`, `BloodSymbolExtractor` | experimental | Top-level declarations only, opt-in, read without the compiler. Relations are `defines` and `implements` of a type of the same file. No plans, no `refresh`. The symbol kinds `struct`, `service` and `layer` may still change. |
+| TypeScript/JavaScript declarations | `build --languages=php,typescript` | `AgentMapBuilder::forLanguages()`, `Languages`, `TypeScriptLanguage`, `TypeScriptSymbolExtractor` | experimental | First slice: declarations only, opt-in, syntax-only. No relations beyond `defines`/`declares_method`/`extends`/`implements`; `callers` and `function-rename-plan` ask the compiler, and there is no other plan. The `path#Name` identity and the symbol kinds `type_alias`/`constant` may still change. |
+| Declarations by Universal Ctags or a command | `build --languages=go,python,rust,java,kotlin` | `Languages::with()`, `CtagsLanguage`, `CtagsSymbolExtractor` | experimental | Declarations only, opt-in. No relations beyond `defines`/`extends`/`implements`, no plans. The symbol kinds are those of ctags except for the common ones, and may still change. |
+| Blood declarations | `build --languages=blood` | `AgentMapBuilder::forLanguages()`, `Languages`, `BloodLanguage`, `BloodSymbolExtractor` | experimental | Top-level declarations only, opt-in, read without the compiler. Relations are `defines` and `implements` of a type of the same file; `callers` and `function-rename-plan` ask the compiler, and there is no other plan. The symbol kinds `struct`, `service` and `layer` may still change. |
 | freshness / readiness | `stale` | `MapReadinessInspector`, `AgentMapIndex::staleEntries()` | stable | The precondition every other answer depends on. It covers the indexed files and the code that built the map, and does not look for new files. |
 | exact identity resolution | via other commands | `AgentMapIndex::resolveMethod()`, `symbolById()`, `file()` | stable | The cheapest correct answer agent-map has. |
 | bounded edit context | `context` | `EditContextPlanner`, `EditContextPlan`, `EditContextPolicy` | stable | The productive core: it produced every map range hit in the replay experiment, including the cross-file hit ranking alone missed. |
@@ -89,7 +89,7 @@ see what remains. The key is additive and optional; consumers that do not know i
 | --- | --- | --- | --- |
 | rename | `class_rename_plan@1.0` | `class-rename-plan` | no |
 | rename | `class_constant_rename_plan@1.0` | `class-constant-rename-plan` | no |
-| rename | `function_rename_plan@1.0` | `function-rename-plan` | yes, for PHP; experimental for Blood, whose compiler finds the places |
+| rename | `function_rename_plan@1.0` | `function-rename-plan` | yes, for PHP; experimental for Blood and TypeScript, whose compilers find the places |
 | rename | `method_rename_plan@1.0` | `rename-plan` | yes |
 | rename | `parameter_rename_plan@1.0` | `parameter-rename-plan` | yes |
 | rename | `property_rename_plan@1.0` | `property-rename-plan` | yes |

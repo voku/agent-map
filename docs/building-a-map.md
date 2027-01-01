@@ -109,7 +109,7 @@ Symbols are named `<project-relative file path>#<Name>`, for example `src/recogn
 Not supported in this slice:
 
 - call relations, callers/callees and types resolved by a checker: PHPStan is never handed these files, and no TypeScript program is created;
-- rename, removal, move, copy and scaffold plans: they are PHP contracts and do not publish edits for TypeScript symbols (`function-rename-plan` refuses explicitly, the others stay blocked);
+- plans, except for the [rename of a function](#rename-a-function-of-typescript-or-javascript): they are PHP contracts and stay blocked for TypeScript symbols;
 - HTML and CSS;
 - a file with syntax errors fails the build, like a PHP parse error. Exclude files you do not want parsed with `--exclude`.
 
@@ -123,6 +123,20 @@ Not extracted (these declarations are simply absent from the map):
 - CommonJS exports (`module.exports = ...`, `exports.x = ...`): the declarations they refer to are extracted, but not marked exported;
 - re-exports (`export { a } from './b'`, `export * from './b'`) and export aliases (`export { a as b }` marks `a` exported; the name `b` is not recorded);
 - members of merged interface declarations after the first: of several declarations with one kind and name one is kept, the implementation for overloaded functions and the first otherwise.
+
+### Rename a function of TypeScript or JavaScript
+
+```bash
+vendor/bin/agent-map function-rename-plan 'src/cart.ts#total' sum --format=json
+```
+
+The places are those that the language service of TypeScript (up to version 6) finds, as in an editor: through renamed imports, re-exports and the paths of every `tsconfig.json`. Where other code needs the old name, the replacement is longer: `export { sum as total }`, `{ total: sum }`. agent-map adds what the compiler does not say:
+
+- **`blocked` when the new name is taken.** The compiler renames without looking. So it is asked again with the new text in memory: the function must be used at the same places, and no file of the project may have an error that it did not have before. So a type elsewhere that asks for the old name blocks the plan too.
+- **`review_required` for uses that the compiler cannot see or does not rename:** the name on a value of the type `any` or of a table with any names, also when it is taken out of it (`const { total } = shop`), in an import that the compiler cannot follow, in `require()` of a module in a JavaScript file, in the mock of a module (`vi.mock`, `jest.mock`), as a text beside the object that has the function (`spyOn(cart, 'total')`; where a type asks for a key of `cart`, this is an error and the plan is `blocked`), and in a `.vue`, `.svelte`, `.astro` or `.html` file: an import, an export, a call, or the name behind a dot or in brackets, such as `cart.total`.
+- **Where the old name stays:** comments and strings of the files of the map and code in Markdown documents, as `non_php_references`. They do not change the status.
+
+Checked with an application of 247 files: 40 of its 680 functions renamed (494 places) still compiled. Two of them needed a review, both for a real use, in a mock and through a module that is loaded at run time. One plan takes about 10 seconds there, most of it for the types of the whole project.
 
 
 ## Blood (opt-in)

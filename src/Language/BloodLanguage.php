@@ -93,9 +93,14 @@ final readonly class BloodLanguage implements Language, FindsCallers, FindsDecla
         return $found;
     }
 
-    public function renameFunction(string $root, FileEntry $file, SymbolEntry $function, string $newName): FunctionRename
+    public function isFunctionName(string $name): bool
     {
-        return (new BloodRewrite())->rename($root, $file, $function, $newName);
+        return preg_match('/\A[A-Za-z_][A-Za-z0-9_]*\z/', $name) === 1;
+    }
+
+    public function renameFunction(AgentMapIndex $index, FileEntry $file, SymbolEntry $function, string $newName): FunctionRename
+    {
+        return (new BloodRewrite())->rename($index->root, $file, $function, $newName);
     }
 
     public function mentions(string $source, string $name): array
