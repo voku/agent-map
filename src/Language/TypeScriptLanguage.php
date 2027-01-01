@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace voku\AgentMap\Language;
 
 use voku\AgentMap\Extract\SymbolExtractor;
+use voku\AgentMap\Extract\ToolProcess;
 use voku\AgentMap\Extract\TypeScriptSymbolExtractor;
 
 /** TypeScript and JavaScript: the compiler reads both. */
@@ -53,6 +54,17 @@ final readonly class TypeScriptLanguage implements Language, FindsDeclarations
     public function isCacheable(): bool
     {
         return false;
+    }
+
+    public function missing(string $root): ?string
+    {
+        $explicit = $this->compiler ?? getenv(TypeScriptSymbolExtractor::TYPESCRIPT_PATH_ENV);
+
+        return match (true) {
+            ToolProcess::find('node') === null => 'Node.js on PATH',
+            !is_file((is_string($explicit) && $explicit !== '' ? $explicit : rtrim($root, '/') . '/node_modules/typescript') . '/package.json') => 'the `typescript` npm package in node_modules, or AGENT_MAP_TYPESCRIPT_PATH',
+            default => null,
+        };
     }
 
     public function declarationsIn(string $source): DeclarationLines

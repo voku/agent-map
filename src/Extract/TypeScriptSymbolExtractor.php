@@ -187,88 +187,20 @@ final readonly class TypeScriptSymbolExtractor implements SymbolExtractor, Proje
      */
     private function run(string $request): array
     {
-        $unavailable = 'Unable to run Node.js ("' . $this->nodeBinary . '"), which TypeScript/JavaScript extraction requires.'
-            . ' Install Node.js and make it available on PATH.';
-
         $helper = realpath(self::HELPER);
         if (!is_string($helper)) {
             return [null, '', 'TypeScript extraction helper is missing from the agent-map package: ' . self::HELPER];
         }
 
-        $pipes = [];
-        $process = @proc_open(
-            [$this->nodeBinary, $helper],
-            [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
-            $pipes,
-        );
-        if (!is_resource($process)) {
-            return [null, '', $unavailable];
+        $process = ToolProcess::run([$this->nodeBinary, $helper], $request, $this->timeoutSeconds);
+        if ($process->exitCode !== null) {
+            return [$process->exitCode, $process->output, $process->error];
         }
 
-        // All three pipes are non-blocking and share one deadline: a child that never reads its
-        // stdin, or exits before reading it, must end as a batch failure, not as a hang or a notice.
-        foreach ($pipes as $pipe) {
-            stream_set_blocking($pipe, false);
-        }
-        $pending = $request;
-        $stdin = $pipes[0];
-        $output = [1 => '', 2 => ''];
-        $open = [1 => $pipes[1], 2 => $pipes[2]];
-        $deadline = microtime(true) + $this->timeoutSeconds;
-        while ($open !== []) {
-            $remaining = $deadline - microtime(true);
-            if ($remaining <= 0) {
-                foreach ([$stdin, ...array_values($open)] as $pipe) {
-                    if (is_resource($pipe)) {
-                        fclose($pipe);
-                    }
-                }
-                proc_terminate($process, 9);
-                proc_close($process);
-
-                return [null, '', 'TypeScript symbol extraction timed out after ' . $this->timeoutSeconds . ' second(s).'];
-            }
-
-            $read = array_values($open);
-            $write = $stdin === null ? null : [$stdin];
-            $except = null;
-            if (@stream_select($read, $write, $except, (int) $remaining, (int) (($remaining - (int) $remaining) * 1_000_000)) === false) {
-                continue;
-            }
-            if ($stdin !== null && in_array($stdin, (array) $write, true)) {
-                // select() reported the pipe writable, so a write of nothing means its reader is
-                // gone (EPIPE). The exit code and stderr read below say why the child left.
-                $written = @fwrite($stdin, $pending);
-                $pending = $written === false || $written === 0 ? '' : substr($pending, $written);
-                if ($pending === '') {
-                    fclose($stdin);
-                    $stdin = null;
-                }
-            }
-            foreach ($open as $descriptor => $pipe) {
-                if (!in_array($pipe, $read, true)) {
-                    continue;
-                }
-                $chunk = fread($pipe, 65_536);
-                if (is_string($chunk)) {
-                    $output[$descriptor] .= $chunk;
-                }
-                if (feof($pipe)) {
-                    fclose($pipe);
-                    unset($open[$descriptor]);
-                }
-            }
-        }
-        if ($stdin !== null) {
-            fclose($stdin);
-        }
-
-        $exitCode = proc_close($process);
-        if ($exitCode === 127) {
-            return [null, '', $unavailable];
-        }
-
-        return [$exitCode, $output[1], $output[2]];
+        return [null, '', str_starts_with($process->error, 'timed out')
+            ? 'TypeScript symbol extraction ' . $process->error . '.'
+            : 'Unable to run Node.js ("' . $this->nodeBinary . '"), which TypeScript/JavaScript extraction requires.'
+                . ' Install Node.js and make it available on PATH.'];
     }
 
     /**

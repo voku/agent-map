@@ -34,4 +34,10 @@ interface Language
 
     /** Whether the declarations depend on the text of their own file alone, so that they can be kept for an unchanged file. */
     public function isCacheable(): bool;
+
+    /**
+     * What is missing on this computer to read the files of this project, as the rest of "It needs ..."; null when nothing is.
+     * For setup, which asks before it proposes a language. A build finds out by itself.
+     */
+    public function missing(string $root): ?string;
 }

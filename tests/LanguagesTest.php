@@ -76,10 +76,10 @@ final class LanguagesTest extends TestCase
     {
         $this->expectException(InvalidArgumentException::class);
         $this->expectExceptionMessage('Unknown language: cobol. Supported: ' . implode(', ', Languages::known()->names()) . '.');
-        Languages::named(['php', 'cobol']);
+        Languages::known()->only(['php', 'cobol']);
     }
 
-    /** What is special about a language stands in its own class. PHP has more: PHPStan, and the refactorings. */
+    /** What is special about a language stands in its own class. PHP has more: PHPStan, and the refactorings. `Evidence` is the experiment with SCIP. */
     public function testNothingElseAsksWhichLanguageItIs(): void
     {
         $source = dirname(__DIR__) . '/src';
@@ -89,7 +89,7 @@ final class LanguagesTest extends TestCase
         /** @var SplFileInfo $file */
         foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($source, FilesystemIterator::SKIP_DOTS)) as $file) {
             $path = substr($file->getPathname(), strlen($source) + 1);
-            if (!str_starts_with($path, 'Language/') && !in_array($path, $own, true)
+            if (preg_match('~\A(?:Language|Evidence)/~', $path) !== 1 && !in_array($path, $own, true)
                 && preg_match('~[\'"](?:' . $names . ')[\'"]|(?:' . $names . ')(?:Language|SymbolExtractor)\b~i', (string) file_get_contents($file->getPathname())) === 1) {
                 $found[] = $path;
             }

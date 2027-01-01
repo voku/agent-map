@@ -46,4 +46,9 @@ final readonly class PhpLanguage implements Language
     {
         return true;
     }
+
+    public function missing(string $root): ?string
+    {
+        return null;
+    }
 }

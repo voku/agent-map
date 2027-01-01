@@ -42,12 +42,17 @@ use voku\AgentMap\Inspect\ScopeSelector;
 
 final readonly class AgentMapApplication
 {
+    /** What `--languages` can name. */
+    private Languages $languages;
+
     public function __construct(
         private OutputFormatter $formatter = new OutputFormatter(),
         private ?MapArtifactPaths $artifacts = null,
         private ?string $defaultRoot = null,
         private string $commandPrefix = 'agent-map',
+        ?Languages $languages = null,
     ) {
+        $this->languages = $languages ?? Languages::known();
     }
 
     /**
@@ -58,7 +63,7 @@ final readonly class AgentMapApplication
         array_shift($argv);
 
         try {
-            $options = CliOptions::parse($argv, $this->artifacts, $this->defaultRoot, $this->commandPrefix);
+            $options = CliOptions::parse($argv, $this->artifacts, $this->defaultRoot, $this->commandPrefix, $this->languages);
             if ($options->command === 'help' || $options->help) {
                 $topic = $options->command === 'help' ? ($options->argument ?? '') : $options->command;
                 echo $this->help($topic, $options);
@@ -118,7 +123,7 @@ final readonly class AgentMapApplication
         if ($index->files === []) {
             // PHPStan would not change that.
             echo 'The map is empty: no ' . implode(' or ', $options->languages->names()) . ' file was found in '
-                . implode(', ', $options->paths) . '. agent-map reads ' . implode(', ', Languages::known()->names()) . ".\n";
+                . implode(', ', $options->paths) . '. agent-map reads ' . implode(', ', $this->languages->names()) . ".\n";
         } elseif ($options->backend === 'auto' && str_ends_with($index->backend, '+structural-only')
             && $options->languages->has(PhpLanguage::NAME)) {
             // Without this, a PHP map silently loses its semantic layer: every file then reports
@@ -273,7 +278,7 @@ final readonly class AgentMapApplication
     {
         if (!$options->languages->isPhpOnly()) {
             throw new RuntimeException(
-                $options->command . ' covers PHP-only maps; build or rebuild a map with other languages with: ' . $this->commandPrefix . ' build' . $options->languages->option(),
+                $options->command . ' covers PHP-only maps; build or rebuild a map with other languages with: ' . $this->commandPrefix . ' build' . Languages::option($options->languages->names()),
             );
         }
     }
@@ -969,7 +974,10 @@ final readonly class AgentMapApplication
             $structuralOnly = str_ends_with($index->backend, '+structural-only');
             // What the printed command produces: it carries the map's own languages, so the
             // identity it announces must be computed with them, not with this read's defaults.
-            $rebuiltBackend = $this->builder($options, Languages::ofBackend($index->backend))->backend();
+            $languages = Languages::namesOfBackend($index->backend);
+            $rebuiltBackend = array_diff($languages, $this->languages->names()) === []
+                ? $this->builder($options, $this->languages->only($languages))->backend()
+                : $index->backend;
 
             throw new RuntimeException(
                 'Cannot use ' . $options->index . ': it is stale in ' . count($index->staleEntries())
@@ -1397,7 +1405,7 @@ final readonly class AgentMapApplication
 
         if ($command === 'build' || $command === 'refresh' || $command === 'watch') {
             return "Usage:\n"
-                . '  ' . $prefix . " build [--root=.] [--paths=.] [--scan=vendor/acme] [--out=" . $index . "] [--format=json|toon] [--backend=auto|structural|phpstan] [--languages=php,typescript,blood] [--phpstan-config=phpstan.neon] [--phpstan-memory-limit=512M] [--exclude=REGEX] [--merge]\n"
+                . '  ' . $prefix . " build [--root=.] [--paths=.] [--scan=vendor/acme] [--out=" . $index . "] [--format=json|toon] [--backend=auto|structural|phpstan] [--languages=php,typescript,...] [--phpstan-config=phpstan.neon] [--phpstan-memory-limit=512M] [--exclude=REGEX] [--merge]\n"
                 . '  ' . $prefix . ' refresh [--root=.] [--index=' . $index . '] [--out=' . $index . '] [--backend=auto|structural|phpstan|existing] [--if-exists] [--with-search] [--database=' . $database . "]\n"
                 . '  ' . $prefix . " watch [--root=.] [--index=...] [--paths=src] [--interval=500] [--backend=...] [--with-search] [--database=" . $database . "]\n\n"
                 . "watch builds a missing map, then keeps it current: it polls file mtimes/sizes every --interval\n"
@@ -1411,8 +1419,9 @@ final readonly class AgentMapApplication
                 . "syntax-only mode; it needs Node.js and the \"typescript\" npm package at\n"
                 . "AGENT_MAP_TYPESCRIPT_PATH or, when that is not set, in the project's node_modules (using the\n"
                 . "project's copy executes code from the analysed project). blood adds the top-level declarations\n"
-                . "of .blood files; agent-map reads them itself and needs no compiler. Such a map is rebuilt with\n"
-                . "build; refresh, watch and the rename/removal/move plans cover PHP only.\n\n"
+                . "of .blood files; agent-map reads them itself and needs no compiler. go, python, rust, java and\n"
+                . "kotlin need Universal Ctags on PATH. Such a map is rebuilt with build; refresh, watch and the\n"
+                . "rename/removal/move plans cover PHP only.\n\n"
                 . "--scan lists directories that only have to resolve symbols (never indexed): use it when the\n"
                 . "analysed scope references classes living outside it that Composer cannot autoload, otherwise\n"
                 . "their types stay unresolved and PHPStan's finding is stored as a diagnostic. With\n"

@@ -229,7 +229,7 @@ final class BloodSupportTest extends TestCase
             ['app/field.blood' => 'blood', 'app/rest.blood' => 'blood', 'src/Field.php' => 'php'],
             array_column(array_map(static fn ($file): array => [$file->path, $file->language], $index->files), 1, 0),
         );
-        self::assertSame(['php', 'typescript', 'blood'], Languages::named(['blood', 'typescript', 'php'])->names());
+        self::assertSame(['php', 'typescript', 'blood'], Languages::known()->only(['blood', 'typescript', 'php'])->names());
     }
 
     /** @return iterable<string, array{string, list<string>}> */

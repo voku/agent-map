@@ -27,7 +27,7 @@ There is one analysis path and one map model. JSON and TOON are serializers, not
 - `--paths`: comma-separated PHP files or directories, default `.`; directories contribute `.php` and `.phtml` (plain PHP template) files;
 - `--out`: map file, default `.agent-map/php-symbols.json`;
 - `--format`: `json` or `toon`, default `json`;
-- `--languages`: comma-separated languages to index, `php` (default), `typescript` and/or `blood`; see [TypeScript and JavaScript](#typescript-and-javascript-opt-in) and [Blood](#blood-opt-in);
+- `--languages`: comma-separated languages to index, `php` (default), `typescript`, `blood`, `go`, `python`, `rust`, `java`, `kotlin`; see [TypeScript and JavaScript](#typescript-and-javascript-opt-in), [Blood](#blood-opt-in) and [Go, Python, Rust, Java, Kotlin and any other](#go-python-rust-java-kotlin-and-any-other-opt-in);
 - `--phpstan-config`: explicit PHPStan configuration when the PHPStan backend is available;
 - `--phpstan-memory-limit`: explicit positive PHPStan memory limit, for example `512M` or `2G`;
 - `--scan`: comma-separated directories that only have to resolve symbols and are never indexed;
@@ -139,6 +139,58 @@ Symbols are named `<project-relative file path>#<Name>`, with the type of a func
 Not in the map: who calls what, the functions inside `trait`, `impl`, `service` and `layer`, fields, and tests. An `impl` is an `implements` of its type only when both are in one file; a trait of another file keeps its name as it is written. The plans and `refresh` cover PHP only, and a file with a bracket or a string that is not closed fails the build.
 
 To check the reader against a compiler, run `tools/blood-evidence/compare.php`. With Blood 0.0.28 and the 2,606 files of its own packages and of one application, both had the same 72,575 declarations and the same 53,452 function signatures.
+
+## Go, Python, Rust, Java, Kotlin and any other (opt-in)
+
+```bash
+vendor/bin/agent-map build --root=. --languages=go,python
+```
+
+[Universal Ctags](https://ctags.io/) reads these. It has to be on `PATH` as `ctags`: packages are named `universal-ctags` (Debian, Ubuntu, Homebrew) or `ctags` (Fedora, Arch). The `ctags` of macOS and of BSD is another program and cannot do it. Nothing of the project runs, and no option file of the project or the user is read.
+
+| Name | Files | Left out |
+| --- | --- | --- |
+| `go` | `.go` | |
+| `python` | `.py` `.pyi` | `venv`, `.venv`, `site-packages`, `__pycache__`, `.tox` |
+| `rust` | `.rs` | `target` |
+| `java` | `.java` | `target`, `build`, `out`, `.gradle`, except below `src` |
+| `kotlin` | `.kt` `.kts` | the same |
+
+The map has types, functions, and constants and variables outside of a type, each with its lines, and functions with their parameters as they are written and their return type. A function of a type has its name in front, in all of these languages: `shop/order.go#Order.Total`, `order.py#Order.total`. A file's `namespace` is its package, or its directory where the language has none in the file. Fields, local names and a second function of the same name in the same type are not in it, and neither is who calls what.
+
+Measured with real sources against the parser of each language:
+
+| Language | Sources | The same in both | Different |
+| --- | --- | --- | --- |
+| Java | Guava, Jackson, Commons Lang | 3,097 | 0 |
+| Python | the standard library | 15,264 | 3 missing |
+| Go | 9 packages of the standard library | 21,637 | 41 missing; most are methods of a generic type, which get the type parameter as their owner |
+| Rust | Tokio, Serde, Regex, Clap | 7,666 | 540 functions stand without their type, or are missing, mostly after an `impl` with a `where` |
+
+Go was read by ctags 6.2 (5.9 misses 184), Rust by 5.9 (6.2 misses more). There is no such number for Kotlin.
+
+### A language that is not in the list
+
+ctags knows more than a hundred. A program that uses agent-map adds one with its name and its files, or a program of its own that reads it better:
+
+```php
+$languages = Languages::known()
+    ->with(new CtagsLanguage('ruby', ['.rb']), new CtagsLanguage('mine', ['.my'], ['tools/my-declarations']))
+    ->only(['php', 'ruby', 'mine']);
+AgentMapBuilder::forLanguages($languages)->build($root, ['.'], []);
+```
+
+agent-loop does this with the `map.readers` of a project.
+
+Such a command runs in the project root with every build, without a shell. It reads the files from its standard input, one path a line, and writes one JSON object a line for every declaration, as ctags does. `name`, `path`, `line` and `kind` are needed, the rest helps:
+
+```json
+{"name": "Total", "path": "shop/order.go", "line": 13, "end": 16, "kind": "func", "scope": "shop.Order", "scopeKind": "struct", "signature": "(tax float64)", "typeref": "typename:float64"}
+```
+
+Without `end`, a declaration reaches as far as the lines that are indented more. Any other exit code than 0, or a line that is not JSON, fails the build and is shown. Another command makes another backend (`ctags:mine@3f2a91c0`), so a map is never repaired by a different reader.
+
+A language that needs more than this, like TypeScript and Blood, is a class that implements `voku\AgentMap\Language\Language`.
 
 ## Generated files
 

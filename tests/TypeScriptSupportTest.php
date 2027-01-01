@@ -260,7 +260,7 @@ final class TypeScriptSupportTest extends TestCase
                 // src/types.d.ts and dist/kinds.js are not source.
                 'src/view/Widget.tsx',
             ],
-            (new PhpFileFinder(Languages::named(['php', 'typescript'])))->find($this->root, ['.']),
+            (new PhpFileFinder(Languages::known()->only(['php', 'typescript'])))->find($this->root, ['.']),
         );
         self::assertNull(Languages::known()->ofPath('src/types.d.ts'));
         self::assertSame('typescript', Languages::known()->ofPath('src/a.cjs')?->name());
@@ -565,8 +565,8 @@ final class TypeScriptSupportTest extends TestCase
         }
 
         $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage('Unknown language: rust. Supported: php, typescript, blood.');
-        CliOptions::parse(['build', '--root=' . $this->root, '--languages=php,rust']);
+        $this->expectExceptionMessage('Unknown language: cobol. Supported: php, typescript, blood, go, python, rust, java, kotlin.');
+        CliOptions::parse(['build', '--root=' . $this->root, '--languages=php,cobol']);
     }
 
     public function testMissingTypeScriptPackageFailsEveryFileWithAnActionableMessage(): void
@@ -690,7 +690,7 @@ final class TypeScriptSupportTest extends TestCase
         mkdir($this->root . '/build', 0o775, true);
         file_put_contents($this->root . '/src/build/pipeline.ts', "export function runPipeline(): void {}\n");
         file_put_contents($this->root . '/build/out.js', "export function emitted() {}\n");
-        $finder = new PhpFileFinder(Languages::named(['typescript']));
+        $finder = new PhpFileFinder(Languages::known()->only(['typescript']));
 
         $default = $finder->find($this->root, ['.']);
         self::assertContains('src/build/pipeline.ts', $default, 'Only top-level dist/ and build/ are compiled output.');
@@ -962,7 +962,7 @@ final class TypeScriptSupportTest extends TestCase
     {
         return Languages::from(array_map(
             fn (Language $language): Language => $language instanceof TypeScriptLanguage ? new TypeScriptLanguage($this->typeScriptPath()) : $language,
-            Languages::named($names)->all(),
+            Languages::known()->only($names)->all(),
         ));
     }
 

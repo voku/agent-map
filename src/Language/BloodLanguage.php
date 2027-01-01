@@ -44,6 +44,11 @@ final readonly class BloodLanguage implements Language, FindsDeclarations
         return true;
     }
 
+    public function missing(string $root): ?string
+    {
+        return null;
+    }
+
     public function declarationsIn(string $source): DeclarationLines
     {
         return new BloodDeclarations($source);
