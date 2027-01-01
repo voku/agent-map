@@ -8,13 +8,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
-- `function-rename-plan` plans the rename of a Blood function. The places are those that Blood's own `blood rewrite` finds in a temporary copy, also for a private function, for which the command finds nothing by itself. Everything that Blood only notes, such as a new name that is taken already, is `blocked`, and so is the entry point of a package. `non_php_references` lists the comments, strings and Markdown documents that keep the old name.
-- `function-rename-plan` plans the rename of a TypeScript or JavaScript function with the compiler of the project, up to version 6. It is `blocked` when the new name would mean something else or brings an error, and `review_required` for uses that the compiler cannot see: on a value of the type `any`, in an import that it cannot follow, in the mock of a module, and in a `.vue`, `.svelte`, `.astro` or `.html` file.
 - `callers` and `function-rename-plan` work for Go, Python and Rust with the language server of the language: `gopls`, `pyright-langserver` or `rust-analyzer`. It finds the places, and agent-map asks it again with the new name, because not every server notices a name that is taken. Any other language gets the same when a program declares it as `new ServerLanguage($language, ['its-server'])`.
 
 ### Fixed
 
 - `function-rename-plan` refused a Go function `genMan` as ambiguous when there is a `GenMan` too. Only PHP takes both for one function.
+
+## 0.26.38 - 2027-01-01
+
+### Added
+
+- `function-rename-plan` plans the rename of a Blood function. The places are those that Blood's own `blood rewrite` finds in a temporary copy, also for a private function, for which the command finds nothing by itself. Everything that Blood only notes, such as a new name that is taken already, is `blocked`, and so is the entry point of a package. `non_php_references` lists the comments, strings and Markdown documents that keep the old name.
+- `function-rename-plan` plans the rename of a TypeScript or JavaScript function with the compiler of the project, up to version 6. It is `blocked` when the new name would mean something else or brings an error, and `review_required` for uses that the compiler cannot see: on a value of the type `any`, in an import that it cannot follow, in the mock of a module, and in a `.vue`, `.svelte`, `.astro` or `.html` file.
+
+### Fixed
+
 - The map has no files below `.agent-edit` and `.agent-loop` any more. agent-edit keeps a copy there of every file as it was before an edit. So after the first rename, a map of the whole project had such a class twice: a second rename was only `review_required`, and renaming the class back was `blocked`.
 
 ## 0.26.37 - 2027-01-01

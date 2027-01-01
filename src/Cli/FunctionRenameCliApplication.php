@@ -8,6 +8,7 @@ use HelgeSverre\Toon\Toon;
 use InvalidArgumentException;
 use Throwable;
 use voku\AgentMap\Index\IndexReader;
+use voku\AgentMap\Language\Languages;
 use voku\AgentMap\MapArtifactPaths;
 use voku\AgentMap\Plan\PlanCapability;
 use voku\AgentMap\Rename\FunctionRenamePlan;
@@ -23,6 +24,7 @@ final readonly class FunctionRenameCliApplication implements PlanCliApplication
     public function __construct(
         ?MapArtifactPaths $artifacts = null,
         private string $commandPrefix = 'agent-map',
+        private ?Languages $languages = null,
     ) {
         $this->artifacts = $artifacts ?? MapArtifactPaths::forProject(getcwd() ?: '.');
     }
@@ -83,7 +85,7 @@ TEXT);
             $indexPath = $parsed['options']['index'] ?? $this->artifacts->indexJson();
             $format = $this->format($parsed['options']['format'] ?? 'text');
             $map = (new IndexReader())->readForRoot($indexPath, $this->artifacts->projectRoot());
-            $plan = (new FunctionRenamePlanner())->plan($map, $parsed['arguments'][0], $parsed['arguments'][1]);
+            $plan = (new FunctionRenamePlanner($this->languages))->plan($map, $parsed['arguments'][0], $parsed['arguments'][1]);
 
             echo $this->render($plan, $format);
 

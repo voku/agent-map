@@ -11,9 +11,11 @@ use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 use RuntimeException;
 use SplFileInfo;
+use voku\AgentMap\Cli\CliApplication;
 use voku\AgentMap\Extract\ToolProcess;
 use voku\AgentMap\Index\AgentMapBuilder;
 use voku\AgentMap\Index\AgentMapIndex;
+use voku\AgentMap\Index\IndexWriter;
 use voku\AgentMap\Language\CtagsLanguage;
 use voku\AgentMap\Language\Languages;
 use voku\AgentMap\Language\ServerLanguage;
@@ -147,6 +149,20 @@ final class LanguageServerTest extends TestCase
     {
         yield 'not installed' => [['no-such-server'], '`no-such-server` is missing'];
         yield 'ends at once' => [[PHP_BINARY, '-r', 'fwrite(STDERR, "no licence\n");'], '` has ended: no licence'];
+    }
+
+    public function testTheCommandKnowsTheLanguagesOfTheProject(): void
+    {
+        $language = $this->language();
+        (new IndexWriter())->write($this->index($language), $this->root . '/map.json', 'json');
+
+        ob_start();
+        $exit = (new CliApplication($this->root, languages: Languages::known()->with($language)))->run(['agent-map', 'function-rename-plan', 'cart.zz#total', 'amount', '--index=' . $this->root . '/map.json', '--format=json']);
+        $plan = json_decode((string) ob_get_clean(), true, 512, JSON_THROW_ON_ERROR);
+
+        self::assertSame(0, $exit);
+        self::assertIsArray($plan);
+        self::assertSame('safe', $plan['status']);
     }
 
     /** @param array<string, string> $files */
