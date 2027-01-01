@@ -117,7 +117,7 @@ final readonly class AgentMapApplication
         if ($index->files === []) {
             // PHPStan would not change that.
             echo 'The map is empty: no ' . implode(' or ', $options->languages) . ' file was found in '
-                . implode(', ', $options->paths) . '. agent-map reads ' . implode(' and ', array_keys(SourceLanguage::EXTENSIONS)) . ".\n";
+                . implode(', ', $options->paths) . '. agent-map reads ' . implode(', ', array_keys(SourceLanguage::EXTENSIONS)) . ".\n";
         } elseif ($options->backend === 'auto' && str_ends_with($index->backend, '+structural-only')
             && in_array(SourceLanguage::PHP, $options->languages, true)) {
             // Without this, a PHP map silently loses its semantic layer: every file then reports
@@ -1399,7 +1399,7 @@ final readonly class AgentMapApplication
 
         if ($command === 'build' || $command === 'refresh' || $command === 'watch') {
             return "Usage:\n"
-                . '  ' . $prefix . " build [--root=.] [--paths=.] [--scan=vendor/acme] [--out=" . $index . "] [--format=json|toon] [--backend=auto|structural|phpstan] [--languages=php,typescript] [--phpstan-config=phpstan.neon] [--phpstan-memory-limit=512M] [--exclude=REGEX] [--merge]\n"
+                . '  ' . $prefix . " build [--root=.] [--paths=.] [--scan=vendor/acme] [--out=" . $index . "] [--format=json|toon] [--backend=auto|structural|phpstan] [--languages=php,typescript,blood] [--phpstan-config=phpstan.neon] [--phpstan-memory-limit=512M] [--exclude=REGEX] [--merge]\n"
                 . '  ' . $prefix . ' refresh [--root=.] [--index=' . $index . '] [--out=' . $index . '] [--backend=auto|structural|phpstan|existing] [--if-exists] [--with-search] [--database=' . $database . "]\n"
                 . '  ' . $prefix . " watch [--root=.] [--index=...] [--paths=src] [--interval=500] [--backend=...] [--with-search] [--database=" . $database . "]\n\n"
                 . "watch builds a missing map, then keeps it current: it polls file mtimes/sizes every --interval\n"
@@ -1412,7 +1412,8 @@ final readonly class AgentMapApplication
                 . "declarations (.ts .tsx .mts .cts .js .jsx .mjs .cjs) through the TypeScript compiler in\n"
                 . "syntax-only mode; it needs Node.js and the \"typescript\" npm package at\n"
                 . "AGENT_MAP_TYPESCRIPT_PATH or, when that is not set, in the project's node_modules (using the\n"
-                . "project's copy executes code from the analysed project). Such a map is rebuilt with\n"
+                . "project's copy executes code from the analysed project). blood adds the top-level declarations\n"
+                . "of .blood files; agent-map reads them itself and needs no compiler. Such a map is rebuilt with\n"
                 . "build; refresh, watch and the rename/removal/move plans cover PHP only.\n\n"
                 . "--scan lists directories that only have to resolve symbols (never indexed): use it when the\n"
                 . "analysed scope references classes living outside it that Composer cannot autoload, otherwise\n"

@@ -27,7 +27,7 @@ There is one analysis path and one map model. JSON and TOON are serializers, not
 - `--paths`: comma-separated PHP files or directories, default `.`; directories contribute `.php` and `.phtml` (plain PHP template) files;
 - `--out`: map file, default `.agent-map/php-symbols.json`;
 - `--format`: `json` or `toon`, default `json`;
-- `--languages`: comma-separated languages to index, `php` (default) and/or `typescript`; see [TypeScript and JavaScript](#typescript-and-javascript-opt-in);
+- `--languages`: comma-separated languages to index, `php` (default), `typescript` and/or `blood`; see [TypeScript and JavaScript](#typescript-and-javascript-opt-in) and [Blood](#blood-opt-in);
 - `--phpstan-config`: explicit PHPStan configuration when the PHPStan backend is available;
 - `--phpstan-memory-limit`: explicit positive PHPStan memory limit, for example `512M` or `2G`;
 - `--scan`: comma-separated directories that only have to resolve symbols and are never indexed;
@@ -125,6 +125,20 @@ Not extracted (these declarations are simply absent from the map):
 - re-exports (`export { a } from './b'`, `export * from './b'`) and export aliases (`export { a as b }` marks `a` exported; the name `b` is not recorded);
 - members of merged interface declarations after the first: of several declarations with one kind and name one is kept, the implementation for overloaded functions and the first otherwise.
 
+
+## Blood (opt-in)
+
+```bash
+vendor/bin/agent-map build --root=. --paths=app --languages=blood
+```
+
+`blood` covers `.blood`. agent-map reads the top-level declarations itself: functions with their parameters and return type, constants, structs, enums, traits, types, services and layers, each with its first and last line (from the declaring word, without the comment and the attributes above it). The Blood compiler is not needed and nothing of the project runs. The compiler knows the same names, but `blood map` prints no lines, and `blood lsp` checks the whole workspace before it answers for one file.
+
+Symbols are named `<project-relative file path>#<Name>`, with the type of a function that belongs to one: `app/field.blood#Field.insert`. A file's `namespace` is the one it declares. The backend identity contains `blood-declarations`.
+
+Not in the map: who calls what, the functions inside `trait`, `impl`, `service` and `layer`, fields, and tests. An `impl` is an `implements` of its type only when both are in one file; a trait of another file keeps its name as it is written. The plans and `refresh` cover PHP only, and a file with a bracket or a string that is not closed fails the build.
+
+To check the reader against a compiler, run `tools/blood-evidence/compare.php`. With Blood 0.0.28 and the 2,606 files of its own packages and of one application, both had the same 72,575 declarations and the same 53,452 function signatures.
 
 ## Generated files
 

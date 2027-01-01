@@ -5,9 +5,12 @@ declare(strict_types=1);
 namespace voku\AgentMap\Navigate;
 
 use RuntimeException;
+use voku\AgentMap\Extract\BloodSymbolExtractor;
 use voku\AgentMap\Index\AgentMapIndex;
+use voku\AgentMap\Index\SymbolEntry;
 use voku\AgentMap\IO\FilesystemPath;
 use voku\AgentMap\IO\PhpFileFinder;
+use voku\AgentMap\IO\SourceLanguage;
 
 /**
  * The place of a declaration the map knows, read from the current text of its file. The map's own line would be wrong
@@ -26,7 +29,7 @@ final class DeclarationLocator
     /** @var array<string, ?array{target: Target, kind: string}> */
     private array $found = [];
 
-    /** @var array<string, ?ScriptDeclarations> of a file that is not PHP, null when the map read the same text */
+    /** @var array<string, ScriptDeclarations|array<string, int>|null> of a file that is not PHP, for Blood the lines by id; null when the map read the same text */
     private array $changed = [];
 
     /** @param string $root normalized real path */
@@ -50,11 +53,17 @@ final class DeclarationLocator
     {
         if (!array_key_exists($file, $this->changed)) {
             $source = $this->source($file) ?? '';
-            $this->changed[$file] = $this->index?->file($file)?->sha256 === 'sha256:' . hash('sha256', $source) ? null : new ScriptDeclarations($source);
+            $this->changed[$file] = $this->index?->file($file)?->sha256 === 'sha256:' . hash('sha256', $source) ? null : match (SourceLanguage::ofPath($file)) {
+                SourceLanguage::BLOOD => $this->bloodLines($source, $file),
+                default => new ScriptDeclarations($source),
+            };
         }
         $changed = $this->changed[$file];
         if ($changed === null) {
             return ['id' => $id, 'file' => $file, 'line' => $line];
+        }
+        if (is_array($changed)) {
+            return isset($changed[$id]) ? ['id' => $id, 'file' => $file, 'line' => $changed[$id]] : null;
         }
 
         [$kind, $identity] = explode(':', $id, 2);
@@ -66,6 +75,21 @@ final class DeclarationLocator
         }
 
         return $now === null ? null : ['id' => $id, 'file' => $file, 'line' => $now];
+    }
+
+    /** @return array<string, int> nothing while a bracket or a string of the text is not closed */
+    private function bloodLines(string $source, string $file): array
+    {
+        try {
+            $symbols = BloodSymbolExtractor::symbols($source, $file);
+        } catch (RuntimeException) {
+            return [];
+        }
+
+        return array_combine(
+            array_map(static fn (SymbolEntry $symbol): string => $symbol->id(), $symbols),
+            array_map(static fn (SymbolEntry $symbol): int => $symbol->lineStart, $symbols),
+        );
     }
 
     /** What the declaration is in the current text, for example `enum_case` for the id of a `class_constant`. */

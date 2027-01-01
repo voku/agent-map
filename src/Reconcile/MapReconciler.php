@@ -639,7 +639,7 @@ final readonly class MapReconciler
                 if ($file->language !== SourceLanguage::PHP) {
                     $ids = $otherLanguageIds[$file->language] ?? [];
                     foreach (['extends' => $symbol->extends, 'implements' => $symbol->implements] as $kind => $targets) {
-                        $allowed = $kind === 'extends' && $symbol->kind === 'class' ? ['class'] : ['interface', 'class'];
+                        $allowed = $kind === 'extends' && $symbol->kind === 'class' ? ['class'] : ['interface', 'class', 'trait'];
                         foreach ($targets as $target) {
                             $relations[] = $this->heritageRelation($symbol, $kind, $target, $allowed, $ids, $file->path);
                         }

@@ -5,21 +5,23 @@ declare(strict_types=1);
 namespace voku\AgentMap\Navigate;
 
 use InvalidArgumentException;
+use voku\AgentMap\Index\AgentMapBuilder;
 use voku\AgentMap\Index\AgentMapIndex;
 use voku\AgentMap\Index\BuilderDigest;
 use voku\AgentMap\IO\FilesystemPath;
 use voku\AgentMap\IO\PhpFileFinder;
+use voku\AgentMap\IO\SourceLanguage;
 
 /**
  * Finds a declaration by its name while somebody types it: `UserService`, a part of it, its capitals `US`, or
- * `UserService::find` for a member.
+ * `UserService::find` for a member. Blood writes a dot, `Field.insert`, and a namespace in front of any name: `app.Field`.
  *
  * Names come from the map, lines from the current text. A name that text no longer has is left out.
  *
  * `full` is the name with its namespace, in TypeScript and JavaScript with its file: `src/user.ts#UserService`. Only there the
  * map's own place is needed.
  *
- * @phpstan-type Declared array{kind: string, name: string, owner: ?string, full: string, place: ?array{string, int}}
+ * @phpstan-type Declared array{kind: string, name: string, owner: ?string, full: string, place: ?array{string, int}, namespace?: string}
  */
 final readonly class SymbolFinder
 {
@@ -44,8 +46,8 @@ final readonly class SymbolFinder
     public function find(string $query, int $limit = 20): SymbolMatches
     {
         $query = trim($query);
-        // `find()` is `find`, and `Name:` is on its way to `Name::`.
-        $parts = preg_split('~::|->~', (string) preg_replace('~\(.*\z|(?<!:):\z|-\z~s', '', $query), 2);
+        // `find()` is `find`, and `Name:` is on its way to `Name::`. The dot of a file name is not the last one of `a.ts#Name`.
+        $parts = preg_split('~::|->|\.(?=\w*\z)~', (string) preg_replace('~\(.*\z|(?<!:):\z|-\z~s', '', $query), 2);
         $parts = array_map(static fn (string $part): string => ltrim(trim($part), '\\$'), $parts === false ? [$query] : $parts);
         if (implode('', $parts) === '') {
             throw new InvalidArgumentException('Type a part of a name to look for.');
@@ -104,7 +106,8 @@ final readonly class SymbolFinder
             $this->index->files === [] => 'empty_map',
             $tooMany => 'too_many_files',
             $builder !== null && $builder !== BuilderDigest::current() => 'map_of_other_builder',
-            str_ends_with($this->index->backend, '+structural-only') => 'structural_only_map',
+            // Only PHP has more to offer than this.
+            str_ends_with($this->index->backend, '+structural-only') && in_array(SourceLanguage::PHP, AgentMapBuilder::languagesForBackend($this->index->backend), true) => 'structural_only_map',
             default => null,
         };
 
@@ -144,6 +147,9 @@ final readonly class SymbolFinder
                     'full' => $identity,
                     'place' => PhpFileFinder::isPhpSource($relation->file) ? null : [$relation->file, $relation->lineStart],
                 ];
+                if (SourceLanguage::ofPath($relation->file) === SourceLanguage::BLOOD) {
+                    $declared = $this->bloodName($declared, $index->file($relation->file)->namespace ?? '');
+                }
                 // The name of an anonymous class stands in no file, so nothing of it can be located.
                 if (preg_match('~\AAnonymousClass[0-9a-f]{32}(?:::|\z)~', $identity) !== 1) {
                     $declarations[$id] = $declared;
@@ -155,6 +161,23 @@ final readonly class SymbolFinder
         }
 
         return $declarations;
+    }
+
+    /**
+     * In Blood `Field.insert` is one name, of a function that belongs to the type `Field`.
+     *
+     * @param Declared $declared
+     * @return Declared
+     */
+    private function bloodName(array $declared, string $namespace): array
+    {
+        $dot = strrpos($declared['name'], '.');
+        if ($dot !== false) {
+            $declared['owner'] = substr($declared['full'], 0, strlen($declared['full']) - strlen($declared['name']) + $dot);
+            $declared['name'] = substr($declared['name'], $dot + 1);
+        }
+
+        return ['namespace' => $namespace] + $declared;
     }
 
     /** @return array<string, list<string>> the traits of every type that uses some, also those of its traits */
@@ -206,7 +229,12 @@ final readonly class SymbolFinder
     private function memberRank(array $declared, string $owner, string $member): ?int
     {
         if ($declared['owner'] === null) {
-            return null;
+            $namespace = $declared['namespace'] ?? '';
+            if ($owner === '' || ($namespace !== $owner && !str_ends_with($namespace, '.' . $owner))) {
+                return null;
+            }
+
+            return $member === '' ? 0 : $this->fit($declared['name'], $member);
         }
         $ownerFit = $owner === '' ? 0 : $this->qualifiedFit($declared['owner'], $owner);
         $memberFit = $member === '' ? 0 : $this->fit($declared['name'], $member);

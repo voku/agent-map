@@ -14,6 +14,7 @@ final readonly class LanguageRoutingSymbolExtractor implements SymbolExtractor, 
     public function __construct(
         private SymbolExtractor $php = new SimplePhpParserSymbolExtractor(),
         private SymbolExtractor $typeScript = new TypeScriptSymbolExtractor(),
+        private SymbolExtractor $blood = new BloodSymbolExtractor(),
     ) {
     }
 
@@ -22,6 +23,7 @@ final readonly class LanguageRoutingSymbolExtractor implements SymbolExtractor, 
         return new self(
             $this->php instanceof ProjectRootAware ? $this->php->withProjectRoot($root) : $this->php,
             $this->typeScript instanceof ProjectRootAware ? $this->typeScript->withProjectRoot($root) : $this->typeScript,
+            $this->blood instanceof ProjectRootAware ? $this->blood->withProjectRoot($root) : $this->blood,
         );
     }
 
@@ -32,20 +34,15 @@ final readonly class LanguageRoutingSymbolExtractor implements SymbolExtractor, 
 
     public function extractMany(array $files): array
     {
-        $typeScriptFiles = [];
-        $phpFiles = [];
+        $byLanguage = [];
         foreach ($files as $file) {
-            if (SourceLanguage::ofPath($file) === SourceLanguage::TYPESCRIPT) {
-                $typeScriptFiles[] = $file;
-            } else {
-                $phpFiles[] = $file;
-            }
+            $byLanguage[SourceLanguage::ofPath($file) ?? SourceLanguage::PHP][] = $file;
         }
 
-        $extracted = [
-            ...($phpFiles === [] ? [] : $this->php->extractMany($phpFiles)),
-            ...($typeScriptFiles === [] ? [] : $this->typeScript->extractMany($typeScriptFiles)),
-        ];
+        $extracted = [];
+        foreach ($byLanguage as $filesOfLanguage) {
+            $extracted = [...$extracted, ...$this->extractorFor($filesOfLanguage[0])->extractMany($filesOfLanguage)];
+        }
 
         $results = [];
         foreach ($files as $file) {
@@ -59,6 +56,10 @@ final readonly class LanguageRoutingSymbolExtractor implements SymbolExtractor, 
 
     private function extractorFor(string $file): SymbolExtractor
     {
-        return SourceLanguage::ofPath($file) === SourceLanguage::TYPESCRIPT ? $this->typeScript : $this->php;
+        return match (SourceLanguage::ofPath($file)) {
+            SourceLanguage::TYPESCRIPT => $this->typeScript,
+            SourceLanguage::BLOOD => $this->blood,
+            default => $this->php,
+        };
     }
 }
