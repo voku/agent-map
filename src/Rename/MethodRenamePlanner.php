@@ -65,6 +65,13 @@ final readonly class MethodRenamePlanner
         $blockers = [...$blockers, ...$this->uncoveredTraitMethodBlockers($map, $family, $anonymous, $originalName)];
         $blockers = [...$blockers, ...$this->collisionBlockers($map, $family, $replacementName)];
         $blockers = [...$blockers, ...$this->anonymousCollisionBlockers($map, $anonymous, $originalName, $replacementName)];
+        $related = $this->typesWithACommonObject($map, $family, $anonymous);
+        $anonymousOwners = array_fill_keys(array_map(
+            static fn (string $anonymousId): string => 'class:' . AnonymousMethod::ownerFqn($anonymousId),
+            array_keys($anonymous),
+        ), true);
+        $relatives = new MethodRenameRelatives($map);
+        $blockers = [...$blockers, ...$relatives->blockers($related, $anonymousOwners, $originalName, $replacementName)];
 
         // A callable is not a call relation. Renaming only the declaration while
         // `[$this, 'name']` or `'Class::name'` still names the old method leaves
@@ -151,10 +158,16 @@ final readonly class MethodRenamePlanner
         }
 
         $familyIds = array_fill_keys([...array_keys($family), ...array_keys($anonymous)], true);
-        $anonymousOwners = array_values(array_unique(array_map(
-            static fn (string $anonymousId): string => AnonymousMethod::ownerFqn($anonymousId),
-            array_keys($anonymous),
-        )));
+        $typeNames = static function (array $typeIds): array {
+            $names = [];
+            foreach ($typeIds as $typeId) {
+                $names[strtolower(substr($typeId, (int) strpos($typeId, ':') + 1))] = true;
+            }
+
+            return $names;
+        };
+        $ownerNames = $typeNames([...array_map(static fn (ResolvedMethod $method): string => $method->owner->id(), array_values($family)), ...array_keys($anonymousOwners)]);
+        $relatedNames = $typeNames(array_keys($related));
         foreach ($map->relations as $relation) {
             if ($relation->kind !== 'calls') {
                 continue;
@@ -165,7 +178,7 @@ final readonly class MethodRenamePlanner
                 static fn (string $targetId): bool => isset($familyIds[$targetId]),
             ));
             if ($familyTargets === []) {
-                $this->recordDynamicBlindSpot($relation, $family, $originalName, $blindSpots, $anonymousOwners);
+                $this->recordDynamicBlindSpot($relation, $ownerNames, $relatedNames, $relatives, $originalName, $blindSpots);
                 continue;
             }
 
@@ -230,7 +243,7 @@ final readonly class MethodRenamePlanner
                 lineEnd: $call['line'],
             );
         }
-        $blindSpots = [...$blindSpots, ...(new MethodNameTextFinder($map))->find($originalName, $this->typesWithACommonObject($map, $family, $anonymous))];
+        $blindSpots = [...$blindSpots, ...(new MethodNameTextFinder($map))->find($originalName, $related)];
 
         $edits = $this->uniqueSortedEdits($edits);
         $blockers = [...$blockers, ...$this->overlapBlockers($edits)];
@@ -521,8 +534,8 @@ final readonly class MethodRenamePlanner
         do {
             $known = count($scan);
             foreach ($map->relations as $relation) {
-                // A trait brings the methods of its own traits along.
-                if (($relation->kind === 'implements' && isset($traversal[$relation->sourceId])) || ($relation->kind === 'uses_trait' && isset($scan[$relation->sourceId]))) {
+                // A trait brings the methods of its own traits along, and an interface those of the interfaces that it extends.
+                if (($relation->kind === 'implements' && isset($traversal[$relation->sourceId])) || (in_array($relation->kind, ['uses_trait', 'extends'], true) && isset($scan[$relation->sourceId]))) {
                     foreach ($relation->targetIds as $targetId) {
                         $this->addIndexedType($map, $scan, $targetId);
                     }
@@ -595,11 +608,11 @@ final readonly class MethodRenamePlanner
     }
 
     /**
-     * @param array<string, ResolvedMethod> $family
+     * @param array<string, true> $ownerNames names of the types of the family, in lower case
+     * @param array<string, true> $relatedNames the same, with all types whose objects can belong to the family
      * @param list<PlanBlindSpot> $blindSpots
-     * @param list<string> $anonymousOwners
      */
-    private function recordDynamicBlindSpot(RelationEntry $relation, array $family, string $originalName, array &$blindSpots, array $anonymousOwners = []): void
+    private function recordDynamicBlindSpot(RelationEntry $relation, array $ownerNames, array $relatedNames, MethodRenameRelatives $relatives, string $originalName, array &$blindSpots): void
     {
         if ($relation->resolution !== 'dynamic') {
             return;
@@ -618,33 +631,21 @@ final readonly class MethodRenamePlanner
             );
             return;
         }
-        if ($relation->receiverType === null) {
+        preg_match_all('/[A-Za-z_\x80-\xff][A-Za-z0-9_\x80-\xff]*(?:\\\\[A-Za-z0-9_\x80-\xff]+)*/', $relation->receiverType ?? '', $types);
+        $receivers = array_flip(array_map(strtolower(...), $types[0]));
+        // With a name from a variable, an object of a parent, a child or an interface of the family can be one of the family
+        // as well. A call that names another method says nothing about them.
+        if (array_intersect_key($ownerNames, $receivers) === []
+            && (array_intersect_key($relatedNames, $receivers) === [] || $relatives->namesAnotherMethod($relation, $originalName))) {
             return;
         }
-        $owners = [...array_map(static fn (ResolvedMethod $method): string => $method->owner->fqn, array_values($family)), ...$anonymousOwners];
-        foreach ($owners as $owner) {
-            if (!$this->receiverTypeContainsOwner($relation->receiverType, $owner)) {
-                continue;
-            }
-            $blindSpots[] = new PlanBlindSpot(
-                kind: 'dynamic_method_name',
-                message: 'Dynamic method dispatch on a rename-family receiver cannot prove which runtime method name is used.',
-                path: $relation->file,
-                lineStart: $relation->lineStart,
-                lineEnd: $relation->lineEnd,
-            );
-            return;
-        }
-    }
-
-    private function receiverTypeContainsOwner(string $receiverType, string $ownerFqn): bool
-    {
-        $ownerPattern = preg_quote(ltrim($ownerFqn, '\\'), '/');
-
-        return preg_match(
-            '/(?<![A-Za-z0-9_\\\\])\\\\?' . $ownerPattern . '(?![A-Za-z0-9_\\\\])/i',
-            $receiverType,
-        ) === 1;
+        $blindSpots[] = new PlanBlindSpot(
+            kind: 'dynamic_method_name',
+            message: 'Dynamic method dispatch on a receiver that can belong to the rename family cannot prove which runtime method name is used.',
+            path: $relation->file,
+            lineStart: $relation->lineStart,
+            lineEnd: $relation->lineEnd,
+        );
     }
 
     /**
