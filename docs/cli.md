@@ -73,7 +73,7 @@ For HTML, Twig, Smarty, Vue, Svelte, CSS, SCSS, Less, JavaScript and TypeScript 
 
 - `links`: the `kind` is `script`, `stylesheet`, `import` or `asset`, and each target has the id `file:<path>`. The HTML of a PHP page has them too.
 - `certain` is `false` where the text allows more than one answer: an address from the root of the web server (`/js/app.js`), any address in a template or a PHP page, an image in SCSS or Less, and an import that fits several files. The targets are then the files of the project that fit; for an image in SCSS or Less only the one that stands where the address leads from that file.
-- `loaded_by`: the files that load this one. It is `null` for a PHP file, where nothing looks for them. An expression can load a file too, so an empty list does not prove that nothing does. Files of a worktree or another repository inside the project are left out.
+- `loaded_by`: the files that load this one. It is `null` for a PHP file, where nothing looks for them. An expression can load a file too, so an empty list does not prove that nothing does. Files of a worktree or another repository inside the project are left out, and files that Git ignores, such as the output of a build.
 - `unresolved`: addresses that lead to no file, with a `reason`:
 
 | `reason` | Meaning |
