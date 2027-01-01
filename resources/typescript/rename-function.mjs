@@ -32,22 +32,55 @@ function placesOf(compiler, name, newName) {
 
 const MOCKS = ['mock', 'doMock', 'unstable_mockModule'];
 
-/** Where the name can be this function without the compiler knowing: on a value without a type, and in what a test puts in place of a module. */
+/** `{ total } = shop`, also inside of another pattern, in an array or in a loop. */
+function isAssigned(literal) {
+    let node = literal;
+    while (ts.isPropertyAssignment(node.parent) || ts.isSpreadAssignment(node.parent) || ts.isObjectLiteralExpression(node.parent) || ts.isArrayLiteralExpression(node.parent) || ts.isSpreadElement(node.parent) || ts.isParenthesizedExpression(node.parent)) {
+        node = node.parent;
+    }
+
+    return ts.isBinaryExpression(node.parent) ? node.parent.left === node && node.parent.operatorToken.kind === ts.SyntaxKind.EqualsToken
+        : ts.isForOfStatement(node.parent) && node.parent.initializer === node;
+}
+
+/**
+ * Where the name can be this function without the compiler knowing: a property of a value that has no type or takes any name,
+ * an import that it cannot follow, and what a test puts in place of a module. Places that are renamed are in it too.
+ */
 function unclearIn(program, source) {
     const checker = program.getTypeChecker();
+    const declaring = program.getSourceFile(absolute(request.file));
+    const declared = declaring === undefined ? null : declaredName(declaring, request.name);
     const found = [];
     const add = (name, why) => found.push({ start: name.getStart(source), line: source.getLineAndCharacterOfPosition(name.getStart(source)).line + 1, why });
+    const isWanted = (name) => name !== undefined && (ts.isIdentifier(name) || ts.isStringLiteralLike(name)) && name.text === request.name;
+    const property = (name, symbol) => {
+        if (symbol === undefined || symbol.name === '__index') {
+            add(name, 'The compiler does not know this ' + request.name + ', so it can be this function.');
+        } else if (declared !== null && symbol.declarations?.some((one) => one.getSourceFile() === declaring && ts.getNameOfDeclaration(one) === declared)) {
+            add(name, 'This is the function, and the compiler does not rename it here.');
+        }
+    };
     const inMock = (node) => {
-        if (ts.isObjectLiteralElementLike(node) && node.name?.text === request.name) {
+        if (ts.isObjectLiteralElementLike(node) && isWanted(node.name)) {
             add(node.name, 'A mock of a module has a ' + request.name + ', which can stand for this function.');
         }
         ts.forEachChild(node, inMock);
     };
     const visit = (node) => {
-        const name = ts.isPropertyAccessExpression(node) ? node.name
-            : ts.isElementAccessExpression(node) && ts.isStringLiteralLike(node.argumentExpression) ? node.argumentExpression : null;
-        if (name?.text === request.name && (checker.getTypeAtLocation(node.expression).flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown)) !== 0) {
-            add(name, 'The value has no type, so ' + request.name + ' can be this function.');
+        if (ts.isPropertyAccessExpression(node) && isWanted(node.name)) {
+            property(node.name, checker.getSymbolAtLocation(node.name));
+        } else if (ts.isElementAccessExpression(node) && isWanted(node.argumentExpression)) {
+            property(node.argumentExpression, checker.getSymbolAtLocation(node.argumentExpression));
+        } else if (ts.isBindingElement(node) && ts.isObjectBindingPattern(node.parent) && isWanted(node.propertyName ?? node.name)) {
+            property(node.propertyName ?? node.name, checker.getPropertyOfType(checker.getApparentType(checker.getNonNullableType(checker.getTypeAtLocation(node.parent))), request.name));
+        } else if ((ts.isPropertyAssignment(node) || ts.isShorthandPropertyAssignment(node)) && isWanted(node.name) && isAssigned(node.parent)) {
+            property(node.name, checker.getPropertySymbolOfDestructuringAssignment(node.name));
+        } else if ((ts.isImportSpecifier(node) || (ts.isExportSpecifier(node) && node.parent.parent.moduleSpecifier !== undefined)) && isWanted(node.propertyName ?? node.name)) {
+            const symbol = checker.getSymbolAtLocation(node.name);
+            if (symbol === undefined || ((symbol.flags & ts.SymbolFlags.Alias) !== 0 && checker.getAliasedSymbol(symbol).declarations === undefined)) {
+                add(node.propertyName ?? node.name, 'The compiler does not find the module, so ' + request.name + ' can be this function.');
+            }
         }
         if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) && MOCKS.includes(node.expression.name.text)) {
             node.arguments.slice(1).forEach(inMock);
@@ -59,15 +92,17 @@ function unclearIn(program, source) {
     return found;
 }
 
-/** The errors of the files that change, and of those with `export *`, where two exports of one name are an error. */
-function errorsOf(compiler, files) {
+const isOwn = (source) => source.fileName.startsWith(root + '/') && !source.fileName.includes('/node_modules/') && !source.isDeclarationFile;
+
+/** The errors of the code of the project, or of some of its files. A file that does not change can have a new one too. */
+function errorsOf(compiler, files = null) {
     const errors = new Map();
     for (const source of compiler.getProgram().getSourceFiles()) {
-        if (files.has(source.fileName) || (source.fileName.startsWith(root + '/') && !source.isDeclarationFile && source.statements.some((one) => ts.isExportDeclaration(one) && one.exportClause === undefined))) {
+        if (files === null ? isOwn(source) : files.has(source.fileName)) {
             for (const error of compiler.getSemanticDiagnostics(source.fileName)) {
                 const key = source.fileName + ':' + error.code;
                 const before = errors.get(key);
-                errors.set(key, { count: (before?.count ?? 0) + 1, text: before?.text ?? relative(source.fileName) + ':' + (source.getLineAndCharacterOfPosition(error.start ?? 0).line + 1) + ': ' + ts.flattenDiagnosticMessageText(error.messageText, ' ') });
+                errors.set(key, { file: source.fileName, count: (before?.count ?? 0) + 1, text: before?.text ?? relative(source.fileName) + ':' + (source.getLineAndCharacterOfPosition(error.start ?? 0).line + 1) + ': ' + ts.flattenDiagnosticMessageText(error.messageText, ' ') });
             }
         }
     }
@@ -84,7 +119,7 @@ for (const [config, files] of groups) {
     const program = compiler.getProgram();
     const found = placesOf(compiler, request.name, request.newName);
     for (const source of program.getSourceFiles()) {
-        if (source.fileName.startsWith(root + '/') && !source.fileName.includes('/node_modules/') && !source.isDeclarationFile) {
+        if (isOwn(source)) {
             for (const { start, line, why } of unclearIn(program, source)) {
                 unclear.set(source.fileName + ':' + start, { file: relative(source.fileName), line, why });
             }
@@ -105,16 +140,17 @@ for (const [config, files] of groups) {
         }
         changes.set(place, { ...change, source: program.getSourceFile(change.file).text });
     }
-    asked.push([config, files, new Set(found.keys()), errorsOf(compiler, new Set([...found.values()].map(({ file }) => file)))]);
+    asked.push([config, files, new Set(found.keys())]);
     compiler.dispose();
 }
 /** Files with code of which the compiler reads nothing. */
 const pages = ts.sys.readDirectory(root, ['.vue', '.svelte', '.astro', '.html'], ['**/node_modules', '**/vendor', '**/.*/**']);
-const imported = new RegExp('\\bimport\\b[^;\'"]*\\{[^}]*(?<![\\w$])' + request.name.replaceAll('$', '\\$&') + '(?![\\w$])[^}]*\\}\\s*from\\b');
+const word = '(?<![\\w$])' + request.name.replaceAll('$', '\\$&') + '(?![\\w$])';
+const used = new RegExp('\\bimport\\b[^;\'"]*\\{[^}]*' + word + '[^}]*\\}\\s*from\\b|' + word + '\\s*\\(');
 for (const file of pages) {
-    const match = imported.exec(ts.sys.readFile(file) ?? '');
+    const match = used.exec(ts.sys.readFile(file) ?? '');
     if (match !== null) {
-        unclear.set(file, { file: relative(file), line: match.input.slice(0, match.index).split('\n').length, why: 'It imports a ' + request.name + ', and the compiler does not read this file.' });
+        unclear.set(file, { file: relative(file), line: match.input.slice(0, match.index).split('\n').length, why: 'It uses a ' + request.name + ', and the compiler does not read this file.' });
     }
 }
 if (asked.length === 0) {
@@ -136,7 +172,7 @@ for (const file of new Set([...changes.values()].map((change) => change.file))) 
     }
     texts.set(file, text + inFile[0][1].source.slice(end));
 }
-for (const [config, files, places, errors] of problems.size === 0 ? asked : []) {
+for (const [config, files, places] of problems.size === 0 ? asked : []) {
     const compiler = service(config, files, texts);
     const now = new Set(placesOf(compiler, request.newName, request.newName)?.keys() ?? []);
     const expected = new Set([...places].map((place) => moved.get(place)));
@@ -155,12 +191,18 @@ for (const [config, files, places, errors] of problems.size === 0 ? asked : []) 
             problems.add('There is already a ' + request.newName + ' in ' + line(place) + ', which would then mean this function.');
         }
     }
-    for (const [key, { count, text }] of problems.size === 0 ? errorsOf(compiler, new Set(texts.keys())) : []) {
-        if (count > (errors.get(key)?.count ?? 0)) {
-            problems.add('The compiler then finds an error in ' + text);
+    const errors = problems.size === 0 ? errorsOf(compiler) : new Map();
+    compiler.dispose();
+    if (errors.size !== 0) {
+        const old = service(config, files);
+        const before = errorsOf(old, new Set([...errors.values()].map(({ file }) => file)));
+        old.dispose();
+        for (const [key, { count, text }] of errors) {
+            if (count > (before.get(key)?.count ?? 0)) {
+                problems.add('The compiler then finds an error in ' + text);
+            }
         }
     }
-    compiler.dispose();
 }
 
 // The compiler counts UTF-16 units and leaves out the mark at the start of a file; the places are bytes of the file.

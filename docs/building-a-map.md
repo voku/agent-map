@@ -132,11 +132,11 @@ vendor/bin/agent-map function-rename-plan 'src/cart.ts#total' sum --format=json
 
 The places are those that the language service of TypeScript (up to version 6) finds, as in an editor: through renamed imports, re-exports and the paths of every `tsconfig.json`. Where other code needs the old name, the replacement is longer: `export { sum as total }`, `{ total: sum }`. agent-map adds what the compiler does not say:
 
-- **`blocked` when the new name is taken.** The compiler renames without looking. So it is asked again with the new text in memory: the function must be used at the same places, and no changed file may have an error that it did not have before.
-- **`review_required` for uses that the compiler cannot see:** the name on a value of the type `any`, in the mock of a module (`vi.mock`, `jest.mock`), and in an import of a `.vue`, `.svelte`, `.astro` or `.html` file.
+- **`blocked` when the new name is taken.** The compiler renames without looking. So it is asked again with the new text in memory: the function must be used at the same places, and no file of the project may have an error that it did not have before. So a type elsewhere that asks for the old name, or `spyOn(cart, 'total')`, blocks the plan too.
+- **`review_required` for uses that the compiler cannot see or does not rename:** the name on a value of the type `any` or of a table with any names, also when it is taken out of it (`const { total } = shop`), in an import that the compiler cannot follow, in `require()` of a module in a JavaScript file, in the mock of a module (`vi.mock`, `jest.mock`), and an import or a call in a `.vue`, `.svelte`, `.astro` or `.html` file. A call through an object there, such as `cart.total(1)`, counts as well.
 - **Where the old name stays:** comments and strings of the files of the map and code in Markdown documents, as `non_php_references`. They do not change the status.
 
-Checked with an application of 247 files: 39 of its 680 functions renamed (298 places) still compiled. Two of them needed a review, both for a real use through a module that is loaded at run time. One plan takes 5 to 7 seconds there.
+Checked with an application of 247 files: 40 of its 680 functions renamed (494 places) still compiled. Two of them needed a review, both for a real use, in a mock and through a module that is loaded at run time. One plan takes about 10 seconds there, most of it for the types of the whole project.
 
 
 ## Blood (opt-in)

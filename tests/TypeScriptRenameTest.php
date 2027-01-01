@@ -33,7 +33,7 @@ final class TypeScriptRenameTest extends TestCase
         }
         putenv(TypeScriptSymbolExtractor::TYPESCRIPT_PATH_ENV . '=' . $compiler);
         $this->root = sys_get_temp_dir() . '/agent-map-typescript-rename-' . bin2hex(random_bytes(6));
-        $this->put('tsconfig.json', '{"compilerOptions": {"module": "ESNext", "moduleResolution": "bundler", "strict": true, "types": []}, "include": ["web"]}');
+        $this->put('tsconfig.json', '{"compilerOptions": {"module": "ESNext", "moduleResolution": "bundler", "strict": true, "types": [], "allowJs": true}, "include": ["web"]}');
         // The mark at the start and the characters of several bytes count in the file, and not in the compiler.
         $this->put('web/cart.ts', "\u{FEFF}// Größe 🩸\nexport function total(n: number): number {\n    return n ? total(n - 1) : 0;\n}\nexport const keep = 1;\n");
         $this->put('web/index.ts', "export { total } from './cart';\n");
@@ -84,7 +84,7 @@ final class TypeScriptRenameTest extends TestCase
 
         self::assertSame('blocked', $plan->status);
         self::assertSame([], $plan->edits);
-        self::assertSame($problem, $plan->blockers[0]);
+        self::assertSame(str_replace('%s', $this->root, $problem), $plan->blockers[0]);
     }
 
     /** @return iterable<string, array{string, string, string, string}> */
@@ -94,6 +94,9 @@ final class TypeScriptRenameTest extends TestCase
         yield 'declared in the same file' => ['keep', 'web/more.ts', '', "The compiler then finds an error in web/cart.ts:2: Duplicate identifier 'keep'."];
         yield 'exported from there too' => ['other', 'web/more.ts', "export * from './cart';\nexport * from './other';\n", "The compiler then finds an error in web/more.ts:2: Module './cart' has already exported a member named 'other'. Consider explicitly re-exporting to resolve the ambiguity."];
         yield 'a parameter' => ['sum', 'web/more.ts', $import . "export function more(sum: number): number {\n    return total(sum);\n}\n", 'In web/more.ts:3 sum would mean something else.'];
+        $cart = "import * as cart from './cart';\n";
+        yield 'a type elsewhere that asks for the name' => ['sum', 'web/more.ts', $cart . "interface Shop { total(n: number): number }\nexport const shop: Shop = cart;\n", "The compiler then finds an error in web/more.ts:3: Property 'total' is missing in type 'typeof import(\"%s/web/cart\")' but required in type 'Shop'."];
+        yield 'its name as a text' => ['sum', 'web/more.ts', $cart . "const pick = (key: keyof typeof cart) => cart[key];\nexport const more = pick('total');\n", "The compiler then finds an error in web/more.ts:3: Argument of type '\"total\"' is not assignable to parameter of type '\"sum\" | \"keep\"'."];
         yield 'a word of the language' => ['class', 'web/more.ts', '', 'In web/cart.ts:2 class would mean something else.'];
     }
 
@@ -110,9 +113,20 @@ final class TypeScriptRenameTest extends TestCase
     /** @return iterable<string, array{string, string, int, string}> */
     public static function unclear(): iterable
     {
-        yield 'a value without a type' => ['web/any.ts', "export function run(shop: any): void {\n    shop.total(1);\n}\n", 2, 'The value has no type, so total can be this function.'];
+        $why = 'The compiler does not know this total, so it can be this function.';
+        yield 'a value without a type' => ['web/any.ts', "export function run(shop: any): void {\n    shop.total(1);\n}\n", 2, $why];
+        yield 'taken out of a value without a type' => ['web/any.ts', "declare const shop: any;\nexport const { total } = shop;\n", 2, $why];
+        yield 'taken out of a parameter' => ['web/any.ts', "export function run({ total: all }: any): void {\n    all(1);\n}\n", 1, $why];
+        yield 'taken out of a module that is not known' => ['web/any.ts', "export async function run(name: string): Promise<void> {\n    const { total } = await import(name);\n    total(1);\n}\n", 2, $why];
+        yield 'assigned from a value without a type' => ['web/any.ts', "declare const shop: any;\nlet total;\n[{ total }] = shop;\nexport { total };\n", 3, $why];
+        yield 'a table of any names' => ['web/any.ts', "import * as cart from './cart';\nconst table: Record<string, unknown> = { ...cart };\nexport const more = table.total;\n", 3, $why];
+        yield 'a table of any names, as a text' => ['web/any.ts', "declare const table: { [name: string]: any };\nexport const more = table['total'];\n", 2, $why];
+        yield 'a module that is not found' => ['web/any.ts', "import { total } from '@/cart';\ntotal(1);\n", 1, 'The compiler does not find the module, so total can be this function.'];
+        yield 'require in JavaScript' => ['web/old.js', "const { total } = require('./cart');\ntotal(1);\n", 1, 'This is the function, and the compiler does not rename it here.'];
         yield 'a mock' => ['web/cart.test.ts', "declare const vi: { mock(path: string, factory: () => unknown): void };\nvi.mock('./cart', () => ({ total: () => 1 }));\n", 2, 'A mock of a module has a total, which can stand for this function.'];
-        yield 'a component' => ['web/Cart.vue', "<script setup>\nimport { keep, total } from './cart'\n</script>\n", 2, 'It imports a total, and the compiler does not read this file.'];
+        yield 'a component' => ['web/Cart.vue', "<script setup>\nimport { keep, total } from './cart'\n</script>\n", 2, 'It uses a total, and the compiler does not read this file.'];
+        yield 'a call in a component' => ['web/Cart.vue', "<script setup>\nimport * as cart from './cart'\ncart.total(1)\n</script>\n", 3, 'It uses a total, and the compiler does not read this file.'];
+        yield 'a page' => ['web/index.html', "<p>total</p>\n<button onclick=\"total(1)\">\n", 2, 'It uses a total, and the compiler does not read this file.'];
     }
 
     public function testWithoutTheCompilerNothingIsPlanned(): void
