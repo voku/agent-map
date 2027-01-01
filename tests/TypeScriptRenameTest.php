@@ -97,6 +97,7 @@ final class TypeScriptRenameTest extends TestCase
         $cart = "import * as cart from './cart';\n";
         yield 'a type elsewhere that asks for the name' => ['sum', 'web/more.ts', $cart . "interface Shop { total(n: number): number }\nexport const shop: Shop = cart;\n", "The compiler then finds an error in web/more.ts:3: Property 'total' is missing in type 'typeof import(\"%s/web/cart\")' but required in type 'Shop'."];
         yield 'its name as a text' => ['sum', 'web/more.ts', $cart . "const pick = (key: keyof typeof cart) => cart[key];\nexport const more = pick('total');\n", "The compiler then finds an error in web/more.ts:3: Argument of type '\"total\"' is not assignable to parameter of type '\"sum\" | \"keep\"'."];
+        yield 'an old error of the same kind goes away' => ['sum', 'web/more.ts', $cart . "const pick = (key: keyof typeof cart) => cart[key];\nexport const more = pick('total');\nexport const next = pick('sum');\n", "The compiler then finds an error in web/more.ts:3: Argument of type '\"total\"' is not assignable to parameter of type '\"sum\" | \"keep\"'."];
         yield 'a word of the language' => ['class', 'web/more.ts', '', 'In web/cart.ts:2 class would mean something else.'];
     }
 
@@ -121,6 +122,7 @@ final class TypeScriptRenameTest extends TestCase
         yield 'assigned from a value without a type' => ['web/any.ts', "declare const shop: any;\nlet total;\n[{ total }] = shop;\nexport { total };\n", 3, $why];
         yield 'a table of any names' => ['web/any.ts', "import * as cart from './cart';\nconst table: Record<string, unknown> = { ...cart };\nexport const more = table.total;\n", 3, $why];
         yield 'a table of any names, as a text' => ['web/any.ts', "declare const table: { [name: string]: any };\nexport const more = table['total'];\n", 2, $why];
+        yield 'a key that is known' => ['web/any.ts', "declare const shop: any;\nconst key = 'total';\nexport const more = shop[key];\n", 3, $why];
         yield 'a module that is not found' => ['web/any.ts', "import { total } from '@/cart';\ntotal(1);\n", 1, 'The compiler does not find the module, so total can be this function.'];
         $text = 'This is the name of the function as a text, and the compiler does not rename it here.';
         yield 'its name as a text in JavaScript' => ['web/old.js', "import * as cart from './cart';\nspyOn(cart, 'total');\nspyOn({}, 'total');\n", 2, $text];
@@ -129,7 +131,49 @@ final class TypeScriptRenameTest extends TestCase
         yield 'a mock' => ['web/cart.test.ts', "declare const vi: { mock(path: string, factory: () => unknown): void };\nvi.mock('./cart', () => ({ total: () => 1 }));\n", 2, 'A mock of a module has a total, which can stand for this function.'];
         yield 'a component' => ['web/Cart.vue', "<script setup>\nimport { keep, total } from './cart'\n</script>\n", 2, 'It uses a total, and the compiler does not read this file.'];
         yield 'a call in a component' => ['web/Cart.vue', "<script setup>\nimport * as cart from './cart'\ncart.total(1)\n</script>\n", 3, 'It uses a total, and the compiler does not read this file.'];
+        $page = 'It uses a total, and the compiler does not read this file.';
+        yield 'not called in a component' => ['web/Cart.vue', "<style>\na.total { color: red }\n</style>\n<script setup>\nimport * as cart from './cart'\nconst fn = cart.total\n</script>\n", 6, $page];
+        yield 'as a text in a component' => ['web/Cart.vue', "<script setup>\nimport * as cart from './cart'\nconst fn = cart?.['total']\n</script>\n", 3, $page];
+        yield 'an attribute of a component' => ['web/Cart.vue', "<template>\n<Price :format=\"cart.total\" />\n</template>\n", 2, $page];
+        yield 'taken out in a component' => ['web/Cart.svelte', "<script>\nimport * as cart from './cart'\nconst { total } = cart\n</script>\n", 3, $page];
+        yield 'exported from a component' => ['web/Cart.vue', "<script>\nexport { total } from './cart'\n</script>\n", 2, $page];
         yield 'a page' => ['web/index.html', "<p>total</p>\n<button onclick=\"total(1)\">\n", 2, 'It uses a total, and the compiler does not read this file.'];
+    }
+
+    /** Old errors, `cart['total']` and a stylesheet are no reason for a doubt. */
+    public function testWhatStaysAsItWasNeedsNoReview(): void
+    {
+        $this->put('web/more.ts', "import * as cart from './cart';\nexport const more = [cart['total'](1), cart.total('1'), cart.missing];\n");
+        $this->put('web/Cart.vue', "<style scoped>\n.total { color: red }\n</style>\n<p>The total</p>\n");
+        $plan = $this->plan('$größe');
+
+        self::assertSame([], $plan->blockers);
+        self::assertSame([], $plan->blindSpots);
+        self::assertSame("import * as cart from './cart';\nexport const more = [cart['\$größe'](1), cart.\$größe('1'), cart.missing];\n", $this->applied($plan)['web/more.ts']);
+    }
+
+    public function testTwoNamesThatDifferInTheCaseAreTwoFunctions(): void
+    {
+        $this->put('web/cart.ts', "export function total(): number {\n    return 1;\n}\nexport function Total(): number {\n    return 2;\n}\n");
+
+        self::assertSame('safe', $this->plan('sum')->status);
+    }
+
+    #[DataProvider('wrongNames')]
+    public function testANameThatNoFunctionCanHaveIsRefused(string $newName): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('Invalid function name: ' . $newName);
+        $this->plan($newName);
+    }
+
+    /** @return iterable<array{string}> */
+    public static function wrongNames(): iterable
+    {
+        yield ['1st'];
+        yield ['a b'];
+        yield ["sum\nall"];
+        yield ['sum()'];
     }
 
     public function testWithoutTheCompilerNothingIsPlanned(): void
