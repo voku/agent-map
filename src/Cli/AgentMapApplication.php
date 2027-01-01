@@ -16,9 +16,12 @@ use voku\AgentMap\Index\AgentMapIndex;
 use voku\AgentMap\Index\FileEntry;
 use voku\AgentMap\Index\IndexReader;
 use voku\AgentMap\Index\IndexWriter;
+use voku\AgentMap\Index\RelationEntry;
 use voku\AgentMap\Index\SemanticScope;
+use voku\AgentMap\Index\SymbolEntry;
 use voku\AgentMap\IO\FilesystemPath;
 use voku\AgentMap\IO\PhpFileFinder;
+use voku\AgentMap\Language\FindsCallers;
 use voku\AgentMap\Language\Languages;
 use voku\AgentMap\Language\PhpLanguage;
 use voku\AgentMap\MapArtifactPaths;
@@ -39,6 +42,7 @@ use voku\AgentMap\Search\SearchReadinessInspector;
 use voku\AgentMap\Search\SearchVectorSync;
 use voku\AgentMap\Inspect\ScopeInspector;
 use voku\AgentMap\Inspect\ScopeSelector;
+use voku\AgentMap\Inspect\ScopeTarget;
 
 final readonly class AgentMapApplication
 {
@@ -1098,6 +1102,15 @@ final readonly class AgentMapApplication
     private function relations(CliOptions $options, bool $incoming): int
     {
         $index = $this->currentIndexForRead($options);
+        $selection = (new ScopeSelector())->select($index, (string) $options->argument);
+        if ($selection->status === 'ambiguous' && !str_contains((string) $options->argument, '::')) {
+            throw new RuntimeException('Several declarations have the name ' . $options->argument . ': ' . implode(', ', $selection->candidates));
+        }
+        $target = $selection->target;
+        $file = $target === null ? null : $index->file($target->file);
+        if ($target !== null && $file !== null && $file->language !== PhpLanguage::NAME) {
+            return $this->relationsOfOtherLanguage($options, $index, $file, $target, $incoming);
+        }
         $method = $index->resolveMethod((string) $options->argument);
         $externalContracts = [];
         if ($incoming) {
@@ -1146,6 +1159,50 @@ final readonly class AgentMapApplication
         ], $options->format);
 
         return $relations === [] && $unresolved === [] ? 1 : 0;
+    }
+
+    /** What is in no map, because PHPStan reads PHP alone, and what the tool of the language knows of it. */
+    private function relationsOfOtherLanguage(CliOptions $options, AgentMapIndex $index, FileEntry $file, ScopeTarget $target, bool $incoming): int
+    {
+        $language = $incoming && $this->languages->has($file->language) ? $this->languages->only([$file->language])->all()[0] : null;
+        $id = $target->sourceId ?? $target->label;
+        $relations = [];
+        $reason = 'non_php_target';
+        $message = null;
+        if ($language instanceof FindsCallers) {
+            $name = substr($target->label, (int) strpos($target->label, '#') + 1);
+            try {
+                foreach ($language->callersOf($index->root, $file->namespace, $name) as $caller) {
+                    $in = $index->file($caller['file']);
+                    $prefix = ($in->namespace ?? '') . '.';
+                    $fqn = $caller['file'] . '#' . (str_starts_with($caller['name'], $prefix) ? substr($caller['name'], strlen($prefix)) : $caller['name']);
+                    $declared = array_values(array_filter($in->symbols ?? [], static fn (SymbolEntry $symbol): bool => $symbol->fqn === $fqn))[0] ?? null;
+                    $line = $declared->lineStart ?? $caller['line'];
+                    $relations[] = RelationEntry::create($declared?->id() ?? $caller['kind'] . ':' . $fqn, 'uses', [$id], $caller['file'], $line, $declared->lineEnd ?? $line, $language->name());
+                }
+                $reason = null;
+            } catch (RuntimeException $exception) {
+                $reason = 'tool_failed';
+                $message = $exception->getMessage();
+            }
+        }
+        $shown = array_slice($relations, 0, $options->limit);
+        echo $this->formatter->render([
+            'type' => 'relations',
+            'title' => ($incoming ? 'Callers of ' : 'Callees of ') . $target->label,
+            'target' => $id,
+            'relations' => array_map(static fn (RelationEntry $relation): array => $relation->toArray(), $shown),
+            'relations_omitted' => count($relations) - count($shown),
+            'limit' => $options->limit,
+            'call_edges' => $reason === null,
+            'call_edges_unknown_reason' => $reason,
+            'call_edges_message' => $message,
+            'unresolved_receiver_calls' => [],
+            'unresolved_receiver_calls_omitted' => 0,
+            'external_contracts' => [],
+        ], $options->format);
+
+        return $relations === [] ? 1 : 0;
     }
 
     private function context(CliOptions $options): int

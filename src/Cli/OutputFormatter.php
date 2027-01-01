@@ -607,6 +607,9 @@ final readonly class OutputFormatter
         $unresolved = is_array($payload['unresolved_receiver_calls'] ?? null) ? $payload['unresolved_receiver_calls'] : [];
         if ($relations === [] && $unresolved === []) {
             if (($payload['call_edges'] ?? true) === false) {
+                if (($payload['call_edges_unknown_reason'] ?? null) === 'tool_failed') {
+                    return $out . 'Callers are unknown. ' . (string) ($payload['call_edges_message'] ?? '') . "\n";
+                }
                 if (($payload['call_edges_unknown_reason'] ?? null) === 'non_php_target') {
                     return $out . "No call edges: the map records call edges for PHP code only, so callers and callees of this non-PHP target are unknown.\n";
                 }
