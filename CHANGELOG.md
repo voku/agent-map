@@ -8,15 +8,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
-- `refresh`, `watch` and the repair of a stale map on read work for maps of every language, not only of PHP. When a file changed, came or went, the recorded build runs again with the same languages and paths, so the result is that of a new build. Before, they refused and named a build to run by hand.
-- `MapPreparationRequest` takes the languages a project adds (`known`).
-- `callers` names who uses a declaration in Blood, TypeScript and JavaScript. It asks the compiler about the files as they are now: `blood show --callers`, or the language service of the project's TypeScript up to version 6. When the compiler is missing or gives no whole answer, the callers are unknown (`tool_failed`, with the reason), never none. Another language gets this by implementing `FindsCallers`.
 - `function-rename-plan` plans the rename of a Blood function. The places are those that Blood's own `blood rewrite` finds in a temporary copy, also for a private function, for which the command finds nothing by itself. Everything that Blood only notes, such as a new name that is taken already, is `blocked`, and so is the entry point of a package. `non_php_references` lists the comments, strings and Markdown documents that keep the old name.
 
 ### Fixed
 
-- The warning about a stale map named a `build` without the paths and languages of the map, which would have replaced it by another one. It names `refresh` now, which takes them from the map.
 - The map has no files below `.agent-edit` and `.agent-loop` any more. agent-edit keeps a copy there of every file as it was before an edit. So after the first rename, a map of the whole project had such a class twice: a second rename was only `review_required`, and renaming the class back was `blocked`.
+
+## 0.26.37 - 2027-01-01
+
+### Added
+
+- `refresh`, `watch` and the repair of a stale map on read work for maps of every language, not only of PHP. When a file changed, came or went, the recorded build runs again with the same languages and paths, so the result is that of a new build. Before, they refused and named a build to run by hand.
+- `MapPreparationRequest` takes the languages a project adds (`known`).
+- `callers` names who uses a declaration in Blood, TypeScript and JavaScript. It asks the compiler about the files as they are now: `blood show --callers`, or the language service of the project's TypeScript up to version 6. When the compiler is missing or gives no whole answer, the callers are unknown (`tool_failed`, with the reason), never none. Another language gets this by implementing `FindsCallers`.
+
+### Fixed
+
+- The warning about a stale map named a `build` without the paths and languages of the map, which would have replaced it by another one. It names `refresh` now, which takes them from the map.
+- `changed` lists the changed files of every language of the map. It looked at PHP files alone, so for a changed Blood or TypeScript file it said that nothing changed.
 
 ## 0.26.36 - 2027-01-01
 
