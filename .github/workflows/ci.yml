@@ -29,11 +29,20 @@ jobs:
       - run: npm ci --ignore-scripts
       # Reads Go, Python, Rust, Java and Kotlin in the tests.
       - run: sudo apt-get update && sudo apt-get install --yes universal-ctags
+      # They find the callers and the places of a rename in Go, Python and Rust.
+      - name: Install the language servers
+        run: |
+          go install golang.org/x/tools/gopls@v0.25.0 && go env GOPATH | sed 's~$~/bin~' >> "$GITHUB_PATH" &
+          first=$!
+          npm install --global --ignore-scripts pyright@1.1.414
+          rustup component add rust-analyzer rust-src
+          wait "$first"
       - run: composer install --no-interaction --prefer-dist
       - run: composer ci
         env:
           AGENT_MAP_REQUIRE_TYPESCRIPT: '1'
           AGENT_MAP_REQUIRE_CTAGS: '1'
+          AGENT_MAP_REQUIRE_LANGUAGE_SERVERS: '1'
 
   structural-without-phpstan:
     runs-on: ubuntu-latest

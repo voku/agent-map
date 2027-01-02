@@ -1526,7 +1526,8 @@ final readonly class AgentMapApplication
                 . "Defaults: --root=., --index={$index}, --context-budget=60000, --max-files=20, --max-callers=10, --max-callees=10, --max-tests=10, --max-type-definitions=10, --format=text.\n\n"
                 . "Example:\n  {$prefix} context 'Foo::bar'\n",
             'callers' => "Usage: {$prefix} callers <Class::method> [--root=.] [--index=PATH] [--limit=20] [--format=text|json|markdown|toon] [--json]\n\n"
-                . "List call sites that reach the method. Needs a PHPStan-backed map.\n"
+                . "List call sites that reach the method. For PHP this needs a PHPStan-backed map.\n"
+                . "For a function or type of another language, such as shop/cart.go#Total, its compiler or language server is asked.\n"
                 . $defaults
                 . "When --limit hides relations, the answer reports relations_omitted.\n\n"
                 . "Example:\n  {$prefix} callers 'Foo::bar'\n",
