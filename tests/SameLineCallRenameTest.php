@@ -77,7 +77,7 @@ PHP);
         $plan = (new MethodRenamePlanner())->plan((new AgentMapBuilder())->build($this->root, ['src'], []), 'Shop\\Invoice::total', 'grandTotal');
 
         self::assertSame(MethodRenamePlan::STATUS_SAFE, $plan->status, implode("\n", $plan->blockers));
-        $calls = array_values(array_filter($plan->edits, static fn (PlanEdit $edit): bool => $edit->role === 'reference'));
+        $calls = array_values(array_filter($plan->edits, static fn (PlanEdit $edit): bool => $edit->role === 'call'));
         self::assertCount(1, $calls);
         $invoiceCall = strpos($source, '$invoice->total()') + strlen('$invoice->');
         self::assertSame($invoiceCall, $calls[0]->startFilePos, 'the Invoice call, not the Cart call on the same line');
