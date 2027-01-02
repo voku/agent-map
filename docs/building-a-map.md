@@ -187,7 +187,7 @@ vendor/bin/agent-map build --root=. --languages=go,python
 | `java` | `.java` | `target`, `build`, `out`, `.gradle`, except below `src` |
 | `kotlin` | `.kt` `.kts` | the same |
 
-The map has types, functions, and constants and variables outside of a type, each with its lines, and functions with their parameters as they are written and their return type. A function of a type has its name in front, in all of these languages: `shop/order.go#Order.Total`, `order.py#Order.total`. A file's `namespace` is its package, or its directory where the language has none in the file. Fields, local names and a second function of the same name in the same type are not in it, and neither is who calls what.
+The map has types, functions, and constants and variables outside of a type, each with its lines, and functions with their parameters as they are written and their return type. A function of a type has its name in front, in all of these languages: `shop/order.go#Order.Total`, `order.py#Order.total`. A file's `namespace` is its package, or its directory where the language has none in the file. Fields, local names and a second function of the same name in the same type are not in it, and neither is who calls what: that is asked for with `callers`.
 
 Measured with real sources against the parser of each language:
 
@@ -220,6 +220,60 @@ Such a command runs in the project root with every build, without a shell. It re
 ```
 
 Without `end`, a declaration reaches as far as the lines that are indented more. Any other exit code than 0, or a line that is not JSON, fails the build and is shown. Another command makes another backend (`ctags:mine@3f2a91c0`), so a map is never repaired by a different reader.
+
+### Language servers
+
+Editors ask a language server who uses a declaration and what a new name changes. So do `callers` and `function-rename-plan`. The build of the map does not need it.
+
+| Name | Server on `PATH` |
+| --- | --- |
+| `go` | [`gopls`](https://go.dev/gopls/) |
+| `python` | [`pyright-langserver`](https://github.com/microsoft/pyright) |
+| `rust` | [`rust-analyzer`](https://rust-analyzer.github.io/), without build scripts and procedural macros, because both run code of the project |
+
+Another language gets one when it is declared, here Ruby:
+
+```php
+Languages::known()->with(new ServerLanguage(new CtagsLanguage('ruby', ['.rb']), ['ruby-lsp']));
+```
+
+The other arguments say what a server cannot know: which names the language calls by itself, which ones are reserved, and what a comment or a string looks like.
+
+The server runs in the project root, without a shell, for one question at a time. It answers for the files as they are now, once it says that it has read the project and has given the same answer twice. It changes no file: what it would change becomes the plan. Every server can do something else of its own there, such as `rust-analyzer`, which writes a missing `Cargo.lock`.
+
+A server answers for the code that it understands and says nothing of the rest. So agent-map asks it about every other place in the project with the old name, also in files that the map does not have.
+
+A rename is `blocked` when
+
+- the server refuses it, changes more than the name, or knows a use outside of the project,
+- a use is in a file that the map does not have,
+- the new name is taken: in the same file, in a type that inherits from this one or the other way round, or because the server finds other uses after the rename than before,
+- the language or its tools call a function by its name, such as `main`, `test_total` or `setUp`, and only one of the two names is one of those.
+
+It is `review_required` when
+
+- the server does not know what the name is at some place: behind a value without a type, in an import that it cannot follow, in a macro, or in code that this build leaves out, such as a Go file for another system or a Rust feature that is off,
+- the name at one place can be two declarations, and one of them keeps its name,
+- another type has a method or field of the name that stays, or the type inherits from one that the map does not have. One of them can stand for the other. `gopls` and `rust-analyzer` take care of that themselves, so for Go and Rust it is not said,
+- something else finds the function by its name: a fixture of pytest, a command of Click, an endpoint of Flask, an example of Go or in the documentation of Rust, a symbol for the linker, `getattr(shop, "total")`, `#[serde(default = "total")]`, or a text like `"shop.cart.total"`,
+- a method fits an interface that keeps its name, in a library or in the project, also when the new name makes it fit. Go asks for such a method only at run time (`String`, `MarshalJSON`),
+- the new name is already in a file that is left out, in one that imports the function or both names, in another module of the same file, or in any file when a file imports everything of another (`use cart::*`).
+
+These uses are not found, and the plan can be `safe` all the same: a name that is put together at run time, files without the suffix of the language such as scripts and templates, a Go function that is written in assembler, and a type switch on a Go interface without a name.
+
+The other names in strings and comments keep the old name and are listed in `non_php_references`.
+
+`callers` lists what the server knows. Where it knows nothing, as at the places above, a use is missing without a word, so ask for a rename plan to see them.
+
+Tried with 55 functions and methods of Cobra, Flask and aho-corasick. The plans that were not `blocked` were applied:
+
+| Project | Server | `safe` | `review_required` | `blocked` | Afterwards |
+| --- | --- | --- | --- | --- | --- |
+| Cobra | `gopls` | 21 | 1 | 2 | `go vet` passes |
+| Flask | `pyright` | 10 | 5 | 2 | the same 204 type errors as before |
+| aho-corasick | `rust-analyzer` | 7 | 1 | 6 | `cargo check` passes |
+
+Most of the `blocked` ones in Rust are in code that the build on this computer leaves out, and a plan took 1 to 10 seconds.
 
 A language that needs more than this, like TypeScript and Blood, is a class that implements `voku\AgentMap\Language\Language`.
 

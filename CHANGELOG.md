@@ -6,8 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- `callers` and `function-rename-plan` work for Go, Python and Rust with the language server of the language: `gopls`, `pyright-langserver` or `rust-analyzer`. It finds the places. agent-map asks it about every other place with the old name, because a server says nothing of code that it does not understand, and once more with the new name in place. Any other language gets the same when a program declares it as `new ServerLanguage($language, ['its-server'])`.
+
 ### Fixed
 
+- `function-rename-plan` refused a Go function `genMan` as ambiguous when there is a `GenMan` too. Only PHP takes both for one function.
 - `function-rename-plan` was `safe` for TypeScript and JavaScript if the program uses the name of the function while it runs: `total.name`, also through a variable or a list that holds the function, `const { name } = total`, `'total' in cart` and `cart.hasOwnProperty('total')`. The rename changes what these give, and the plan now shows such a place. This changes agent-map's own analysis, so an existing map is renewed once.
 - The plans that rename a private property or a class constant, and those that remove a private method, property or class constant, were `safe` if another place looks for it by its name: `new ReflectionProperty(Order::class, 'total')`, `property_exists($order, 'total')`, `constant('Order::OPEN')`, `new ReflectionMethod(Order::class, 'close')`. Tests reach a private member like this, and they failed afterwards. The plan now shows such a place (`property_name_text`, `class_constant_name_text`, `method_name_text`).
 - `rename-plan` knows the class of an object that the same function creates: after `$invoice = new Invoice();`, `method_exists($invoice, 'save')` no longer needs a review for `Order::save`. In the same way `$this` is the class around it, or one of its heirs.

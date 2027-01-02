@@ -13,7 +13,7 @@ use voku\AgentMap\Plan\PlanCapability;
 /** Public routing boundary for standalone and embedded agent-map. */
 final readonly class CliApplication
 {
-    /** @param ?Languages $languages what a build can be asked for; null for what agent-map knows by itself */
+    /** @param ?Languages $languages what a build, `callers` and a rename can be asked for; null for what agent-map knows by itself */
     public function __construct(
         private ?string $projectRoot = null,
         private ?string $mapRoot = null,
@@ -139,7 +139,7 @@ final readonly class CliApplication
             new ClassConstantRenameCliApplication(artifacts: $artifacts, commandPrefix: $this->commandPrefix),
             new ClassRemovalCliApplication(artifacts: $artifacts, commandPrefix: $this->commandPrefix),
             new ClassConstantRemovalCliApplication(artifacts: $artifacts, commandPrefix: $this->commandPrefix),
-            new FunctionRenameCliApplication(artifacts: $artifacts, commandPrefix: $this->commandPrefix),
+            new FunctionRenameCliApplication(artifacts: $artifacts, commandPrefix: $this->commandPrefix, languages: $this->languages),
             new MethodRemovalCliApplication(artifacts: $artifacts, commandPrefix: $this->commandPrefix),
             new MethodMoveCliApplication(artifacts: $artifacts, commandPrefix: $this->commandPrefix),
             new MethodCopyCliApplication(artifacts: $artifacts, commandPrefix: $this->commandPrefix),
