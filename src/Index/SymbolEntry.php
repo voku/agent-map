@@ -40,6 +40,12 @@ final readonly class SymbolEntry
         return $this->kind . ':' . ltrim($this->fqn, '\\');
     }
 
+    /** As a command takes it when other declarations have the same short name: `\Cart` is the class in no namespace. */
+    public function unambiguousName(): string
+    {
+        return preg_match('~[\\\\#]~', $this->fqn) === 1 ? $this->fqn : '\\' . $this->fqn;
+    }
+
     public function methodId(MethodEntry $method): string
     {
         return 'method:' . ltrim($this->fqn, '\\') . '::' . $method->name;

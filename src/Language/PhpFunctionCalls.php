@@ -26,13 +26,14 @@ final readonly class PhpFunctionCalls
     public function withoutATarget(string $fqn): array
     {
         $short = substr($fqn, (int) strrpos('\\' . $fqn, '\\'));
+        $functions = $this->functions();
         $calls = [];
         foreach ($this->index->files as $file) {
             if ($file->language !== PhpLanguage::NAME) {
                 continue;
             }
             try {
-                foreach ($this->locator->has($file->path, $short) ? $this->locator->callsOf($file->path, $fqn) : [] as $call) {
+                foreach ($this->locator->has($file->path, $short) ? $this->locator->callsOf($file->path, $fqn, $functions) : [] as $call) {
                     $calls[$file->path][$call['start_file_pos']] = ['path' => $file->path, ...$call];
                 }
             } catch (RuntimeException) {
@@ -54,5 +55,20 @@ final readonly class PhpFunctionCalls
         return array_values(array_filter($this->index->relations, fn (RelationEntry $relation): bool => $relation->kind === 'calls'
             && $relation->resolution === 'dynamic' && $relation->targetIds === ['unresolved:calls'] && $relation->receiverType === null
             && $this->locator->isDynamicFunctionCall($relation->file, $relation->lineStart, $relation->lineEnd)));
+    }
+
+    /** @return array<string, array{string, string}> the id and the written name of every PHP function, by its name in small letters */
+    public function functions(): array
+    {
+        $functions = [];
+        foreach ($this->index->files as $file) {
+            foreach ($file->language === PhpLanguage::NAME ? $file->symbols : [] as $symbol) {
+                if ($symbol->kind === 'function') {
+                    $functions[strtolower(ltrim($symbol->fqn, '\\'))] = [$symbol->id(), $symbol->fqn];
+                }
+            }
+        }
+
+        return $functions;
     }
 }

@@ -192,7 +192,7 @@ final readonly class FunctionRenamePlanner
             throw new RuntimeException('Function target not found: ' . $target);
         }
         if (count($matches) > 1) {
-            $candidates = array_map(static fn (Declaration $match): string => str_contains($match->symbol->fqn, '#') ? $match->symbol->fqn : '\\' . ltrim($match->symbol->fqn, '\\'), $matches);
+            $candidates = array_map(static fn (Declaration $match): string => $match->symbol->unambiguousName(), $matches);
             sort($candidates, SORT_STRING);
             throw new RuntimeException('Function target is ambiguous: ' . $target . "\nUse a fully-qualified function name:\n- " . implode("\n- ", $candidates));
         }

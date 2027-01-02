@@ -75,7 +75,7 @@ final class FunctionRenamePlannerTest extends TestCase
         $plan = (new FunctionRenamePlanner())->plan($this->semanticMap(), 'FunctionRename\\old_size', 'new_size');
 
         self::assertSame(FunctionRenamePlan::STATUS_REVIEW_REQUIRED, $plan->status, implode("\n", $plan->blockers));
-        self::assertSame(['A dynamic function call may invoke the renamed function at runtime.'], array_map(static fn ($blindSpot): string => $blindSpot->message, $plan->blindSpots));
+        self::assertSame(['A dynamic function call may invoke the renamed function at runtime.', 'This text is the name of the function and can become a call, and it does not change.'], array_map(static fn ($blindSpot): string => $blindSpot->message, $plan->blindSpots));
         self::assertCount(2, $plan->edits);
     }
 
