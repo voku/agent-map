@@ -74,7 +74,7 @@ final class PhtmlTemplateIndexingTest extends TestCase
 
         $sites = array_map(static fn (PlanEdit $edit): string => $edit->path . ':' . $edit->role, $plan->edits);
         sort($sites, SORT_STRING);
-        self::assertContains('templates/page.phtml:call', $sites, 'the template call site must be part of the plan: ' . implode(', ', $sites) . ' / ' . implode("\n", $plan->blockers));
+        self::assertContains('templates/page.phtml:reference', $sites, 'the template call site must be part of the plan: ' . implode(', ', $sites) . ' / ' . implode("\n", $plan->blockers));
         self::assertContains('src/helpers.php:declaration', $sites);
     }
 

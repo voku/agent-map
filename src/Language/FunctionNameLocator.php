@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace voku\AgentMap\Rename;
+namespace voku\AgentMap\Language;
 
 use PhpParser\Node;
 use PhpParser\Node\Expr\FuncCall;

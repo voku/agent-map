@@ -10,7 +10,6 @@ use voku\AgentMap\Extract\SymbolExtractor;
 use voku\AgentMap\Index\AgentMapIndex;
 use voku\AgentMap\Index\Declaration;
 use voku\AgentMap\Index\FileEntry;
-use voku\AgentMap\Index\SymbolEntry;
 
 /**
  * A language with a language server, the program that editors ask about it. The map itself is made as before and needs no
@@ -114,15 +113,20 @@ final readonly class ServerLanguage implements Language, FindsCallers, RenamesFu
         return preg_match('/\A[A-Za-z_][A-Za-z0-9_]*\z/', $name) === 1 && ($this->reserved === null || preg_match($this->reserved, $name) !== 1);
     }
 
-    public function renameFunction(AgentMapIndex $index, FileEntry $file, SymbolEntry $function, string $newName): FunctionRename
+    public function renameFunction(AgentMapIndex $index, Declaration $function, string $newName): FunctionRename
     {
         try {
-            return $this->ask($index->root, fn (LanguageServer $server): FunctionRename => (new ServerRename($this, $server, $index, $file, $function, $newName))->plan(
-                self::declared($server, $file, $function->name, $function->lineStart, $function->lineEnd),
+            return $this->ask($index->root, fn (LanguageServer $server): FunctionRename => (new ServerRename($this, $server, $index, $function, $newName))->plan(
+                self::declared($server, $function->file, $function->name(), $function->lineStart(), $function->lineEnd()),
             ));
         } catch (RuntimeException $exception) {
             return FunctionRename::refused('language_server', [$exception->getMessage()]);
         }
+    }
+
+    public function isSameName(string $one, string $other): bool
+    {
+        return $one === $other;
     }
 
     public function mentions(string $source, string $name): array
