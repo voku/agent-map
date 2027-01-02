@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Fixed
+
+- `function-rename-plan` of a PHP function said `safe` for plans that break the program. A call in other letter case (`TOTAL()`) and a closure of the function (`total(...)`) were missing; the map has them now. The plan is `blocked` when the new name already means something else: a file that changes imports a function of this name, a calling namespace has one, PHP itself has one, or calls of a global function would reach the renamed one. Words of PHP such as `print` are refused as names.
+
 ## 0.26.40 - 2027-01-02
 
 ### Added

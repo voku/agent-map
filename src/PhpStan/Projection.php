@@ -34,6 +34,7 @@ use PHPStan\Reflection\ExtendedMethodReflection;
 use PHPStan\Reflection\ExtendedParameterReflection;
 use PHPStan\Reflection\FunctionReflection;
 use PHPStan\Reflection\ParametersAcceptor;
+use PHPStan\Reflection\ReflectionProvider;
 use PHPStan\Type\Type;
 use PHPStan\Type\TypeCombinator;
 
@@ -122,6 +123,25 @@ final readonly class Projection
             'line_end' => $lineEnd,
             'resolution' => 'phpstan_resolved',
         ];
+    }
+
+    /** @return array<string, mixed> */
+    public static function functionCall(FuncCall $node, Scope $scope, ReflectionProvider $reflectionProvider): array
+    {
+        $targets = [];
+        if ($node->name instanceof Node\Name && $reflectionProvider->hasFunction($node->name, $scope)) {
+            // The name as it is declared: PHP takes `total()` and `TOTAL()` for one function.
+            $targets[] = 'function:' . ltrim($reflectionProvider->getFunction($node->name, $scope)->getName(), '\\');
+        }
+
+        return self::relation(
+            kind: 'calls',
+            scope: $scope,
+            node: $node,
+            targetIds: $targets,
+            receiverType: null,
+            resultType: TypeProjector::describe($scope->getType($node)),
+        );
     }
 
     /** @return array<string, mixed> */
