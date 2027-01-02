@@ -282,9 +282,9 @@ It is `review_required` when
 - the server does not know what the name is at some place: behind a value without a type, in an import that it cannot follow, in a macro, or in code that this build leaves out, such as a Go file for another system or a Rust feature that is off,
 - the name at one place can be two declarations, and one of them keeps its name,
 - another type has a method or field of the name that stays, or the type inherits from one that the map does not have. One of them can stand for the other. `gopls` and `rust-analyzer` take care of that themselves, so for Go and Rust it is not said,
-- something else finds the function by its name: a fixture of pytest, an example of Go, a symbol for the linker, `getattr(shop, "total")`, or a text like `"shop.cart.total"`,
+- something else finds the function by its name: a fixture of pytest, a command of Click, an endpoint of Flask, an example of Go or in the documentation of Rust, a symbol for the linker, `getattr(shop, "total")`, `#[serde(default = "total")]`, or a text like `"shop.cart.total"`,
 - a method fits an interface that keeps its name, in a library or in the project, also when the new name makes it fit. Go asks for such a method only at run time (`String`, `MarshalJSON`),
-- the new name is already in a file that is left out, in one that imports the function, in another module of the same file, or in any file when a file imports everything of another (`use cart::*`).
+- the new name is already in a file that is left out, in one that imports the function or both names, in another module of the same file, or in any file when a file imports everything of another (`use cart::*`).
 
 These uses are not found, and the plan can be `safe` all the same: a name that is put together at run time, files without the suffix of the language such as scripts and templates, a Go function that is written in assembler, and a type switch on a Go interface without a name.
 
