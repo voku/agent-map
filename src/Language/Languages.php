@@ -48,11 +48,11 @@ final readonly class Languages
                 called: '~\A\.?(?:__\w+__|test\w*|(?:setUp|tearDown)(?:Class|Module)?|(?:setup|teardown)_(?:module|class|method|function)|pytest_\w+)\z~',
                 // Python gives `__total` another name in every class.
                 reserved: '~\A(?:__\w*(?<!__)|False|None|True|and|as|assert|async|await|break|class|continue|def|del|elif|else|except|finally|for|from|global|if|import|in|is|lambda|nonlocal|not|or|pass|raise|return|try|while|with|yield)\z~',
-                // There is code in an f-string.
-                text: '~#[^\n]*|(?<!\w)(?:[fFtT][rR]?|[rR][fFtT])("""|\'\'\'|["\'])(?:\\\\.|(?!\1).)*+\1(*SKIP)(*FAIL)|("""|\'\'\'|["\'])(?:\\\\.|(?!\2).)*+\2~s',
-                // pytest gives a fixture to every parameter of its name.
-                named: '~@[\w.]*\bfixture\b[^:]*\bdef\s+\z~',
-                quoted: '~(?:\b\w*attr|\bpatch\.object)\([^()]*,\s*["\']\z~',
+                text: '~#[^\n]*|(?<holds_code>(?<!\w)(?:[fFtT][rR]?|[rR][fFtT])("""|\'\'\'|["\'])(?:\\\\.|(?!\2).)*+\2)|("""|\'\'\'|["\'])(?:\\\\.|(?!\3).)*+\3~s',
+                // pytest gives a fixture to every parameter of its name. Click, Typer, Celery and Flask take the name of a
+                // command, a task or an endpoint from it, when none is given.
+                named: '~@[\w.]*\b(?:fixture|(?:command|group|\w*task|route)\b(?!\(\s*["\'][^"\'/]*["\']|[^\n]*\b(?:name|endpoint)\s*=))\b(?:(?!\b(?:def|class)\b).)*+\bdef\s+\z~s',
+                quoted: '~(?:\b(?:\w*attr|patch\.object)\((?:[^()]|\([^()]*\))*,|\b(?:attrgetter|methodcaller|url_for)\((?:[^()]*,)?)\s*\w?["\'](?:[\w.]*\.)?\z|^[ \t]*(?:>>>|\.\.\.) [^\n]*\z~m',
             ),
             new ServerLanguage(
                 new CtagsLanguage('rust', ['.rs'], generated: '~(?:^|/)target/~'),
@@ -70,6 +70,8 @@ final readonly class Languages
                 '~//[^\n]*|/\*.*?\*/|r(#*)".*?"\1|"(?:[^"\\\\]|\\\\.)*+"|\'(?:[\x20-\x7E]|[\x80-\xFF]{2,4}|\\\\[^\n]{1,9}?)\'~s',
                 // For the linker.
                 '~(?:\b(?:no_mangle|export_name)\b[^;{}]*|\bextern\s*(?:"[^"]*")?\s*\{[^}]*)\z~',
+                // `#[serde(default = "total")]`
+                quoted: '~#\[[^\]]*\b(?:default|\w*with|skip_\w*if|getter|function|\w*fn)\s*=\s*"(?:\w+::)*\z~',
             ),
             new CtagsLanguage('java', ['.java'], generated: self::BUILD_OF_THE_JVM),
             new CtagsLanguage('kotlin', ['.kt', '.kts'], generated: self::BUILD_OF_THE_JVM),
