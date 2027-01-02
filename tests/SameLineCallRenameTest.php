@@ -77,7 +77,7 @@ PHP);
         $plan = (new MethodRenamePlanner())->plan((new AgentMapBuilder())->build($this->root, ['src'], []), 'Shop\\Invoice::total', 'grandTotal');
 
         self::assertSame(MethodRenamePlan::STATUS_SAFE, $plan->status, implode("\n", $plan->blockers));
-        $calls = array_values(array_filter($plan->edits, static fn (PlanEdit $edit): bool => $edit->role === 'call'));
+        $calls = array_values(array_filter($plan->edits, static fn (PlanEdit $edit): bool => $edit->role === 'reference'));
         self::assertCount(1, $calls);
         $invoiceCall = strpos($source, '$invoice->total()') + strlen('$invoice->');
         self::assertSame($invoiceCall, $calls[0]->startFilePos, 'the Invoice call, not the Cart call on the same line');
@@ -88,7 +88,7 @@ PHP);
         $source = (string) file_get_contents($this->root . '/src/Shop.php');
         $plan = (new FunctionRenamePlanner())->plan((new AgentMapBuilder())->build($this->root, ['src'], []), 'Shop\\fee', 'charge');
 
-        $calls = array_map(static fn (PlanEdit $edit): int => $edit->startFilePos, array_values(array_filter($plan->edits, static fn (PlanEdit $edit): bool => $edit->role === 'call')));
+        $calls = array_map(static fn (PlanEdit $edit): int => $edit->startFilePos, array_values(array_filter($plan->edits, static fn (PlanEdit $edit): bool => $edit->role === 'reference')));
         sort($calls);
         self::assertSame([strpos($source, 'fee(1)'), strpos($source, 'fee(2)')], $calls, implode("\n", $plan->blockers));
     }
