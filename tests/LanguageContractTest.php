@@ -21,6 +21,7 @@ use voku\AgentMap\Language\Language;
 use voku\AgentMap\Language\Languages;
 use voku\AgentMap\Language\RenamesFunctions;
 use voku\AgentMap\Language\ServerLanguage;
+use voku\AgentMap\Language\ToolLanguage;
 
 /**
  * The same small shop in every language, and the same questions through the same commands: whoever uses agent-map must not
@@ -95,6 +96,16 @@ final class LanguageContractTest extends TestCase
                 'page.zz' => "fn page() { total(1); total(2) }\n",
             ],
             'total' => 'cart.zz#total', 'page' => 'page.zz#page', 'names' => ['total', 'sum', 'keep'],
+        ],
+        // A language that a project adds, with a program of its own.
+        'yy' => [
+            'program' => null,
+            'files' => [
+                'tags.php' => '<?php foreach (glob("*.yy") as $file) { foreach (file($file) as $i => $line) { if (preg_match("~^fn (\w+)~", $line, $m)) { echo json_encode(["_type" => "tag", "name" => $m[1], "path" => $file, "line" => $i + 1, "end" => $i + 1, "kind" => "function"]), "\n"; } } }',
+                'cart.yy' => "fn total(n) { 1 }\nfn keep() { 1 }\n",
+                'page.yy' => "fn page() { total(1); total(2) }\n",
+            ],
+            'total' => 'cart.yy#total', 'page' => 'page.yy#page', 'names' => ['total', 'sum', 'keep'],
         ],
     ];
 
@@ -189,13 +200,16 @@ final class LanguageContractTest extends TestCase
         $this->shop($name, $name === 'php' ? ['--backend=structural'] : []);
         ['total' => $total, 'names' => [, $new]] = self::SHOPS[$name];
         putenv('PATH=' . $this->root . '/nowhere');
-        if ($name === 'zz') {
-            rename($this->root . '/server.php', $this->root . '/gone.php');
+        foreach (['server.php', 'tool.php'] as $program) {
+            rename($this->root . '/' . $program, $this->root . '/gone.' . $program);
         }
 
         [$exit, $callers] = $this->ask('callers', $total);
         self::assertSame([1, false, []], [$exit, $callers['call_edges'], $callers['relations']]);
         self::assertNotNull($callers['call_edges_unknown_reason']);
+        if ($name === 'typescript') {
+            self::assertSame('Node.js is needed for this and was not found.', $callers['call_edges_message']);
+        }
         [$exit, $plan] = $this->ask('function-rename-plan', $total, $new);
         self::assertSame([1, 'blocked', []], [$exit, $plan['status'], $plan['edits']]);
         self::assertNotSame([], $plan['blockers']);
@@ -215,6 +229,66 @@ final class LanguageContractTest extends TestCase
         self::assertSame([$changed], array_column($plan['stale_evidence'], 'path'));
     }
 
+    #[DataProvider('answers')]
+    public function testAProgramWithoutAWholeAnswer(string $program, string $reason): void
+    {
+        $this->shop('yy');
+        file_put_contents($this->root . '/tool.php', '<?php ' . $program);
+
+        [$exit, $callers] = $this->ask('callers', 'cart.yy#total');
+        self::assertSame([1, false, []], [$exit, $callers['call_edges'], $callers['relations']]);
+        self::assertSame('`' . PHP_BINARY . '` ' . $reason, $callers['call_edges_message']);
+        [, $plan] = $this->ask('function-rename-plan', 'cart.yy#total', 'sum');
+        self::assertSame('blocked', $plan['status']);
+    }
+
+    /** @return iterable<string, array{string, string}> */
+    public static function answers(): iterable
+    {
+        yield 'it says why not' => ['fwrite(STDERR, "The index is too old."); exit(1);', 'did not answer: The index is too old.'];
+        yield 'it says more than one line, and not in UTF-8' => ['fwrite(STDERR, "bad \xff\nmore"); exit(1);', "did not answer: exit code 1, bad ?\nmore"];
+        yield 'it cannot start what it needs' => ['fwrite(STDERR, "sh: indexer: not found\n"); exit(127);', 'did not answer: it cannot be started. sh: indexer: not found.'];
+        yield 'it says nothing' => ['', 'did not answer: exit code 0.'];
+        yield 'something else' => ['echo "[]";', 'answered without "uses".'];
+        yield 'a use without a line' => ['echo "{\"uses\": [{\"file\": \"page.yy\"}], \"places\": []}";', 'has a use without a place.'];
+    }
+
+    #[DataProvider('places')]
+    public function testAPlaceThatDoesNotFit(string $answer, string $status, string $says): void
+    {
+        $this->shop('yy');
+        file_put_contents($this->root . '/cart.yy', "fn total(n) { total(1) }\nfn totals() { 1 }\n");
+        file_put_contents($this->root . '/tool.php', '<?php echo ' . var_export(str_replace('ROOT', $this->root, $answer), true) . ';');
+        ob_start();
+        (new CliApplication($this->root, languages: $this->known()))->run(['agent-map', 'build', '--root=' . $this->root, '--paths=.', '--languages=yy', '--out=' . $this->root . '/map.json']);
+        ob_end_clean();
+
+        [, $plan] = $this->ask('function-rename-plan', 'cart.yy#total', 'sum');
+        self::assertIsArray($plan['blind_spots']);
+        self::assertIsArray($plan['blockers']);
+        self::assertSame($status, $plan['status'], json_encode($plan['blockers'], JSON_THROW_ON_ERROR));
+        self::assertStringContainsString($says, implode("\n", [...$plan['blockers'], ...array_column($plan['blind_spots'], 'message')]));
+        if ($status === 'safe') {
+            self::assertCount(2, (array) $plan['edits']);
+        }
+    }
+
+    /** @return iterable<string, array{string, string, string}> */
+    public static function places(): iterable
+    {
+        $answer = static fn (string $places, string $problems = '[]'): string => '{"places": [' . $places . '], "unclear": [], "problems": ' . $problems . '}';
+        $at = static fn (int $at, string $file = 'cart.yy', string $text = 'sum'): string => '{"file": "' . $file . '", "at": ' . $at . ', "text": "' . $text . '"}';
+        yield 'all are right' => [$answer($at(3) . ',' . $at(14)), 'safe', ''];
+        yield 'the same file in three ways' => [$answer($at(3, './cart.yy') . ',' . $at(14) . ',' . $at(14, 'ROOT/cart.yy')), 'safe', ''];
+        yield 'before the file' => [$answer($at(-4)), 'blocked', 'In cart.yy is no byte -4.'];
+        yield 'behind the file' => [$answer($at(3) . ',' . $at(4000)), 'blocked', 'In cart.yy is no byte 4000.'];
+        yield 'in a longer name' => [$answer($at(3) . ',' . $at(28)), 'blocked', 'In cart.yy:2 is a longer name with `total` in it and not total.'];
+        yield 'two texts for one place' => [$answer($at(3) . ',' . $at(3, text: 'x.sum')), 'blocked', 'overlap'];
+        yield 'only the call in itself' => [$answer($at(14)), 'review_required', 'its first total keeps the old name.'];
+        yield 'problems that are no texts' => [$answer($at(3), '[{"text": "no"}]'), 'blocked', 'answered without "problems".'];
+        yield 'no problems at all' => ['{"places": [], "unclear": []}', 'blocked', 'answered without "problems".'];
+    }
+
     /** @param list<string> $options */
     private function shop(string $name, array $options = []): void
     {
@@ -230,6 +304,7 @@ final class LanguageContractTest extends TestCase
             $name === 'typescript' && getenv('AGENT_MAP_REQUIRE_TYPESCRIPT') === '1' ? self::fail('TypeScript is missing.') : self::markTestSkipped($missing . ' is missing.');
         }
         copy(__DIR__ . '/fixtures/language-server.php', $this->root . '/server.php');
+        copy(__DIR__ . '/fixtures/language-tool.php', $this->root . '/tool.php');
         foreach ($files as $file => $text) {
             if (!is_dir(dirname($this->root . '/' . $file))) {
                 mkdir(dirname($this->root . '/' . $file), 0o775, true);
@@ -256,6 +331,9 @@ final class LanguageContractTest extends TestCase
 
     private function known(): Languages
     {
-        return Languages::known()->with(new ServerLanguage(new CtagsLanguage('zz', ['.zz'], [PHP_BINARY, 'tags.php']), [PHP_BINARY, $this->root . '/server.php']));
+        return Languages::known()->with(
+            new ServerLanguage(new CtagsLanguage('zz', ['.zz'], [PHP_BINARY, 'tags.php']), [PHP_BINARY, $this->root . '/server.php']),
+            new ToolLanguage(new CtagsLanguage('yy', ['.yy'], [PHP_BINARY, 'tags.php']), [PHP_BINARY, 'tool.php']),
+        );
     }
 }

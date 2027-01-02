@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- A program of the project can answer `callers` and `function-rename-plan` for its language: `new ToolLanguage($language, ['tools/my-uses'])`. It gets one JSON object and writes one. The scripts for TypeScript are asked in the same way.
 - `callers` and `callees` work for a PHP function, as they do for a function of every other language. Before, they only took `Class::method`.
 
 ### Changed
