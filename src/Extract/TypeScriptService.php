@@ -12,8 +12,6 @@ use RuntimeException;
  */
 final readonly class TypeScriptService
 {
-    private const string HELPERS = __DIR__ . '/../../resources/typescript/';
-
     private const int SECONDS = 300;
 
     /** @param list<string> $files every file of the map that the compiler reads */
@@ -69,7 +67,7 @@ final readonly class TypeScriptService
      */
     private function ask(string $helper, array $question): array
     {
-        $run = ToolProcess::run(['node', self::HELPERS . $helper], json_encode([
+        $run = NodeScript::run($helper, json_encode([
             'root' => $this->root,
             ...$question,
             'files' => $this->files,

@@ -20,6 +20,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `function-rename-plan` refused a Go function `genMan` as ambiguous when there is a `GenMan` too. Only PHP takes both for one function.
 - `function-rename-plan` of a PHP function said `safe` for plans that break the program. A call in other letter case (`TOTAL()`) and a closure of the function (`total(...)`) were missing; the map has them now. The plan is `blocked` when the new name already means something else: a file that changes imports a function of this name, a calling namespace has one, PHP itself has one, or calls of a global function would reach the renamed one. Words of PHP such as `print` are refused as names.
 
+## 0.26.39 - 2027-01-02
+
+### Fixed
+
+- Maps, `callers` and `function-rename-plan` work for TypeScript and JavaScript too when agent-map runs from inside an archive, such as the standalone distribution of agent-loop. Before, the build of such a map failed there with `TypeScript extraction helper is missing from the agent-map package`.
+
 ## 0.26.38 - 2027-01-01
 
 ### Added
