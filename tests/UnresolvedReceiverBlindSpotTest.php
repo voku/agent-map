@@ -287,7 +287,7 @@ PHP);
 
         $text = $this->cli(['callers', 'Probe\\Greeter::greet', '--index=' . $this->root . '/map.json']);
         self::assertSame(0, $text['exit'], $text['output']);
-        self::assertStringContainsString('receiver PHPStan could not resolve', $text['output']);
+        self::assertStringContainsString('that PHPStan did not resolve', $text['output']);
         self::assertStringContainsString('src/Probe.php:' . $this->line('$greeter->greet(name:') . '  receiver: mixed', $text['output']);
     }
 

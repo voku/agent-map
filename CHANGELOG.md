@@ -18,6 +18,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- `function-rename-plan` of a PHP function said `safe` although uses were missing that PHPStan does not report: a call behind a `return` or in a trait that no class uses, `function_exists('total')` and `array_map('total', ...)`. The plan is `review_required` now and names each one. It is `blocked` when the file declares the function twice, when a qualified call stands on the same line as the plain one, when the caller's namespace has a function with the new name, and when a call already has the new name but no known function.
+- `callers` of a PHP function names the calls that PHPStan did not analyse, instead of `No matches`, and says when a call through a variable could reach it. Before, both were only in the rename plan.
+- `new cart()` counts as a use of the class `Cart`.
+- `\total` means the function in no namespace when a namespace has a `total` too. Before, no name selected it.
 - `function-rename-plan` of a PHP function said `safe` for plans that break the program. A call in other letter case (`TOTAL()`) and a closure of the function (`total(...)`) were missing; the map has them now. The plan is `blocked` when the new name already means something else: a file that changes imports a function of this name, a calling namespace has one, PHP itself has one, or calls of a global function would reach the renamed one. Words of PHP such as `print` are refused as names.
 
 ## 0.26.40 - 2027-01-02

@@ -41,7 +41,7 @@ final readonly class FunctionRenamePlanner
 
     public function plan(AgentMapIndex $map, string $target, string $replacementName): FunctionRenamePlan
     {
-        $target = ltrim(trim($target), '\\');
+        $target = trim($target);
         $replacementName = trim($replacementName);
         if (str_contains($replacementName, '\\')) {
             throw new InvalidArgumentException('Function rename currently supports a replacement short name only; namespace moves require a separate evidence contract.');
@@ -80,9 +80,15 @@ final readonly class FunctionRenamePlanner
                 continue;
             }
             foreach ($places as [$start, $replacement]) {
-                $line = substr_count($source, "\n", 0, $start) + 1;
+                if ($start < 0 || $start >= strlen($source)) {
+                    $blockers[] = 'In ' . $path . ' is no byte ' . $start . '.';
+                    continue;
+                }
+                $line = self::line($source, $start);
                 $written = substr($source, $start, strlen($shortName));
-                if (!$language->isSameName($written, $shortName)) {
+                // `total` in `totals` is another name.
+                $around = substr($source, max(0, $start - 1), min(1, $start)) . ' ' . substr($source, $start + strlen($shortName), 1);
+                if (!$language->isSameName($written, $shortName) || preg_match('/[A-Za-z0-9_]/', $around) === 1) {
                     $blockers[] = 'In ' . $path . ':' . $line . ' is `' . $written . '` and not ' . $shortName . '.';
                     continue;
                 }
@@ -132,7 +138,7 @@ final readonly class FunctionRenamePlanner
                     NonPhpReference::KIND_COMMENT_OR_STRING,
                     NonPhpReference::CONFIDENCE_CODE_NAME,
                     $file->path,
-                    substr_count($source, "\n", 0, $at) + 1,
+                    self::line($source, $at),
                     $at,
                     $at + strlen($shortName) - 1,
                     substr($source, $at, strlen($shortName)),
@@ -143,6 +149,12 @@ final readonly class FunctionRenamePlanner
         $documents = (new NonPhpReferenceScanner())->scan($map->root, ReferenceTarget::functionOfLanguage($symbol->name));
 
         return new NonPhpReferenceReport([...$references, ...$documents->references], count($references) + $documents->total, $scanned + $documents->scannedFiles);
+    }
+
+    /** PHP and the other tools take a lone CR for the end of a line too. */
+    private static function line(string $source, int $byte): int
+    {
+        return (int) preg_match_all('~\r\n|\r|\n~', substr($source, 0, $byte)) + 1;
     }
 
     /** @return list<PlanStaleEvidence> */
@@ -163,7 +175,9 @@ final readonly class FunctionRenamePlanner
             throw new InvalidArgumentException('Function rename target cannot be empty.');
         }
         // `path#Name` is the FQN form of non-PHP declarations; it must resolve so the refusal is explicit.
+        // And `\total` is the function of PHP in no namespace.
         $qualified = str_contains($target, '\\') || str_contains($target, '#');
+        $target = ltrim($target, '\\');
         $matches = [];
         foreach ($map->files as $file) {
             $language = $this->languages->named($file->language);
@@ -178,7 +192,7 @@ final readonly class FunctionRenamePlanner
             throw new RuntimeException('Function target not found: ' . $target);
         }
         if (count($matches) > 1) {
-            $candidates = array_map(static fn (Declaration $match): string => $match->symbol->fqn, $matches);
+            $candidates = array_map(static fn (Declaration $match): string => str_contains($match->symbol->fqn, '#') ? $match->symbol->fqn : '\\' . ltrim($match->symbol->fqn, '\\'), $matches);
             sort($candidates, SORT_STRING);
             throw new RuntimeException('Function target is ambiguous: ' . $target . "\nUse a fully-qualified function name:\n- " . implode("\n- ", $candidates));
         }
@@ -194,7 +208,7 @@ final readonly class FunctionRenamePlanner
     {
         $unique = [];
         foreach ($edits as $edit) {
-            $unique[$edit->path . ':' . $edit->startFilePos . ':' . $edit->endFilePos] = $edit;
+            $unique[$edit->path . ':' . $edit->startFilePos . ':' . $edit->endFilePos . ':' . $edit->replacement] = $edit;
         }
         $edits = array_values($unique);
         usort($edits, static fn (PlanEdit $left, PlanEdit $right): int => $left->path <=> $right->path ?: $left->startFilePos <=> $right->startFilePos);
