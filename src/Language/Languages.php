@@ -67,7 +67,7 @@ final readonly class Languages
                 true,
                 '~\Amain\z~',
                 '~\A(?:_|as|async|await|break|const|continue|crate|dyn|else|enum|extern|false|fn|for|gen|if|impl|in|let|loop|match|mod|move|mut|pub|ref|return|self|Self|static|struct|super|trait|true|try|type|unsafe|use|where|while|abstract|become|box|do|final|macro|override|priv|typeof|unsized|virtual|yield)\z~',
-                '~//[^\n]*|/\*.*?\*/|r(#*)".*?"\1|"(?:[^"\\\\]|\\\\.)*+"|\'(?:[\x20-\x7E]|[\x80-\xFF]{2,4}|\\\\[^\n]{1,9}?)\'~s',
+                '~//[^\n]*|(/\*(?:[^*/]++|\*(?!/)|/(?!\*)|(?1))*+\*/)|r(#*)".*?"\2|"(?:[^"\\\\]|\\\\.)*+"|\'(?:[\x20-\x7E]|[\x80-\xFF]{2,4}|\\\\[^\n]{1,9}?)\'~s',
                 // For the linker.
                 '~(?:\b(?:no_mangle|export_name)\b[^;{}]*|\bextern\s*(?:"[^"]*")?\s*\{[^}]*)\z~',
                 // `#[serde(default = "total")]`

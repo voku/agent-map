@@ -6,6 +6,7 @@ namespace voku\AgentMap\Language;
 
 use RuntimeException;
 use voku\AgentMap\Extract\LanguageTool;
+use voku\AgentMap\Extract\NodeScript;
 use voku\AgentMap\Extract\SymbolExtractor;
 use voku\AgentMap\Extract\ToolProcess;
 use voku\AgentMap\Extract\TypeScriptSymbolExtractor;
@@ -16,8 +17,6 @@ use voku\AgentMap\Index\Declaration;
 final readonly class TypeScriptLanguage implements Language, FindsCallers, FindsDeclarations, RenamesFunctions
 {
     public const string NAME = 'typescript';
-
-    private const string SCRIPTS = __DIR__ . '/../../resources/typescript/';
 
     /** @param ?string $compiler directory of the `typescript` package, for a project that has none in its `node_modules` */
     public function __construct(private ?string $compiler = null)
@@ -78,7 +77,7 @@ final readonly class TypeScriptLanguage implements Language, FindsCallers, Finds
 
     public function callersOf(AgentMapIndex $index, Declaration $declaration): CallEdges
     {
-        $uses = $this->tool($index)->callers(['node', self::SCRIPTS . 'find-callers.mjs'], $declaration->file->path, $declaration->name());
+        $uses = $this->tool($index)->callers($declaration->file->path, $declaration->name());
 
         return CallEdges::usedAt($index, $declaration, $this->name(), $uses);
     }
@@ -92,7 +91,7 @@ final readonly class TypeScriptLanguage implements Language, FindsCallers, Finds
     {
         $by = 'typescript_language_service';
         try {
-            $answer = $this->tool($index)->rename(['node', self::SCRIPTS . 'rename-function.mjs'], $function->file->path, $function->symbol->name, $newName);
+            $answer = $this->tool($index)->rename($function->file->path, $function->symbol->name, $newName);
         } catch (RuntimeException $exception) {
             return FunctionRename::refused($by, [$exception->getMessage()]);
         }
@@ -115,7 +114,11 @@ final readonly class TypeScriptLanguage implements Language, FindsCallers, Finds
         $mine = Languages::from([$this]);
         $files = array_values(array_filter(array_column($index->files, 'path'), static fn (string $path): bool => $mine->ofPath($path) !== null));
 
-        return new LanguageTool('TypeScript', $index->root, ['files' => $files, 'compiler' => $this->compilerOf($index->root)]);
+        return new LanguageTool(
+            'TypeScript',
+            ['root' => $index->root, 'files' => $files, 'compiler' => $this->compilerOf($index->root)],
+            static fn (string $do, string $input, int $seconds): ToolProcess => NodeScript::run($do === 'callers' ? 'find-callers.mjs' : 'rename-function.mjs', $input, $seconds),
+        );
     }
 
     /** A compiler that somebody chose is the only one that is asked. */

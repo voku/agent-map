@@ -27,8 +27,6 @@ final readonly class TypeScriptSymbolExtractor implements SymbolExtractor, Proje
 {
     public const TYPESCRIPT_PATH_ENV = 'AGENT_MAP_TYPESCRIPT_PATH';
 
-    private const HELPER = __DIR__ . '/../../resources/typescript/extract-symbols.mjs';
-
     public function __construct(
         private ?string $projectRoot = null,
         private ?string $typeScriptPath = null,
@@ -187,12 +185,7 @@ final readonly class TypeScriptSymbolExtractor implements SymbolExtractor, Proje
      */
     private function run(string $request): array
     {
-        $helper = realpath(self::HELPER);
-        if (!is_string($helper)) {
-            return [null, '', 'TypeScript extraction helper is missing from the agent-map package: ' . self::HELPER];
-        }
-
-        $process = ToolProcess::run([$this->nodeBinary, $helper], $request, $this->timeoutSeconds);
+        $process = NodeScript::run('extract-symbols.mjs', $request, $this->timeoutSeconds, $this->nodeBinary);
         if ($process->exitCode !== null) {
             return [$process->exitCode, $process->output, $process->error];
         }

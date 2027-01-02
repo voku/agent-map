@@ -66,14 +66,14 @@ final readonly class ToolLanguage implements FindsCallers, Language, RenamesFunc
 
     public function callersOf(AgentMapIndex $index, Declaration $declaration): CallEdges
     {
-        return CallEdges::usedAt($index, $declaration, $this->name(), $this->tool($index)->callers($this->command($index->root), $declaration->file->path, $declaration->name()));
+        return CallEdges::usedAt($index, $declaration, $this->name(), $this->tool($index)->callers($declaration->file->path, $declaration->name()));
     }
 
     public function renameFunction(AgentMapIndex $index, Declaration $function, string $newName): FunctionRename
     {
         $by = 'language_tool';
         try {
-            $answer = $this->tool($index)->rename($this->command($index->root), $function->file->path, $function->name(), $newName);
+            $answer = $this->tool($index)->rename($function->file->path, $function->name(), $newName);
         } catch (RuntimeException $exception) {
             return FunctionRename::refused($by, [$exception->getMessage()]);
         }
@@ -102,14 +102,10 @@ final readonly class ToolLanguage implements FindsCallers, Language, RenamesFunc
     {
         $files = array_filter($index->files, fn (FileEntry $file): bool => $file->language === $this->name());
 
-        return new LanguageTool('`' . $this->tool[0] . '`', $index->root, ['files' => array_column($files, 'path')]);
-    }
+        return new LanguageTool('`' . $this->tool[0] . '`', ['root' => $index->root, 'files' => array_column($files, 'path')], function (string $do, string $input, int $seconds) use ($index): ToolProcess {
+            $program = ToolProcess::find($this->tool[0], $index->root) ?? throw new RuntimeException('`' . $this->tool[0] . '` is needed for this and was not found.');
 
-    /** @return non-empty-list<string> */
-    private function command(string $root): array
-    {
-        $program = ToolProcess::find($this->tool[0], $root) ?? throw new RuntimeException('`' . $this->tool[0] . '` is needed for this and was not found.');
-
-        return [$program, ...array_slice($this->tool, 1)];
+            return ToolProcess::run([$program, ...array_slice($this->tool, 1)], $input, $seconds, $index->root);
+        });
     }
 }

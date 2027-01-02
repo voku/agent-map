@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace voku\AgentMap\Extract;
 
+use Closure;
 use RuntimeException;
 
 /**
@@ -29,23 +30,19 @@ final readonly class LanguageTool
     private const int SECONDS = 300;
 
     /**
-     * @param string $who        as it is named in a message
-     * @param string $root       where it runs
-     * @param array<string, mixed> $facts what it is told with every question, such as every file of the map in its language
+     * @param string                                     $who   as it is named in a message
+     * @param array<string, mixed>                       $facts what it is told with every question: the root, and every file of the map in its language
+     * @param Closure(string, string, int): ToolProcess  $run   starts it with what to do, its input and the seconds it has
      */
-    public function __construct(private string $who, private string $root, private array $facts)
+    public function __construct(private string $who, private array $facts, private Closure $run)
     {
     }
 
-    /**
-     * @param non-empty-list<string> $command
-     *
-     * @return list<array{file: string, line: int, kind: null, name: null}>
-     */
-    public function callers(array $command, string $file, string $name): array
+    /** @return list<array{file: string, line: int, kind: null, name: null}> */
+    public function callers(string $file, string $name): array
     {
         $uses = [];
-        foreach ($this->rows($this->ask($command, ['do' => 'callers', 'file' => $file, 'name' => $name]), 'uses') as $use) {
+        foreach ($this->rows($this->ask('callers', ['file' => $file, 'name' => $name]), 'uses') as $use) {
             if (!is_string($use['file'] ?? null) || !is_int($use['line'] ?? null)) {
                 throw new RuntimeException($this->who . ' has a use without a place.');
             }
@@ -56,17 +53,15 @@ final readonly class LanguageTool
     }
 
     /**
-     * @param non-empty-list<string> $command
-     *
      * @return array{
      *     places: array<string, list<array{int, string}>>,
      *     unclear: list<array{path: string, line: int, why: string}>,
      *     problems: list<string>,
      * } the places by file, each with the byte where the old name starts and what takes its place
      */
-    public function rename(array $command, string $file, string $name, string $newName): array
+    public function rename(string $file, string $name, string $newName): array
     {
-        $answer = $this->ask($command, ['do' => 'rename', 'file' => $file, 'name' => $name, 'newName' => $newName]);
+        $answer = $this->ask('rename', ['file' => $file, 'name' => $name, 'newName' => $newName]);
         $places = $unclear = [];
         foreach ($this->rows($answer, 'places') as $place) {
             if (!is_string($place['file'] ?? null) || !is_int($place['at'] ?? null) || !is_string($place['text'] ?? null)) {
@@ -85,19 +80,18 @@ final readonly class LanguageTool
     }
 
     /**
-     * @param non-empty-list<string> $command
-     * @param array<string, string>  $question
+     * @param array<string, string> $question
      *
      * @return array<array-key, mixed>
      */
-    private function ask(array $command, array $question): array
+    private function ask(string $do, array $question): array
     {
-        $run = ToolProcess::run($command, json_encode(['root' => $this->root, ...$question, ...$this->facts], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES), self::SECONDS, $this->root);
+        $run = ($this->run)($do, json_encode(['do' => $do, ...$question, ...$this->facts], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES), self::SECONDS);
         $answer = $run->exitCode === 0 ? json_decode($run->output, true) : null;
         if (!is_array($answer)) {
             $error = trim($run->error);
             throw new RuntimeException($this->who . ' did not answer: ' . match (true) {
-                $run->exitCode === null => '`' . $command[0] . '`: ' . $error . '.',
+                $run->exitCode === null => $error . '.',
                 $error !== '' => $run->exitCode === 1 && !str_contains($error, "\n") ? $error : 'exit code ' . $run->exitCode . ', ' . substr($error, 0, 500),
                 default => 'exit code ' . $run->exitCode . '.',
             });
