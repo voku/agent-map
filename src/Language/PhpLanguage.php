@@ -10,6 +10,7 @@ use voku\AgentMap\Extract\SimplePhpParserSymbolExtractor;
 use voku\AgentMap\Extract\SymbolExtractor;
 use voku\AgentMap\Index\AgentMapIndex;
 use voku\AgentMap\Index\Declaration;
+use voku\AgentMap\Index\RelationEntry;
 use voku\AgentMap\IO\PhpFileFinder;
 
 final readonly class PhpLanguage implements FindsCallers, Language, RenamesFunctions
@@ -75,7 +76,22 @@ final readonly class PhpLanguage implements FindsCallers, Language, RenamesFunct
             }
         }
 
-        return new CallEdges($relations, $unresolved, $externalContracts, $index->callsUnknownIn($declaration->file));
+        $unknown = $index->callsUnknownIn($declaration->file);
+        if ($method !== null || $unknown !== null) {
+            return new CallEdges($relations, $unresolved, $externalContracts, $unknown);
+        }
+        $calls = new PhpFunctionCalls($index, new FunctionNameLocator($index->root));
+        foreach ($calls->withoutATarget(ltrim($declaration->symbol->fqn, '\\')) as $call) {
+            $unresolved[] = RelationEntry::create('file:' . $call['path'], 'calls', [$declaration->id()], $call['path'], $call['line'], $call['line_end'], 'not_analysed', startFilePos: $call['start_file_pos'], endFilePos: $call['end_file_pos']);
+        }
+        $others = $calls->throughAValue();
+
+        return new CallEdges($relations, $unresolved, $externalContracts, message: $others === [] ? null : sprintf(
+            '%d call(s) through a variable or another value can reach any function, such as %s:%d.',
+            count($others),
+            $others[0]->file,
+            $others[0]->lineStart,
+        ));
     }
 
     public function renameFunction(AgentMapIndex $index, Declaration $function, string $newName): FunctionRename
@@ -85,10 +101,11 @@ final readonly class PhpLanguage implements FindsCallers, Language, RenamesFunct
 
     public function isFunctionName(string $name): bool
     {
-        // `print` and `match` look like names, but are words of the language; PHP forbids an own `assert` in every namespace.
+        // `print` and `match` look like names, but are words of the language; PHP forbids an own `assert` in every namespace,
+        // and reads `yield from()` in another way.
         return preg_match('/\A[A-Za-z_\x80-\xff][A-Za-z0-9_\x80-\xff]*\z/', $name) === 1
             && (PhpToken::tokenize('<?php ' . $name)[1]->id ?? null) === T_STRING
-            && strcasecmp($name, 'assert') !== 0;
+            && !in_array(strtolower($name), ['assert', 'from'], true);
     }
 
     public function isSameName(string $one, string $other): bool

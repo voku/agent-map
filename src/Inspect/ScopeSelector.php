@@ -31,7 +31,7 @@ final readonly class ScopeSelector
             return $this->selectMethod($index, ltrim($classPart, '\\'), $methodName);
         }
 
-        return $this->selectFunctionOrClass($index, ltrim($term, '\\'));
+        return $this->selectFunctionOrClass($index, ltrim($term, '\\'), str_starts_with($term, '\\'));
     }
 
     private function selectMethod(AgentMapIndex $index, string $classPart, string $methodName): ScopeSelection
@@ -106,13 +106,13 @@ final readonly class ScopeSelector
         ), 'found');
     }
 
-    private function selectFunctionOrClass(AgentMapIndex $index, string $term): ScopeSelection
+    private function selectFunctionOrClass(AgentMapIndex $index, string $term, bool $isWholeName): ScopeSelection
     {
         $functions = [];
         $classes = [];
         foreach ($index->files as $file) {
             foreach ($file->symbols as $symbol) {
-                if ($symbol->name !== $term && $symbol->fqn !== $term) {
+                if (($isWholeName || $symbol->name !== $term) && $symbol->fqn !== $term) {
                     continue;
                 }
 
@@ -181,7 +181,8 @@ final readonly class ScopeSelector
     private function classCandidateLabels(array $matches): array
     {
         return array_map(
-            static fn (array $match): string => $match[1]->fqn . ' (' . $match[0]->path . ' #L' . $match[1]->lineStart . ')',
+            // `\total` is the function in no namespace; a bare `total` could be each of them again.
+            static fn (array $match): string => ($match[1]->kind === 'function' && !str_contains($match[1]->fqn, '#') ? '\\' : '') . $match[1]->fqn . ' (' . $match[0]->path . ' #L' . $match[1]->lineStart . ')',
             $matches,
         );
     }

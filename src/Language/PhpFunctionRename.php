@@ -16,11 +16,14 @@ final readonly class PhpFunctionRename
 
     private FunctionNameLocator $locator;
 
+    private PhpFunctionCalls $calls;
+
     private string $newFqn;
 
     public function __construct(private AgentMapIndex $index, private Declaration $function, private string $newName)
     {
         $this->locator = new FunctionNameLocator($index->root);
+        $this->calls = new PhpFunctionCalls($index, $this->locator);
         $fqn = ltrim($function->symbol->fqn, '\\');
         $this->newFqn = substr($fqn, 0, strlen($fqn) - strlen($function->symbol->name)) . $newName;
     }
@@ -47,11 +50,9 @@ final readonly class PhpFunctionRename
             $at = sprintf('%s:%d-%d', $relation->file, $relation->lineStart, $relation->lineEnd);
             $others = array_diff($relation->targetIds, [$symbol->id()]);
             if (!in_array($symbol->id(), $relation->targetIds, true)) {
-                if ($relation->resolution === 'dynamic' && $relation->targetIds === ['unresolved:calls'] && $relation->receiverType === null
-                    && $this->locator->isDynamicFunctionCall($relation->file, $relation->lineStart, $relation->lineEnd)) {
-                    $unclear[] = ['path' => $relation->file, 'line' => $relation->lineStart, 'why' => 'A dynamic function call may invoke the renamed function at runtime.'];
-                }
-            } elseif ($others !== []) {
+                continue;
+            }
+            if ($others !== []) {
                 $problems[] = 'Call at ' . $at . ' can target both the renamed function and outside symbol(s): ' . implode(', ', $others) . '.';
             } elseif ($relation->resolution !== 'phpstan_resolved') {
                 $problems[] = 'Function call at ' . $at . ' reaches the target with unsupported resolution "' . $relation->resolution . '".';
@@ -64,7 +65,26 @@ final readonly class PhpFunctionRename
                 }
             }
         }
-        $problems = [...$problems, ...$this->otherMeanings(array_keys($places))];
+        foreach ($this->calls->throughAValue() as $call) {
+            $unclear[] = ['path' => $call->file, 'line' => $call->lineStart, 'why' => 'A dynamic function call may invoke the renamed function at runtime.'];
+        }
+        $fqn = ltrim($symbol->fqn, '\\');
+        foreach ($this->calls->withoutATarget($fqn) as $call) {
+            $unclear[] = ['path' => $call['path'], 'line' => $call['line'], 'why' => 'PHPStan did not analyse this call of ' . $symbol->name . '(), and it keeps the old name.'];
+        }
+        foreach ($this->index->files as $file) {
+            if ($file->language !== PhpLanguage::NAME || !$this->locator->has($file->path, $symbol->name)) {
+                continue;
+            }
+            try {
+                foreach ($this->locator->namedInTexts($file->path, $fqn) as $line) {
+                    $unclear[] = ['path' => $file->path, 'line' => $line, 'why' => 'This text names the function for PHP, and keeps the old name.'];
+                }
+            } catch (RuntimeException) {
+                $unclear[] = ['path' => $file->path, 'line' => 1, 'why' => 'PHP cannot read this file, which has the name somewhere.'];
+            }
+        }
+        $problems = [...$problems, ...$this->otherMeanings($places)];
 
         return $problems !== [] ? FunctionRename::refused(self::BY, $problems) : FunctionRename::of(self::BY, $places, $unclear);
     }
@@ -93,15 +113,15 @@ final readonly class PhpFunctionRename
      * Where the new name already means another function, or would take a call from one. Without this, the program can still
      * run after the rename and do something else.
      *
-     * @param list<string> $paths
+     * @param array<string, list<array{int, string}>> $places
      *
      * @return list<string>
      */
-    private function otherMeanings(array $paths): array
+    private function otherMeanings(array $places): array
     {
         $problems = [];
-        foreach ($paths as $path) {
-            if ($this->locator->importsFunction($path, $this->newName)) {
+        foreach ($places as $path => $in) {
+            if ($this->locator->importsFunction($path, $this->newName, ...array_column($in, 0))) {
                 $problems[] = $path . ' already imports a function as ' . $this->newName . '.';
             }
         }
@@ -116,8 +136,9 @@ final readonly class PhpFunctionRename
             }
             $at = sprintf('Call at %s:%d-%d ', $relation->file, $relation->lineStart, $relation->lineEnd);
             if ($isGlobal && in_array($this->function->id(), $relation->targetIds, true)) {
-                $namespaced = $this->locator->nameInNamespace($relation->file, $relation->startFilePos);
-                $other = $namespaced === null ? null : $functions[strtolower(substr($namespaced, 0, (int) strrpos($namespaced, '\\')) . '\\' . $this->newName)] ?? null;
+                // Also when the old name is imported there, because the new one is not.
+                $namespace = $this->locator->namespaceAt($relation->file, $relation->startFilePos);
+                $other = $namespace === null ? null : $functions[strtolower($namespace . '\\' . $this->newName)] ?? null;
                 if ($other !== null) {
                     $problems[] = $at . 'would reach ' . $other[1] . ' instead.';
                 }
@@ -125,6 +146,10 @@ final readonly class PhpFunctionRename
                 && strcasecmp((string) $this->locator->nameInNamespace($relation->file, $relation->startFilePos), $this->newFqn) === 0) {
                 $problems[] = $at . 'means the global function ' . substr($relation->targetIds[0], strlen('function:')) . ' and would reach the renamed one.';
             }
+        }
+
+        foreach ($this->calls->withoutATarget($this->newFqn) as $call) {
+            $problems[] = sprintf('Call at %s:%d-%d ', $call['path'], $call['line'], $call['line_end']) . 'has the new name already, and the map does not know which function it means.';
         }
 
         return $problems;
