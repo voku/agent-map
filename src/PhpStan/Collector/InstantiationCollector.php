@@ -26,8 +26,13 @@ final readonly class InstantiationCollector implements Collector
     {
         $type = $scope->getType($node);
         $targets = [];
+        // `new cart()` is a `Cart`. PHPStan gives the name as it is written, and the declared one only with the class.
+        $declared = [];
+        foreach ($type->getObjectClassReflections() as $class) {
+            $declared[strtolower($class->getName())] = $class->getName();
+        }
         foreach ($type->getObjectClassNames() as $className) {
-            $targets[] = 'class:' . $className;
+            $targets[] = 'class:' . ($declared[strtolower($className)] ?? $className);
         }
 
         return Projection::relation(

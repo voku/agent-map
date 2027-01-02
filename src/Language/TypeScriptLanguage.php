@@ -5,13 +5,13 @@ declare(strict_types=1);
 namespace voku\AgentMap\Language;
 
 use RuntimeException;
+use voku\AgentMap\Extract\LanguageTool;
+use voku\AgentMap\Extract\NodeScript;
 use voku\AgentMap\Extract\SymbolExtractor;
 use voku\AgentMap\Extract\ToolProcess;
-use voku\AgentMap\Extract\TypeScriptService;
 use voku\AgentMap\Extract\TypeScriptSymbolExtractor;
 use voku\AgentMap\Index\AgentMapIndex;
-use voku\AgentMap\Index\FileEntry;
-use voku\AgentMap\Index\SymbolEntry;
+use voku\AgentMap\Index\Declaration;
 
 /** TypeScript and JavaScript: the compiler reads both. */
 final readonly class TypeScriptLanguage implements Language, FindsCallers, FindsDeclarations, RenamesFunctions
@@ -75,9 +75,11 @@ final readonly class TypeScriptLanguage implements Language, FindsCallers, Finds
         return new ScriptDeclarations($source);
     }
 
-    public function callersOf(AgentMapIndex $index, FileEntry $file, string $name): array
+    public function callersOf(AgentMapIndex $index, Declaration $declaration): CallEdges
     {
-        return $this->service($index)->callers($file->path, $name);
+        $uses = $this->tool($index)->callers($declaration->file->path, $declaration->name());
+
+        return CallEdges::usedAt($index, $declaration, $this->name(), $uses);
     }
 
     public function isFunctionName(string $name): bool
@@ -85,11 +87,11 @@ final readonly class TypeScriptLanguage implements Language, FindsCallers, Finds
         return preg_match('/\A[\p{L}\p{Nl}_$][\p{L}\p{Nl}\p{Mn}\p{Mc}\p{Nd}\p{Pc}$]*\z/u', $name) === 1;
     }
 
-    public function renameFunction(AgentMapIndex $index, FileEntry $file, SymbolEntry $function, string $newName): FunctionRename
+    public function renameFunction(AgentMapIndex $index, Declaration $function, string $newName): FunctionRename
     {
         $by = 'typescript_language_service';
         try {
-            $answer = $this->service($index)->rename($file->path, $function->name, $newName);
+            $answer = $this->tool($index)->rename($function->file->path, $function->symbol->name, $newName);
         } catch (RuntimeException $exception) {
             return FunctionRename::refused($by, [$exception->getMessage()]);
         }
@@ -97,17 +99,31 @@ final readonly class TypeScriptLanguage implements Language, FindsCallers, Finds
         return $answer['problems'] === [] ? FunctionRename::of($by, $answer['places'], $answer['unclear']) : FunctionRename::refused($by, $answer['problems']);
     }
 
+    public function isSameName(string $one, string $other): bool
+    {
+        return $one === $other;
+    }
+
     public function mentions(string $source, string $name): array
     {
         return ScriptDeclarations::mentions($source, $name);
     }
 
-    private function service(AgentMapIndex $index): TypeScriptService
+    private function tool(AgentMapIndex $index): LanguageTool
     {
         $mine = Languages::from([$this]);
         $files = array_values(array_filter(array_column($index->files, 'path'), static fn (string $path): bool => $mine->ofPath($path) !== null));
 
-        return new TypeScriptService($index->root, $files, $this->compilerOf($index->root));
+        return new LanguageTool(
+            'TypeScript',
+            ['root' => $index->root, 'files' => $files, 'compiler' => $this->compilerOf($index->root)],
+            static fn (string $do, string $input, int $seconds): ToolProcess => NodeScript::run(
+                $do === 'callers' ? 'find-callers.mjs' : 'rename-function.mjs',
+                $input,
+                $seconds,
+                ToolProcess::find('node') ?? throw new RuntimeException('Node.js is needed for this and was not found.'),
+            ),
+        );
     }
 
     /** A compiler that somebody chose is the only one that is asked. */

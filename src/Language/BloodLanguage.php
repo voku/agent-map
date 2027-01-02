@@ -9,8 +9,7 @@ use voku\AgentMap\Extract\BloodSymbolExtractor;
 use voku\AgentMap\Extract\SymbolExtractor;
 use voku\AgentMap\Extract\ToolProcess;
 use voku\AgentMap\Index\AgentMapIndex;
-use voku\AgentMap\Index\FileEntry;
-use voku\AgentMap\Index\SymbolEntry;
+use voku\AgentMap\Index\Declaration;
 
 final readonly class BloodLanguage implements Language, FindsCallers, FindsDeclarations, RenamesFunctions
 {
@@ -61,9 +60,10 @@ final readonly class BloodLanguage implements Language, FindsCallers, FindsDecla
         return new BloodDeclarations($source);
     }
 
-    public function callersOf(AgentMapIndex $index, FileEntry $file, string $name): array
+    public function callersOf(AgentMapIndex $index, Declaration $declaration): CallEdges
     {
-        $target = ($file->namespace === '' ? '' : $file->namespace . '.') . $name;
+        $namespace = (string) $declaration->file->namespace;
+        $target = ($namespace === '' ? '' : $namespace . '.') . $declaration->name();
         $run = ToolProcess::run(['blood', 'show', '--callers', $target, '--frozen', '--json'], '', self::SECONDS, $index->root);
         if ($run->exitCode === null) {
             throw new RuntimeException('`blood show --callers` did not answer: ' . $run->error . '.');
@@ -90,7 +90,7 @@ final readonly class BloodLanguage implements Language, FindsCallers, FindsDecla
             ];
         }
 
-        return $found;
+        return CallEdges::usedAt($index, $declaration, $this->name(), $found);
     }
 
     public function isFunctionName(string $name): bool
@@ -98,9 +98,14 @@ final readonly class BloodLanguage implements Language, FindsCallers, FindsDecla
         return preg_match('/\A[A-Za-z_][A-Za-z0-9_]*\z/', $name) === 1;
     }
 
-    public function renameFunction(AgentMapIndex $index, FileEntry $file, SymbolEntry $function, string $newName): FunctionRename
+    public function renameFunction(AgentMapIndex $index, Declaration $function, string $newName): FunctionRename
     {
-        return (new BloodRewrite())->rename($index->root, $file, $function, $newName);
+        return (new BloodRewrite())->rename($index->root, $function->file, $function->symbol, $newName);
+    }
+
+    public function isSameName(string $one, string $other): bool
+    {
+        return $one === $other;
     }
 
     public function mentions(string $source, string $name): array

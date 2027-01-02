@@ -23,7 +23,10 @@ vendor/bin/agent-map related UserService
 ```bash
 vendor/bin/agent-map callers 'App\Service\UserService::save'
 vendor/bin/agent-map callees 'App\Service\UserService::save'
+vendor/bin/agent-map callers 'App\total'
 ```
+
+The target is a function, a member as `Type::member`, or a declaration of another language as the map names it. `callers` of a PHP function does not know a call through a string, such as `array_map('total', $all)`, and of a PHP type the callers are unknown: name a member, for example the constructor. `\total` is the function in no namespace, when a namespace has a `total` too.
 
 Both need a PHPStan-backed map, and PHPStan records call edges for PHP only. On a structural-only map they print "No call edges: this map was built structural-only", and for a TypeScript/JavaScript target "No call edges: the map records call edges for PHP code only", instead of `No matches` (JSON: `"call_edges": false` with `"call_edges_unknown_reason"` `structural_only` or `non_php_target`); see [scoped silence](when-to-use.md#when-not-to-use-it).
 
@@ -37,7 +40,7 @@ All of them run when you ask, not with the build, and need seconds in a project 
 
 Both list at most `--limit` relations (default 20). The rest are counted, not dropped silently: text output ends with `... N more not shown; raise --limit to list them`, and JSON carries `relations_omitted` with the `limit` that applied.
 
-A call whose receiver type PHPStan cannot resolve (an untyped parameter, `mixed`) has no target, so it is not a caller edge. `callers` lists the calls that use the method's name on such a receiver in a separate section, "Calls with this method name on a receiver PHPStan could not resolve" (JSON: `unresolved_receiver_calls` and `unresolved_receiver_calls_omitted`). They may or may not reach the method. A dynamic method name (`$object->$name()`) has no name to match and is not listed.
+A call whose receiver type PHPStan cannot resolve (an untyped parameter, `mixed`) has no target, so it is not a caller edge. `callers` lists the calls that use the method's name on such a receiver in a separate section, "Calls with this name that PHPStan did not resolve" (JSON: `unresolved_receiver_calls` and `unresolved_receiver_calls_omitted`). They may or may not reach the method. A dynamic method name (`$object->$name()`) has no name to match and is not listed. For a function, the section has the calls that PHPStan did not analyse, such as one behind a `return` or in a trait that no class uses. How many calls through a variable there are is in `call_edges_message`: each could reach any function.
 
 A library can call a method through a contract of its own, for example `NodeVisitor::enterNode`. The map does not index that library, so it records no caller. `callers` then names the contracts under "Code outside this map can call it through a method that it overrides or implements" (JSON: `external_contracts`). No other caller there does not mean that nothing calls the method.
 

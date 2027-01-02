@@ -605,6 +605,7 @@ final readonly class OutputFormatter
         $out = (string) ($payload['title'] ?? 'Relations') . "\n\n";
         $relations = is_array($payload['relations'] ?? null) ? $payload['relations'] : [];
         $unresolved = is_array($payload['unresolved_receiver_calls'] ?? null) ? $payload['unresolved_receiver_calls'] : [];
+        $message = is_string($payload['call_edges_message'] ?? null) ? "\n" . $payload['call_edges_message'] . "\n" : '';
         if ($relations === [] && $unresolved === []) {
             if (($payload['call_edges'] ?? true) === false) {
                 if (($payload['call_edges_unknown_reason'] ?? null) === 'tool_failed') {
@@ -618,7 +619,7 @@ final readonly class OutputFormatter
                     . "Install phpstan/phpstan and rebuild the map to record call edges.\n";
             }
 
-            return $out . "No matches\n" . $this->externalContractsText($payload);
+            return $out . "No matches\n" . $message . $this->externalContractsText($payload);
         }
         $out .= $this->relationLines($relations);
         $omitted = $payload['relations_omitted'] ?? 0;
@@ -626,7 +627,7 @@ final readonly class OutputFormatter
             $out .= '... ' . $omitted . " more not shown; raise --limit to list them\n";
         }
         if ($unresolved !== []) {
-            $out .= "\nCalls with this method name on a receiver PHPStan could not resolve (may or may not reach it):\n";
+            $out .= "\nCalls with this name that PHPStan did not resolve (may or may not reach it):\n";
             $out .= $this->relationLines($unresolved, true);
             $omitted = $payload['unresolved_receiver_calls_omitted'] ?? 0;
             if (is_int($omitted) && $omitted > 0) {
@@ -634,7 +635,7 @@ final readonly class OutputFormatter
             }
         }
 
-        return $out . $this->externalContractsText($payload);
+        return $out . $message . $this->externalContractsText($payload);
     }
 
     /** @param array<string, mixed> $payload */

@@ -6,6 +6,7 @@ namespace voku\AgentMap\Index;
 
 use RuntimeException;
 use voku\AgentMap\IO\FilesystemPath;
+use voku\AgentMap\Language\PhpLanguage;
 
 final readonly class AgentMapIndex
 {
@@ -109,6 +110,7 @@ final readonly class AgentMapIndex
 
     public function resolveMethod(string $target): ResolvedMethod
     {
+        $isWholeName = str_starts_with(trim($target), '\\');
         $target = ltrim(trim($target), '\\');
         $separator = strrpos($target, '::');
         if ($separator === false) {
@@ -121,7 +123,8 @@ final readonly class AgentMapIndex
         }
 
         // PHP FQNs are namespaced (`App\\Foo`); FQNs of other languages are path-qualified (`src/a.ts#Foo`).
-        $qualified = str_contains($className, '\\') || str_contains($className, '#');
+        // And `\Cart` is the class in no namespace.
+        $qualified = $isWholeName || str_contains($className, '\\') || str_contains($className, '#');
         $matches = [];
         foreach ($this->files as $file) {
             foreach ($file->symbols as $symbol) {
@@ -201,7 +204,7 @@ final readonly class AgentMapIndex
             throw new RuntimeException('Method target not found: ' . $target . ($suggestions !== [] ? "\nCandidates:\n- " . implode("\n- ", array_slice($suggestions, 0, 10)) : ''));
         }
         if (count($matches) > 1) {
-            $candidates = array_map(static fn (ResolvedMethod $match): string => $match->owner->fqn . '::' . $match->method->name, $matches);
+            $candidates = array_map(static fn (ResolvedMethod $match): string => $match->owner->unambiguousName() . '::' . $match->method->name, $matches);
             sort($candidates, SORT_STRING);
             throw new AmbiguousTargetException('Method target is ambiguous: ' . $target . "\nUse a fully-qualified class name:\n- " . implode("\n- ", $candidates));
         }
@@ -250,6 +253,21 @@ final readonly class AgentMapIndex
         }
 
         return $lookup->symbol($this, $id);
+    }
+
+    /**
+     * Why the map has no calls in this file, or null when they are recorded: PHPStan records them, and it reads PHP only.
+     * So nothing found in such a file means "not analysed", not "no calls".
+     *
+     * @return 'non_php_target'|'structural_only'|null
+     */
+    public function callsUnknownIn(FileEntry $file): ?string
+    {
+        return match (true) {
+            $file->language !== PhpLanguage::NAME => 'non_php_target',
+            str_ends_with($this->backend, '+structural-only') => 'structural_only',
+            default => null,
+        };
     }
 
     public function file(string $path): ?FileEntry

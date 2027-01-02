@@ -12,6 +12,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The plans that rename a private property or a class constant, and those that remove a private method, property or class constant, were `safe` if another place looks for it by its name: `new ReflectionProperty(Order::class, 'total')`, `property_exists($order, 'total')`, `constant('Order::OPEN')`, `new ReflectionMethod(Order::class, 'close')`. Tests reach a private member like this, and they failed afterwards. The plan now shows such a place (`property_name_text`, `class_constant_name_text`, `method_name_text`).
 - `rename-plan` knows the class of an object that the same function creates: after `$invoice = new Invoice();`, `method_exists($invoice, 'save')` no longer needs a review for `Order::save`. This holds only if nothing else can get into the variable, such as through a parameter by reference. In the same way `$this` in a method is the class around it, or one of its heirs.
 
+## 0.26.41 - 2027-01-02
+
+### Added
+
+- A program of the project can answer `callers` and `function-rename-plan` for its language: `new ToolLanguage($language, ['tools/my-uses'])`. It gets one JSON object and writes one. The scripts for TypeScript are asked in the same way.
+- `callers` and `callees` work for a PHP function, as they do for a function of every other language. Before, they only took `Class::method`.
+
+### Changed
+
+- `function-rename-plan` plans a function of PHP through the same interface as one of every other language (`RenamesFunctions`), so a plan reads the same everywhere. For PHP this changes: `role` is `reference` for a use and no longer `call`, `resolution` is `phpstan`, the lines of an edit are those of the name, and `kind` of a blind spot is `unresolved_use`. `non_php_references` lists the comments, strings and Markdown documents with the old name now, such as `array_map('old_name', ...)`. When a file changed since the build, only that is said. A program with its own `RenamesFunctions` gets the function as one `Declaration` and says with `isSameName()` which names mean the same.
+- PHP answers `callers` through the same interface as every other language. `FindsCallers::callersOf()` takes a `Declaration` and returns `CallEdges`. `CallSites` and `ConstructorSites` are in `voku\AgentMap\Language` now. The JSON of `callers` and `callees` always has `call_edges_message`. For a type or a value of another language, `target` is its id in the map now, such as `class:cart.py#Cart`.
+
+### Fixed
+
+- `function-rename-plan` of a PHP function said `safe` although uses were missing that PHPStan does not report: a call behind a `return` or in a trait that no class uses, and the name as a text that can become a call, as in `function_exists('total')`, `array_map('total', ...)` or `$by = 'total'`. The plan is `review_required` now and names each one. It is `blocked` when the file declares the function twice, when a qualified call stands on the same line as the plain one, when the caller's namespace has a function with the new name, when a call already has the new name but no known function, and when a library has a function of the new name that the project calls.
+- `callers` of a PHP function names the calls that PHPStan did not analyse, instead of `No matches`, and says when a call through a variable could reach it. Before, both were only in the rename plan.
+- `new cart()` counts as a use of the class `Cart`.
+- `\total`, `\Cart` and `\Cart::add` mean what is in no namespace when a namespace has the same name too. Before, no name selected it.
+- `function-rename-plan` of a PHP function said `safe` for plans that break the program. A call in other letter case (`TOTAL()`) and a closure of the function (`total(...)`) were missing; the map has them now. The plan is `blocked` when the new name already means something else: a file that changes imports a function of this name, a calling namespace has one, PHP itself has one, or calls of a global function would reach the renamed one. Words of PHP such as `print` are refused as names.
+
 ## 0.26.40 - 2027-01-02
 
 ### Added

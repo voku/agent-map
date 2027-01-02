@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace voku\AgentMap\Discovery;
+namespace voku\AgentMap\Language;
 
 use voku\AgentGraph\Graph\GraphRelation;
 use voku\AgentMap\Index\AgentMapIndex;

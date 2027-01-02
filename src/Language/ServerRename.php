@@ -6,6 +6,7 @@ namespace voku\AgentMap\Language;
 
 use voku\AgentMap\Extract\LanguageServer;
 use voku\AgentMap\Index\AgentMapIndex;
+use voku\AgentMap\Index\Declaration;
 use voku\AgentMap\Index\FileEntry;
 use voku\AgentMap\Index\SymbolEntry;
 use voku\AgentMap\IO\PhpFileFinder;
@@ -26,6 +27,8 @@ final class ServerRename
 
     private const string IMPORT = '~^[ \t]*(?:from|import|use|pub(?:\([^)\n]*\))?\s+use|export)\b(?:[^(){}\n]|\([^)]*\)|\{[^}]*\})*~m';
 
+    private readonly FileEntry $file;
+
     private readonly string $oldName;
 
     /** The type of a method with a dot, or nothing. */
@@ -41,12 +44,12 @@ final class ServerRename
         private readonly ServerLanguage $language,
         private readonly LanguageServer $server,
         private readonly AgentMapIndex $index,
-        private readonly FileEntry $file,
-        private readonly SymbolEntry $function,
+        private readonly Declaration $function,
         private readonly string $newName,
     ) {
-        $this->oldName = ServerLanguage::shortName($function->name);
-        $this->owner = substr($function->name, 0, -strlen($this->oldName));
+        $this->file = $function->file;
+        $this->oldName = ServerLanguage::shortName($function->name());
+        $this->owner = substr($function->name(), 0, -strlen($this->oldName));
     }
 
     public function plan(int $declared): FunctionRename
@@ -172,7 +175,7 @@ final class ServerRename
     {
         $modules = static fn (FileEntry $file): array => array_column(array_filter($file->symbols, static fn (SymbolEntry $symbol): bool => $symbol->kind === 'module'), 'name');
         $isOfAModule = static fn (FileEntry $file, string $name): bool => str_contains($name, '.') && in_array(substr($name, 0, (int) strrpos($name, '.')), $modules($file), true);
-        $isFree = $this->owner === '' || $isOfAModule($this->file, $this->function->name);
+        $isFree = $this->owner === '' || $isOfAModule($this->file, $this->function->name());
         // Two such imports can bring the same name, which is an error only where it is used.
         $importsAll = array_filter($this->files(), fn (FileEntry $file): bool => preg_match('~(?<!super)::\*|\bimport\s*\*~', $this->server->text($file->path)) === 1) !== [];
         foreach ($isFree ? array_keys($this->places) : [] as $path) {

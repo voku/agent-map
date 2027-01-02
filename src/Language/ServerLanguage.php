@@ -8,8 +8,8 @@ use RuntimeException;
 use voku\AgentMap\Extract\LanguageServer;
 use voku\AgentMap\Extract\SymbolExtractor;
 use voku\AgentMap\Index\AgentMapIndex;
+use voku\AgentMap\Index\Declaration;
 use voku\AgentMap\Index\FileEntry;
-use voku\AgentMap\Index\SymbolEntry;
 
 /**
  * A language with a language server, the program that editors ask about it. The map itself is made as before and needs no
@@ -88,12 +88,11 @@ final readonly class ServerLanguage implements Language, FindsCallers, RenamesFu
         return $this->language->missing($root);
     }
 
-    public function callersOf(AgentMapIndex $index, FileEntry $file, string $name): array
+    public function callersOf(AgentMapIndex $index, Declaration $declaration): CallEdges
     {
-        [$first, $last] = self::linesOf($file, $name);
-
-        return $this->ask($index->root, static function (LanguageServer $server) use ($file, $name, $first, $last): array {
-            $declared = self::declared($server, $file, $name, $first, $last);
+        $uses = $this->ask($index->root, static function (LanguageServer $server) use ($declaration): array {
+            $file = $declaration->file;
+            $declared = self::declared($server, $file, $declaration->name(), $declaration->lineStart(), $declaration->lineEnd());
             $uses = [];
             foreach ($server->references($file->path, $declared) as $path => $bytes) {
                 foreach ($bytes as $byte) {
@@ -105,6 +104,8 @@ final readonly class ServerLanguage implements Language, FindsCallers, RenamesFu
 
             return $uses;
         });
+
+        return CallEdges::usedAt($index, $declaration, $this->name(), $uses);
     }
 
     public function isFunctionName(string $name): bool
@@ -112,15 +113,20 @@ final readonly class ServerLanguage implements Language, FindsCallers, RenamesFu
         return preg_match('/\A[A-Za-z_][A-Za-z0-9_]*\z/', $name) === 1 && ($this->reserved === null || preg_match($this->reserved, $name) !== 1);
     }
 
-    public function renameFunction(AgentMapIndex $index, FileEntry $file, SymbolEntry $function, string $newName): FunctionRename
+    public function renameFunction(AgentMapIndex $index, Declaration $function, string $newName): FunctionRename
     {
         try {
-            return $this->ask($index->root, fn (LanguageServer $server): FunctionRename => (new ServerRename($this, $server, $index, $file, $function, $newName))->plan(
-                self::declared($server, $file, $function->name, $function->lineStart, $function->lineEnd),
+            return $this->ask($index->root, fn (LanguageServer $server): FunctionRename => (new ServerRename($this, $server, $index, $function, $newName))->plan(
+                self::declared($server, $function->file, $function->name(), $function->lineStart(), $function->lineEnd()),
             ));
         } catch (RuntimeException $exception) {
             return FunctionRename::refused('language_server', [$exception->getMessage()]);
         }
+    }
+
+    public function isSameName(string $one, string $other): bool
+    {
+        return $one === $other;
     }
 
     public function mentions(string $source, string $name): array
@@ -159,24 +165,6 @@ final readonly class ServerLanguage implements Language, FindsCallers, RenamesFu
         $server->open($file->path, $server->text($file->path));
 
         return $server->declaration($file->path, self::shortName($name), $first, max($first, $last));
-    }
-
-    /** @return array{int, int} */
-    private static function linesOf(FileEntry $file, string $name): array
-    {
-        [$owner, $member] = [...explode('::', $name, 2), null];
-        foreach ($file->symbols as $symbol) {
-            if ($symbol->name === $name) {
-                return [$symbol->lineStart, $symbol->lineEnd];
-            }
-            foreach ($symbol->name === $owner ? $symbol->methods : [] as $method) {
-                if ($method->name === $member) {
-                    return [$method->lineStart, $method->lineEnd];
-                }
-            }
-        }
-
-        throw new RuntimeException($file->path . ' does not declare ' . $name . ' in the map.');
     }
 
     /** Without the types and the file before it. */
