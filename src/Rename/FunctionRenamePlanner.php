@@ -88,8 +88,9 @@ final readonly class FunctionRenamePlanner
                 $written = substr($source, $start, strlen($shortName));
                 // `total` in `totals` is another name.
                 $around = substr($source, max(0, $start - 1), min(1, $start)) . ' ' . substr($source, $start + strlen($shortName), 1);
-                if (!$language->isSameName($written, $shortName) || preg_match('/[A-Za-z0-9_]/', $around) === 1) {
-                    $blockers[] = 'In ' . $path . ':' . $line . ' is `' . $written . '` and not ' . $shortName . '.';
+                $isPart = preg_match('/[A-Za-z0-9_]/', $around) === 1;
+                if (!$language->isSameName($written, $shortName) || $isPart) {
+                    $blockers[] = 'In ' . $path . ':' . $line . ' is ' . ($isPart ? 'a longer name with `' . $written . '` in it' : '`' . $written . '`') . ' and not ' . $shortName . '.';
                     continue;
                 }
                 $isDeclaration = !$declared && $path === $file->path && $line >= $symbol->lineStart && $line <= $symbol->lineEnd;

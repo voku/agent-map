@@ -24,6 +24,8 @@ use RuntimeException;
  * place; the declaration is one of the places. `unclear` are places that can mean the function and keep the old name, and
  * `problems` say why it cannot be renamed like this. It changes no file. When it has no whole answer, it ends with another
  * exit code than 0 and says why on stderr.
+ *
+ * `name` of a member has its type in front (`Cart.total`). `at` is then the byte of `total`, and `newName` is only the last part.
  */
 final readonly class LanguageTool
 {
@@ -46,7 +48,7 @@ final readonly class LanguageTool
             if (!is_string($use['file'] ?? null) || !is_int($use['line'] ?? null)) {
                 throw new RuntimeException($this->who . ' has a use without a place.');
             }
-            $uses[] = ['file' => $use['file'], 'line' => $use['line'], 'kind' => null, 'name' => null];
+            $uses[] = ['file' => $this->path($use['file']), 'line' => $use['line'], 'kind' => null, 'name' => null];
         }
 
         return $uses;
@@ -67,16 +69,29 @@ final readonly class LanguageTool
             if (!is_string($place['file'] ?? null) || !is_int($place['at'] ?? null) || !is_string($place['text'] ?? null)) {
                 throw new RuntimeException($this->who . ' renames something without a place.');
             }
-            $places[$place['file']][] = [$place['at'], $place['text']];
+            $places[$this->path($place['file'])][] = [$place['at'], $place['text']];
         }
         foreach ($this->rows($answer, 'unclear') as $place) {
             if (!is_string($place['file'] ?? null) || !is_int($place['line'] ?? null) || !is_string($place['why'] ?? null)) {
                 throw new RuntimeException($this->who . ' has an unclear use without a place.');
             }
-            $unclear[] = ['path' => $place['file'], 'line' => $place['line'], 'why' => $place['why']];
+            $unclear[] = ['path' => $this->path($place['file']), 'line' => $place['line'], 'why' => $place['why']];
         }
 
-        return ['places' => $places, 'unclear' => $unclear, 'problems' => array_values(array_filter((array) ($answer['problems'] ?? null), is_string(...)))];
+        $problems = $answer['problems'] ?? null;
+        if (!is_array($problems) || array_filter($problems, is_string(...)) !== $problems) {
+            throw new RuntimeException($this->who . ' answered without "problems".');
+        }
+
+        return ['places' => $places, 'unclear' => $unclear, 'problems' => array_values($problems)];
+    }
+
+    /** `./src/a.zz` and the absolute path are the file that the map calls `src/a.zz`. */
+    private function path(string $file): string
+    {
+        $root = is_string($this->facts['root'] ?? null) ? rtrim($this->facts['root'], '/') . '/' : '/';
+
+        return (string) preg_replace('~\A(?:\./+)+~', '', str_starts_with($file, $root) ? substr($file, strlen($root)) : $file);
     }
 
     /**
@@ -89,10 +104,10 @@ final readonly class LanguageTool
         $run = ($this->run)($do, json_encode(['do' => $do, ...$question, ...$this->facts], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES), self::SECONDS);
         $answer = $run->exitCode === 0 ? json_decode($run->output, true) : null;
         if (!is_array($answer)) {
-            $error = trim($run->error);
+            $error = trim(mb_scrub($run->error, 'UTF-8'));
             throw new RuntimeException($this->who . ' did not answer: ' . match (true) {
                 $run->exitCode === null => $error . '.',
-                $error !== '' => $run->exitCode === 1 && !str_contains($error, "\n") ? $error : 'exit code ' . $run->exitCode . ', ' . substr($error, 0, 500),
+                $error !== '' => $run->exitCode === 1 && !str_contains($error, "\n") ? $error : 'exit code ' . $run->exitCode . ', ' . mb_substr($error, 0, 500, 'UTF-8'),
                 default => 'exit code ' . $run->exitCode . '.',
             });
         }

@@ -95,8 +95,21 @@ final readonly class ToolProcess
         if ($stdin !== null) {
             fclose($stdin);
         }
-        $exitCode = proc_close($process);
+        // A program can close its output and run on.
+        while (($status = proc_get_status($process))['running']) {
+            if (microtime(true) >= $deadline) {
+                proc_terminate($process, 9);
+                proc_close($process);
 
-        return $exitCode === 127 ? new self(null, '', 'it cannot be started') : new self($exitCode, $output[1], $output[2]);
+                return new self(null, '', 'timed out after ' . $timeoutSeconds . ' second(s)');
+            }
+            usleep(1_000);
+        }
+        proc_close($process);
+
+        // A wrapper ends like this too, when what it starts is missing, and says what that is.
+        return $status['exitcode'] === 127
+            ? new self(null, '', trim('it cannot be started. ' . $output[2], " \n\r\t."))
+            : new self($status['exitcode'], $output[1], $output[2]);
     }
 }

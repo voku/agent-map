@@ -241,12 +241,13 @@ It runs in the project root, without a shell, once for every question. It gets o
 {"places": [{"file": "cart.my", "at": 3, "text": "sum"}, {"file": "page.my", "at": 120, "text": "sum"}], "unclear": [], "problems": []}
 ```
 
+- `name` of a member has its type in front, as in `Cart.total`. `at` is then the byte where `total` starts, and `newName` is only the last part.
 - `uses` are all uses, without the declaration itself.
 - `places` are all places that change, the declaration too: `at` is the byte where the old name starts, `text` is what takes its place.
 - `unclear` are places that can mean the function and keep the old name: `{"file": "page.my", "line": 9, "why": "..."}`. They make the plan `review_required`.
 - `problems` are sentences that say why the function cannot get this name. They make the plan `blocked`.
 
-The program changes no file. When it has no whole answer, it ends with another exit code than 0 and says why on stderr: a use that it does not know about must not be left out without a word. agent-map checks that the old name stands at every place, and nothing else of the answer.
+The program changes no file. When it has no whole answer, it ends with another exit code than 0 and says why on stderr: a use that it does not know about must not be left out without a word. After 300 seconds it is stopped; what it started itself is not, so leave nothing running. agent-map checks that the old name stands at every place and that the declaration is one of them, and nothing else of the answer.
 
 ### Language servers
 

@@ -117,7 +117,12 @@ final readonly class TypeScriptLanguage implements Language, FindsCallers, Finds
         return new LanguageTool(
             'TypeScript',
             ['root' => $index->root, 'files' => $files, 'compiler' => $this->compilerOf($index->root)],
-            static fn (string $do, string $input, int $seconds): ToolProcess => NodeScript::run($do === 'callers' ? 'find-callers.mjs' : 'rename-function.mjs', $input, $seconds),
+            static fn (string $do, string $input, int $seconds): ToolProcess => NodeScript::run(
+                $do === 'callers' ? 'find-callers.mjs' : 'rename-function.mjs',
+                $input,
+                $seconds,
+                ToolProcess::find('node') ?? throw new RuntimeException('Node.js is needed for this and was not found.'),
+            ),
         );
     }
 

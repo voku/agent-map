@@ -78,7 +78,32 @@ final readonly class ToolLanguage implements FindsCallers, Language, RenamesFunc
             return FunctionRename::refused($by, [$exception->getMessage()]);
         }
 
+        $early = $this->nameBeforeThePlaces($index, $function, array_column($answer['places'][$function->file->path] ?? [], 0));
+        if ($early !== null) {
+            $answer['unclear'][] = ['path' => $function->file->path, 'line' => $early, 'why' => 'The declaration begins here, and its first ' . $function->symbol->name . ' keeps the old name.'];
+        }
+
         return $answer['problems'] === [] ? FunctionRename::of($by, $answer['places'], $answer['unclear']) : FunctionRename::refused($by, $answer['problems']);
+    }
+
+    /**
+     * A program that has only the calls of the function in itself looks as if it had the declaration.
+     *
+     * @param list<int> $places
+     *
+     * @return ?int the line
+     */
+    private function nameBeforeThePlaces(AgentMapIndex $index, Declaration $function, array $places): ?int
+    {
+        $source = (string) @file_get_contents(rtrim($index->root, '/') . '/' . $function->file->path);
+        $start = 0;
+        for ($line = 1; $line < $function->symbol->lineStart; ++$line) {
+            $start = (int) strpos($source . "\n", "\n", $start) + 1;
+        }
+        $name = substr($function->name(), (int) strrpos('.' . $function->name(), '.'));
+        $found = preg_match('~(?<![A-Za-z0-9_])' . preg_quote($name, '~') . '(?![A-Za-z0-9_])~', $source, $match, PREG_OFFSET_CAPTURE, min($start, strlen($source))) === 1;
+
+        return $found && !in_array($match[0][1], $places, true) ? $function->symbol->lineStart : null;
     }
 
     /** Only what is no name anywhere is refused here. The tool knows the reserved ones. */
