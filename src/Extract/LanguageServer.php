@@ -202,6 +202,10 @@ final class LanguageServer
                 'position' => $this->position($path, $byte),
                 'context' => ['includeDeclaration' => true],
             ]);
+            if ($this->busy !== [] || $this->quiet === false) {
+                $before = null;
+                continue;
+            }
             foreach ($answer as $one) {
                 $uri = is_array($one) ? (string) ($one['uri'] ?? '') : '';
                 $file = $this->path($uri);

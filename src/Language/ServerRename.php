@@ -236,8 +236,8 @@ final class ServerRename
     }
 
     /**
-     * Types that inherit from the one of this method, or from which it inherits: there the new name must be free. And what is
-     * in none of the files can have the method too.
+     * Types that inherit from the one of this method, and all from which they or it inherit: there the new name must be free.
+     * And what is in none of the files can have the method too.
      *
      * @return list<string>
      */
@@ -265,29 +265,14 @@ final class ServerRename
             foreach ([...$type->extends, ...$type->implements] as $written) {
                 $name = ServerLanguage::shortName((string) preg_replace('~\[.*~s', '', $written));
                 // `metaclass=ABCMeta` is no parent.
-                if (!str_contains($written, '=') && !in_array($name, self::WITHOUT_METHODS, true)) {
+                if (!str_contains($written, '=')) {
                     $parents[$type->fqn][$name] = $written;
                 }
             }
         }
         $problems = [];
         $family = [$own => true];
-        // Above it, where a parent that is not here is a doubt.
-        for ($next = [$own]; ($fqn = array_shift($next)) !== null;) {
-            foreach ($parents[$fqn] ?? [] as $name => $written) {
-                $found = $this->parent($open[$fqn][0], $open[$fqn][1], (string) $name, $types);
-                if ($found === []) {
-                    $this->doubt($this->file->path, $declared, 'The map has no type ' . $written . ', from which ' . $open[$fqn][1]->name . ' inherits. When it has a ' . $this->oldName . ' or ' . $this->newName . ' too, this is another method than it seems.');
-                }
-                foreach ($found as $one) {
-                    if (!isset($family[$one])) {
-                        $family[$one] = true;
-                        $next[] = $one;
-                    }
-                }
-            }
-        }
-        // And below it, by the name alone: too many cost a look, too few a program.
+        // Below it, by the name alone: too many cost a look, too few a program.
         $renamed = [];
         foreach ($open as $child => [$file, $type]) {
             foreach (array_keys($parents[$child]) as $name) {
@@ -302,6 +287,21 @@ final class ServerRename
                 if ((isset($names[$name]) || in_array($fqn, $renamed[$child] ?? [], true)) && !isset($family[$child])) {
                     $family[$child] = true;
                     $next[] = $child;
+                }
+            }
+        }
+        // And above all of them, where a parent that is not here is a doubt.
+        for ($next = array_keys($family); ($fqn = array_shift($next)) !== null;) {
+            foreach ($parents[$fqn] ?? [] as $name => $written) {
+                $found = $this->parent($open[$fqn][0], $open[$fqn][1], (string) $name, $types);
+                if ($found === [] && !in_array($name, self::WITHOUT_METHODS, true)) {
+                    $this->doubt($this->file->path, $declared, 'The map has no type ' . $written . ', from which ' . $open[$fqn][1]->name . ' inherits. When it has a ' . $this->oldName . ' or ' . $this->newName . ' too, this is another method than it seems.');
+                }
+                foreach ($found as $one) {
+                    if (!isset($family[$one])) {
+                        $family[$one] = true;
+                        $next[] = $one;
+                    }
                 }
             }
         }
