@@ -128,6 +128,19 @@ final class TypeScriptRenameTest extends TestCase
         yield 'its name as a text in JavaScript' => ['web/old.js', "import * as cart from './cart';\nspyOn(cart, 'total');\nspyOn({}, 'total');\n", 2, $text];
         yield 'its name as a text of any kind' => ['web/any.ts', "import * as cart from './cart';\ndeclare function get(from: object, key: string): unknown;\nexport const more = [get({ total: 1 }, 'total'), get(cart, 'total')];\n", 3, $text];
         yield 'require in JavaScript' => ['web/old.js', "const { total } = require('./cart');\ntotal(1);\n", 1, 'This is the function, and the compiler does not rename it here.'];
+        $import = "import * as cart from './cart';\n";
+        yield 'asked whether it is there' => ['web/any.ts', $import . "export const more = 'total' in cart;\n", 2, $text];
+        yield 'asked with a key that is known' => ['web/any.ts', $import . "const key = 'total';\nexport const more = key in cart;\n", 3, $text];
+        yield 'asked in one of several values' => ['web/any.ts', $import . "export const more = (shop: typeof cart | { all: 1 }) => 'total' in shop;\n", 2, $text];
+        yield 'asked in a value without a type' => ['web/any.ts', "export const more = (shop: any) => 'total' in shop;\n", 1, $why];
+        yield 'asked with a method' => ['web/any.ts', $import . "export const more = cart.hasOwnProperty('total');\n", 2, $text];
+        $name = 'This is the name of the function at runtime, and it changes with the rename.';
+        yield 'its own name' => ['web/any.ts', "import { total } from './cart';\nexport const more = total.name;\n", 2, $name];
+        yield 'its own name, through the module' => ['web/any.ts', $import . "export const more = cart.total!.name;\n", 2, $name];
+        yield 'its own name, as a text' => ['web/any.ts', $import . "export const more = cart.total['name'];\n", 2, $name];
+        yield 'its own name, through another variable' => ['web/any.ts', $import . "const all = cart.total;\nexport const more = all?.name;\n", 3, $name];
+        yield 'its own name, taken out' => ['web/any.ts', $import . "export const { name: more } = cart.total;\n", 2, $name];
+        yield 'its own name, in a list' => ['web/any.ts', $import . "export const more = [cart.total].map((each) => each.name);\n", 2, $name];
         yield 'a mock' => ['web/cart.test.ts', "declare const vi: { mock(path: string, factory: () => unknown): void };\nvi.mock('./cart', () => ({ total: () => 1 }));\n", 2, 'A mock of a module has a total, which can stand for this function.'];
         yield 'a component' => ['web/Cart.vue', "<script setup>\nimport { keep, total } from './cart'\n</script>\n", 2, 'It uses a total, and the compiler does not read this file.'];
         yield 'a call in a component' => ['web/Cart.vue', "<script setup>\nimport * as cart from './cart'\ncart.total(1)\n</script>\n", 3, 'It uses a total, and the compiler does not read this file.'];
@@ -140,11 +153,20 @@ final class TypeScriptRenameTest extends TestCase
         yield 'a page' => ['web/index.html', "<p>total</p>\n<button onclick=\"total(1)\">\n", 2, 'It uses a total, and the compiler does not read this file.'];
     }
 
-    /** Old errors, `cart['total']` and a stylesheet are no reason for a doubt. */
+    /** `const total = () => ...` takes its name from the variable. */
+    public function testTheNameOfAFunctionInAVariableChangesToo(): void
+    {
+        $this->put('web/cart.ts', "export const total = (n: number): number => n;\nexport const more = total.name;\n");
+
+        self::assertSame([['web/cart.ts', 2]], array_map(static fn (object $spot): array => [$spot->path, $spot->lineStart], $this->plan('sum')->blindSpots));
+    }
+
+    /** Old errors, `cart['total']`, a stylesheet and the same questions about other values are no reason for a doubt. */
     public function testWhatStaysAsItWasNeedsNoReview(): void
     {
         $this->put('web/more.ts', "import * as cart from './cart';\nexport const more = [cart['total'](1), cart.total('1'), cart.missing];\n");
         $this->put('web/Cart.vue', "<style scoped>\n.total { color: red }\n</style>\n<p>The total</p>\n");
+        $this->put('web/same.ts', "const total = { name: 'total' };\nfunction other(): void {}\ndeclare const order: { total: number } | { sum: number };\nexport const same = [total.name, other.name, 'total' in order, 'total' in { total }, { total }.hasOwnProperty('total')];\n");
         $plan = $this->plan('$größe');
 
         self::assertSame([], $plan->blockers);

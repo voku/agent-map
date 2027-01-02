@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Fixed
+
+- `function-rename-plan` was `safe` for TypeScript and JavaScript if the program uses the name of the function while it runs: `total.name`, also through a variable or a list that holds the function, `const { name } = total`, `'total' in cart` and `cart.hasOwnProperty('total')`. The rename changes what these give, and the plan now shows such a place. This changes agent-map's own analysis, so an existing map is renewed once.
+
 ## 0.26.39 - 2027-01-02
 
 ### Fixed
