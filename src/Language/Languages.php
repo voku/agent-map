@@ -27,9 +27,52 @@ final readonly class Languages
             new PhpLanguage(),
             new TypeScriptLanguage(),
             new BloodLanguage(),
-            new CtagsLanguage('go', ['.go']),
-            new CtagsLanguage('python', ['.py', '.pyi'], generated: '~(?:^|/)(?:\.?venv|site-packages|__pycache__|\.tox)/~'),
-            new CtagsLanguage('rust', ['.rs'], generated: '~(?:^|/)target/~'),
+            new ServerLanguage(
+                new CtagsLanguage('go', ['.go']),
+                ['gopls'],
+                findsRelatedMethods: true,
+                // Methods for which the server names no interface: `error` has none in a file, and `errors` looks for the others.
+                called: '~\A(?:main|init|(?:Test|Benchmark|Fuzz|Example)(?![a-z]).*|\.(?:Error|Is|As|Unwrap))\z~',
+                reserved: '~\A(?:_|break|case|chan|const|continue|default|defer|else|fallthrough|for|func|go|goto|if|import|interface|map|package|range|return|select|struct|switch|type|var)\z~',
+                text: '~//[^\n]*|/\*.*?\*/|"(?:[^"\\\\\n]|\\\\.)*+"|`[^`]*+`|\'(?:[^\'\\\\\n]|\\\\.)*+\'~s',
+                // For C, or for another package that takes it without an import.
+                named: '~^//(?:export|go:linkname) [^\n]*\n(?://[^\n]*\n)*func \z~m',
+                // `go vet` and `go test` refuse an example whose function is gone.
+                follows: '~\AExample(?:%1$s|%2$s_%1$s)(?:_[a-z]\w*)?\z~',
+                quoted: '~\bMethodByName\("\z~',
+            ),
+            new ServerLanguage(
+                new CtagsLanguage('python', ['.py', '.pyi'], generated: '~(?:^|/)(?:\.?venv|site-packages|__pycache__|\.tox)/~'),
+                ['pyright-langserver', '--stdio'],
+                // Those of the language, pytest and unittest.
+                called: '~\A\.?(?:__\w+__|test\w*|(?:setUp|tearDown)(?:Class|Module)?|(?:setup|teardown)_(?:module|class|method|function)|pytest_\w+)\z~',
+                // Python gives `__total` another name in every class.
+                reserved: '~\A(?:__\w*(?<!__)|False|None|True|and|as|assert|async|await|break|class|continue|def|del|elif|else|except|finally|for|from|global|if|import|in|is|lambda|nonlocal|not|or|pass|raise|return|try|while|with|yield)\z~',
+                text: '~#[^\n]*|(?<holds_code>(?<!\w)(?:[fFtT][rR]?|[rR][fFtT])("""|\'\'\'|["\'])(?:\\\\.|(?!\2).)*+\2)|("""|\'\'\'|["\'])(?:\\\\.|(?!\3).)*+\3~s',
+                // pytest gives a fixture to every parameter of its name. Click, Typer, Celery and Flask take the name of a
+                // command, a task or an endpoint from it, when none is given.
+                named: '~@[\w.]*\b(?:fixture|(?:command|group|\w*task|route)\b(?!\(\s*["\'][^"\'/]*["\']|[^\n]*\b(?:name|endpoint)\s*=))\b(?:(?!\b(?:def|class)\b).)*+\bdef\s+\z~s',
+                quoted: '~(?:\b(?:\w*attr|patch\.object)\((?:[^()]|\([^()]*\))*,|\b(?:attrgetter|methodcaller|url_for)\((?:[^()]*,)?)\s*\w?["\'](?:[\w.]*\.)?\z|^[ \t]*(?:>>>|\.\.\.) [^\n]*\z~m',
+            ),
+            new ServerLanguage(
+                new CtagsLanguage('rust', ['.rs'], generated: '~(?:^|/)target/~'),
+                ['rust-analyzer'],
+                [
+                    // It would run code of the project, and leave a `target` directory in it.
+                    'checkOnSave' => false,
+                    'cargo' => ['buildScripts' => ['enable' => false]],
+                    'procMacro' => ['enable' => false],
+                    'cachePriming' => ['enable' => false],
+                ],
+                true,
+                '~\Amain\z~',
+                '~\A(?:_|as|async|await|break|const|continue|crate|dyn|else|enum|extern|false|fn|for|gen|if|impl|in|let|loop|match|mod|move|mut|pub|ref|return|self|Self|static|struct|super|trait|true|try|type|unsafe|use|where|while|abstract|become|box|do|final|macro|override|priv|typeof|unsized|virtual|yield)\z~',
+                '~//[^\n]*|(/\*(?:[^*/]++|\*(?!/)|/(?!\*)|(?1))*+\*/)|r(#*)".*?"\2|"(?:[^"\\\\]|\\\\.)*+"|\'(?:[\x20-\x7E]|[\x80-\xFF]{2,4}|\\\\[^\n]{1,9}?)\'~s',
+                // For the linker.
+                '~(?:\b(?:no_mangle|export_name)\b[^;{}]*|\bextern\s*(?:"[^"]*")?\s*\{[^}]*)\z~',
+                // `#[serde(default = "total")]`
+                quoted: '~#\[[^\]]*\b(?:default|\w*with|skip_\w*if|getter|function|\w*fn)\s*=\s*"(?:\w+::)*\z~',
+            ),
             new CtagsLanguage('java', ['.java'], generated: self::BUILD_OF_THE_JVM),
             new CtagsLanguage('kotlin', ['.kt', '.kts'], generated: self::BUILD_OF_THE_JVM),
         ]);
