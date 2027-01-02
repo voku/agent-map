@@ -237,6 +237,10 @@ temporary copy), so `blood` has to be on the PATH. Everything that Blood notes o
 So is a function of TypeScript or JavaScript: the compiler of the project finds the places, and is asked again with the new
 name in place. A use that it cannot see, such as on a value of the type any, needs a review.
 
+Go, Python, Rust and the languages that a project adds are planned with their language server: `gopls`, `pyright-langserver`
+or `rust-analyzer` on the PATH. Every other place with the old name is asked about, and one that it does not know needs a
+review.
+
 Each edit carries the indexed source SHA-256 plus the exact byte range and expected token. A later
 mutation boundary must re-check those values before applying anything.
 

@@ -237,31 +237,43 @@ Another language gets one when it is declared, here Ruby:
 Languages::known()->with(new ServerLanguage(new CtagsLanguage('ruby', ['.rb']), ['ruby-lsp']));
 ```
 
+The other arguments say what a server cannot know: which names the language calls by itself, which ones are reserved, and what a comment or a string looks like.
+
 The server runs in the project root, without a shell, for one question at a time. It answers for the files as they are now, once it says that it has read the project and has given the same answer twice. It changes no file: what it would change becomes the plan. Every server can do something else of its own there, such as `rust-analyzer`, which writes a missing `Cargo.lock`.
+
+A server answers for the code that it understands and says nothing of the rest. So agent-map asks it about every other place in the project with the old name, also in files that the map does not have.
 
 A rename is `blocked` when
 
-- the server refuses it, or changes more than the name,
-- a use is in a file that the map does not have, or outside of the project,
-- the server finds other uses after the rename than before, as with a name that is taken,
-- the language or its tools call a function by its name, such as `main` or `test_total`, and only one of the two names is one of those.
+- the server refuses it, changes more than the name, or knows a use outside of the project,
+- a use is in a file that the map does not have,
+- the new name is taken: in the same file, in a type that inherits from this one or the other way round, or because the server finds other uses after the rename than before,
+- the language or its tools call a function by its name, such as `main`, `test_total` or `setUp`, and only one of the two names is one of those.
 
-It is `review_required`
+It is `review_required` when
 
-- when the name stands behind a value of which the server does not know what it is, which is common in Python without types, or in an import that it cannot follow,
-- when another type has a method of the same name that stays, or the type inherits from one that the map does not have. One of them can stand for the other. `gopls` and `rust-analyzer` take care of that themselves, so for Go and Rust it is not said.
+- the server does not know what the name is at some place: behind a value without a type, in an import that it cannot follow, in a macro, or in code that this build leaves out, such as a Go file for another system or a Rust feature that is off,
+- the name at one place can be two declarations, and one of them keeps its name,
+- another type has a method or field of the name that stays, or the type inherits from one that the map does not have. One of them can stand for the other. `gopls` and `rust-analyzer` take care of that themselves, so for Go and Rust it is not said,
+- something else finds the function by its name: a fixture of pytest, an example of Go, a symbol for the linker, `getattr(shop, "total")`, or a text like `"shop.cart.total"`,
+- a method fits an interface that keeps its name, in a library or in the project, also when the new name makes it fit. Go asks for such a method only at run time (`String`, `MarshalJSON`),
+- the new name is already in a file that is left out, in one that imports the function, in another module of the same file, or in any file when a file imports everything of another (`use cart::*`).
 
-Names in strings and comments are not looked at, so search for them.
+These uses are not found, and the plan can be `safe` all the same: a name that is put together at run time, files without the suffix of the language such as scripts and templates, a Go function that is written in assembler, and a type switch on a Go interface without a name.
 
-Tried with 58 functions and methods of Cobra, Flask and aho-corasick. The plans that were not `blocked` were applied:
+The other names in strings and comments keep the old name and are listed in `non_php_references`.
+
+`callers` lists what the server knows. Where it knows nothing, as at the places above, a use is missing without a word, so ask for a rename plan to see them.
+
+Tried with 55 functions and methods of Cobra, Flask and aho-corasick. The plans that were not `blocked` were applied:
 
 | Project | Server | `safe` | `review_required` | `blocked` | Afterwards |
 | --- | --- | --- | --- | --- | --- |
 | Cobra | `gopls` | 21 | 1 | 2 | `go vet` passes |
-| Flask | `pyright` | 8 | 6 | 6 | the same 188 type errors as before |
-| aho-corasick | `rust-analyzer` | 6 | 2 | 6 | `cargo check` passes |
+| Flask | `pyright` | 10 | 5 | 2 | the same 204 type errors as before |
+| aho-corasick | `rust-analyzer` | 7 | 1 | 6 | `cargo check` passes |
 
-Most of the `blocked` ones in Rust are in code that the build on this computer leaves out, and a plan took 1 to 8 seconds.
+Most of the `blocked` ones in Rust are in code that the build on this computer leaves out, and a plan took 1 to 10 seconds.
 
 A language that needs more than this, like TypeScript and Blood, is a class that implements `voku\AgentMap\Language\Language`.
 

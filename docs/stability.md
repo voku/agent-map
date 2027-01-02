@@ -90,7 +90,7 @@ see what remains. The key is additive and optional; consumers that do not know i
 | --- | --- | --- | --- |
 | rename | `class_rename_plan@1.0` | `class-rename-plan` | no |
 | rename | `class_constant_rename_plan@1.0` | `class-constant-rename-plan` | no |
-| rename | `function_rename_plan@1.0` | `function-rename-plan` | yes, for PHP; experimental for Blood and TypeScript, whose compilers find the places |
+| rename | `function_rename_plan@1.0` | `function-rename-plan` | yes, for PHP; experimental for other languages, whose own tools find the places |
 | rename | `method_rename_plan@1.0` | `rename-plan` | yes |
 | rename | `parameter_rename_plan@1.0` | `parameter-rename-plan` | yes |
 | rename | `property_rename_plan@1.0` | `property-rename-plan` | yes |

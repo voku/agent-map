@@ -74,7 +74,14 @@ final class TestLanguageServer
         }
         $name = $this->nameAt($file, $params['position']);
         if ($method === 'textDocument/definition') {
-            return $this->isKnown($file, $name['at']) ? [['uri' => 'x']] : null;
+            $found = [];
+            foreach ($this->isKnown($file, $name['at']) ? $this->texts : [] as $path => $text) {
+                if (preg_match('~^fn \K' . $name['name'] . '\b~m', $text, $match, PREG_OFFSET_CAPTURE) === 1) {
+                    $found[] = ['uri' => 'file://' . $this->root . '/' . $path, 'range' => $this->range($path, $match[0][1], strlen($name['name']))];
+                }
+            }
+
+            return $found;
         }
         if ($method === 'textDocument/references' && ++$this->asked === 1) {
             throw new DomainException('content modified', -32801);
