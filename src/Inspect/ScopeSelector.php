@@ -28,15 +28,15 @@ final readonly class ScopeSelector
         if (str_contains($term, '::')) {
             [$classPart, $methodName] = explode('::', $term, 2);
 
-            return $this->selectMethod($index, ltrim($classPart, '\\'), $methodName);
+            return $this->selectMethod($index, ltrim($classPart, '\\'), $methodName, str_starts_with($classPart, '\\'));
         }
 
         return $this->selectFunctionOrClass($index, ltrim($term, '\\'), str_starts_with($term, '\\'));
     }
 
-    private function selectMethod(AgentMapIndex $index, string $classPart, string $methodName): ScopeSelection
+    private function selectMethod(AgentMapIndex $index, string $classPart, string $methodName, bool $isWholeName): ScopeSelection
     {
-        $classes = $this->matchingClassSymbols($index, $classPart);
+        $classes = $this->matchingClassSymbols($index, $classPart, $isWholeName);
         if (count($classes) > 1) {
             return new ScopeSelection(null, 'ambiguous', $this->classCandidateLabels($classes));
         }
@@ -156,7 +156,7 @@ final readonly class ScopeSelector
     /**
      * @return list<array{0: FileEntry, 1: SymbolEntry}>
      */
-    private function matchingClassSymbols(AgentMapIndex $index, string $classPart): array
+    private function matchingClassSymbols(AgentMapIndex $index, string $classPart, bool $isWholeName): array
     {
         $matches = [];
         foreach ($index->files as $file) {
@@ -165,7 +165,7 @@ final readonly class ScopeSelector
                     continue;
                 }
 
-                if ($symbol->fqn === $classPart || $symbol->name === $classPart) {
+                if ($symbol->fqn === $classPart || (!$isWholeName && $symbol->name === $classPart)) {
                     $matches[] = [$file, $symbol];
                 }
             }
@@ -181,8 +181,7 @@ final readonly class ScopeSelector
     private function classCandidateLabels(array $matches): array
     {
         return array_map(
-            // `\total` is the function in no namespace; a bare `total` could be each of them again.
-            static fn (array $match): string => ($match[1]->kind === 'function' && !str_contains($match[1]->fqn, '#') ? '\\' : '') . $match[1]->fqn . ' (' . $match[0]->path . ' #L' . $match[1]->lineStart . ')',
+            static fn (array $match): string => $match[1]->unambiguousName() . ' (' . $match[0]->path . ' #L' . $match[1]->lineStart . ')',
             $matches,
         );
     }

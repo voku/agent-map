@@ -78,7 +78,7 @@ final readonly class PhpFunctionRename
             }
             try {
                 foreach ($this->locator->namedInTexts($file->path, $fqn) as $line) {
-                    $unclear[] = ['path' => $file->path, 'line' => $line, 'why' => 'This text names the function for PHP, and keeps the old name.'];
+                    $unclear[] = ['path' => $file->path, 'line' => $line, 'why' => 'This text is the name of the function and can become a call, and it does not change.'];
                 }
             } catch (RuntimeException) {
                 $unclear[] = ['path' => $file->path, 'line' => 1, 'why' => 'PHP cannot read this file, which has the name somewhere.'];
@@ -100,13 +100,23 @@ final readonly class PhpFunctionRename
         if ($symbol->reconciliationStatus === 'conflict') {
             $problems[] = 'Cannot rename a function whose structural and semantic identity conflict: ' . $symbol->fqn;
         }
-        foreach ($this->functions() as $fqn => [$id, $written]) {
-            if ($id !== $symbol->id() && $fqn === strtolower($this->newFqn)) {
-                $problems[] = 'Replacement function identity collides with indexed function ' . $written . '.';
+        $other = $this->calls->functions()[strtolower($this->newFqn)] ?? null;
+        if ($other !== null && $other[0] !== $symbol->id()) {
+            $problems[] = 'Replacement function identity collides with indexed function ' . $other[1] . '.';
+        }
+        // PHPStan also knows functions of files that the map does not have.
+        foreach ($other === null && !$this->isOfPhp() ? $this->index->relations : [] as $relation) {
+            if ($relation->kind === 'calls' && strcasecmp($relation->targetIds[0], 'function:' . $this->newFqn) === 0) {
+                $problems[] = sprintf('%s:%d calls a function %s already, which is not in the map.', $relation->file, $relation->lineStart, $this->newFqn);
             }
         }
 
         return $problems;
+    }
+
+    private function isOfPhp(): bool
+    {
+        return !str_contains($this->newFqn, '\\') && function_exists($this->newName) && (new ReflectionFunction($this->newName))->isInternal();
     }
 
     /**
@@ -126,10 +136,10 @@ final readonly class PhpFunctionRename
             }
         }
         $isGlobal = !str_contains($this->newFqn, '\\');
-        if ($isGlobal && function_exists($this->newName) && (new ReflectionFunction($this->newName))->isInternal()) {
+        if ($this->isOfPhp()) {
             $problems[] = 'PHP itself has the function ' . strtolower($this->newName) . '.';
         }
-        $functions = $this->functions();
+        $functions = $this->calls->functions();
         foreach ($this->index->relations as $relation) {
             if ($relation->kind !== 'calls' || $relation->startFilePos === null) {
                 continue;
@@ -153,20 +163,5 @@ final readonly class PhpFunctionRename
         }
 
         return $problems;
-    }
-
-    /** @return array<string, array{string, string}> the id and the written name of every PHP function, by its name in small letters */
-    private function functions(): array
-    {
-        $functions = [];
-        foreach ($this->index->files as $file) {
-            foreach ($file->language === PhpLanguage::NAME ? $file->symbols : [] as $symbol) {
-                if ($symbol->kind === 'function') {
-                    $functions[strtolower(ltrim($symbol->fqn, '\\'))] = [$symbol->id(), $symbol->fqn];
-                }
-            }
-        }
-
-        return $functions;
     }
 }

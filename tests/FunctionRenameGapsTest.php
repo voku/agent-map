@@ -30,6 +30,13 @@ final class FunctionRenameGapsTest extends TestCase
         'Twice' => "namespace Twice;\nif (PHP_VERSION_ID > 80000) { function total(): int { return 1; } } else { function total(): int { return 2; } }\nfunction run(): int { return total(); }",
         'Guard' => "namespace Guard;\nfunction total(): int { return 1; }\nfunction run(): int { return function_exists('Guard\\total') ? 1 : 0; }",
         'Callback' => "namespace Callback;\nfunction total(int \$n): int { return \$n; }\n/** @return list<int> */\nfunction run(): array { return array_map('\\\\Callback\\\\total', [1]); }",
+        'Texts' => "namespace Texts;\nfunction own(callable \$f): int { return count(array_map(\$f, [1])); }\nfunction first(int \$n): int { return \$n; }\nfunction second(int \$n): int { return \$n; }\nfunction third(int \$a, int \$b): int { return \$a <=> \$b; }\nfunction fourth(string \$text): string { return \$text; }\nfunction fifth(int \$n): bool { return \$n > 1; }\nfunction sixth(int \$n): int { return \$n; }\nfunction run(): void {\n own('Texts\\first');\n \$by = 'Texts\\second';\n array_udiff([1], [2], 'Texts\\third');\n ob_start('Texts\\fourth');\n new \\CallbackFilterIterator(new \\ArrayIterator([1]), 'Texts\\fifth');\n array_map(array: [1], callback: 'Texts\\sixth');\n}",
+        'NoCalls' => "namespace NoCalls;\nfunction total(): int { return 1; }\n/** @param array<string, int> \$row */\nfunction run(array \$row, string \$key): int {\n if (\$key === 'NoCalls\\total' || in_array(\$key, ['NoCalls\\total'], true)) { return strlen('NoCalls\\total'); }\n return \$row['NoCalls\\total'] + count(['NoCalls\\total' => 1]) + total();\n}",
+        'Hidden' => "namespace Hidden;\nfunction total(): int { return 1; }\nfunction sum(): int { return 2; }\ntrait Nobody { public function both(): int { return total() + sum(); } }",
+        'Basket' => "final class Basket { public function add(): int { return 1; } }",
+        'OtherBasket' => "namespace Other;\nfinal class Basket { public function add(): int { return 1; } }",
+        'plain' => "function total(): int { return 5; }\nfunction run_plain(): int { return total(); }",
+        'Library' => "namespace Library;\nfunction inside(): int { return \\library_total() + total(); }\nfunction total(): int { return 1; }\nfunction alone(): int { return 1; }\nfunction run(): int { return alone(); }",
         'Words' => "namespace Words;\nfunction total(): int { return 1; }\nfunction run(): string { return str_replace('Words\\total', 'x', 'text') . total(); }",
         'global' => "function shared_total(): int { return 1; }",
         'Same' => "namespace Same;\nfunction shared_total(): int { return 2; }",
@@ -54,6 +61,10 @@ final class FunctionRenameGapsTest extends TestCase
         foreach (self::FILES as $name => $code) {
             file_put_contents(self::$root . '/src/' . $name . '.php', "<?php\n" . $code . "\n");
         }
+        // Functions that PHPStan knows, and the map does not.
+        mkdir(self::$root . '/vendor', 0o775);
+        file_put_contents(self::$root . '/vendor/autoload.php', "<?php\nrequire_once __DIR__ . '/library.php';\n");
+        file_put_contents(self::$root . '/vendor/library.php', "<?php\nfunction library_total(): int { return 9; }\n");
         // Line ends of an old Macintosh.
         file_put_contents(self::$root . '/src/OldLines.php', "<?php\rnamespace OldLines;\rfunction total(): int { return 1; }\rfunction run(): int {\r return total();\r}\r");
         self::$map = (new AgentMapBuilder())->build(self::$root, ['src'], []);
@@ -80,9 +91,15 @@ final class FunctionRenameGapsTest extends TestCase
         yield 'a call in a trait that no class uses' => ['UnusedTrait\total', 'sum', 'review_required', 'src/UnusedTrait.php:4 PHPStan did not analyse this call of total()'];
         yield 'a qualified call on the same line' => ['SameLine\total', 'sum', 'blocked', 'exactly one unqualified "total"'];
         yield 'two declarations' => ['Twice\total', 'sum', 'blocked', 'src/Twice.php declares total more than once.'];
-        yield 'a question for the name' => ['Guard\total', 'sum', 'review_required', 'src/Guard.php:4 This text names the function for PHP'];
-        yield 'a callback by name' => ['Callback\total', 'sum', 'review_required', 'src/Callback.php:5 This text names the function for PHP'];
+        yield 'a question for the name' => ['Guard\total', 'sum', 'review_required', 'src/Guard.php:4 This text is the name of the function and can become a call'];
+        yield 'a callback by name' => ['Callback\total', 'sum', 'review_required', 'src/Callback.php:5 This text is the name of the function and can become a call'];
         yield 'a text that is no callback' => ['Words\total', 'sum', 'safe', ''];
+        foreach (['first' => 11, 'second' => 12, 'third' => 13, 'fourth' => 14, 'fifth' => 15, 'sixth' => 16] as $name => $line) {
+            yield 'a text that can become a call: ' . $name => ['Texts\\' . $name, 'sum', 'review_required', 'src/Texts.php:' . $line . ' This text is the name of the function and can become a call'];
+        }
+        yield 'texts that cannot' => ['NoCalls\total', 'sum', 'safe', ''];
+        yield 'calls of a function of their own namespace' => ['\total', 'sum', 'safe', ''];
+        yield 'a library has the new name' => ['\total', 'library_total', 'blocked', 'src/Library.php:3 calls a function library_total already, which is not in the map.'];
         yield 'the import hides a function of the caller' => ['\shared_total', 'fresh', 'blocked', 'Call at src/Importer.php:5-5 would reach Importer\fresh instead.'];
         yield 'the new name is imported in another namespace of the file' => ['Blocks\One\total', 'fresh', 'safe', ''];
         yield 'a call has the new name and no function' => ['NewName\total', 'missing', 'blocked', 'Call at src/NewName.php:4-4 has the new name already'];
@@ -118,18 +135,22 @@ final class FunctionRenameGapsTest extends TestCase
                 $targets[] = $relation->targetIds;
             }
         }
-        self::assertSame([['class:Shop\Cart']], $targets);
+        self::assertContains(['class:Shop\Cart'], $targets);
+        self::assertNotContains(['class:Shop\cart'], $targets);
     }
 
-    public function testABackslashNamesTheFunctionInNoNamespace(): void
+    public function testABackslashNamesWhatIsInNoNamespace(): void
     {
         $selector = new ScopeSelector();
-        self::assertSame(['\Same\shared_total (src/Same.php #L3)', '\shared_total (src/global.php #L2)'], $selector->select($this->map(), 'shared_total')->candidates);
+        self::assertSame(['Same\shared_total (src/Same.php #L3)', '\shared_total (src/global.php #L2)'], $selector->select($this->map(), 'shared_total')->candidates);
         self::assertSame('src/global.php', $selector->select($this->map(), '\shared_total')->target?->file);
         self::assertSame('src/Same.php', $selector->select($this->map(), '\Same\shared_total')->target?->file);
 
+        self::assertSame('ambiguous', $selector->select($this->map(), 'Basket::add')->status);
+        self::assertSame('src/Basket.php', $selector->select($this->map(), '\Basket::add')->target?->file);
+        self::assertSame('src/Basket.php', $this->map()->resolveMethod('\Basket::add')->file->path);
         $this->expectException(RuntimeException::class);
-        $this->expectExceptionMessage("- \\Same\shared_total\n- \\shared_total");
+        $this->expectExceptionMessage("- Same\shared_total\n- \\shared_total");
         (new FunctionRenamePlanner())->plan($this->map(), 'shared_total', 'sum');
     }
 

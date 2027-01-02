@@ -6,10 +6,18 @@ namespace voku\AgentMap\Language;
 
 use PhpParser\Node;
 use PhpParser\Node\Arg;
+use PhpParser\Node\ArrayItem;
+use PhpParser\Node\Expr\Array_;
+use PhpParser\Node\Expr\ArrayDimFetch;
+use PhpParser\Node\Expr\BinaryOp;
+use PhpParser\Node\Expr\BinaryOp\Coalesce;
 use PhpParser\Node\Expr\FuncCall;
 use PhpParser\Node\Identifier;
+use PhpParser\Node\MatchArm;
 use PhpParser\Node\Name;
 use PhpParser\Node\Scalar\String_;
+use PhpParser\Node\Stmt\Case_;
+use PhpParser\Node\Stmt\Echo_;
 use PhpParser\Node\Stmt\Function_;
 use PhpParser\Node\Stmt\GroupUse;
 use PhpParser\Node\Stmt\Namespace_;
@@ -122,9 +130,11 @@ final class FunctionNameLocator
      * The calls that are written with the name of this function, also through an import. In a namespace without a function of
      * that name, `total()` is the global one.
      *
+     * @param array<string, mixed> $functions those of the project, by their names in small letters
+     *
      * @return list<array{line: int, line_end: int, start_file_pos: int, end_file_pos: int}>
      */
-    public function callsOf(string $path, string $fqn): array
+    public function callsOf(string $path, string $fqn, array $functions): array
     {
         $calls = [];
         foreach ($this->nodes($path) as $node) {
@@ -132,7 +142,8 @@ final class FunctionNameLocator
                 continue;
             }
             $inNamespace = $node->name->getAttribute('namespacedName');
-            if (strcasecmp($node->name->toString(), $fqn) === 0 || ($inNamespace instanceof Name && strcasecmp($inNamespace->toString(), $fqn) === 0)) {
+            $inNamespace = $inNamespace instanceof Name ? $inNamespace->toString() : '';
+            if (strcasecmp($inNamespace, $fqn) === 0 || (strcasecmp($node->name->toString(), $fqn) === 0 && !isset($functions[strtolower($inNamespace)]))) {
                 $calls[] = ['line' => $node->getStartLine(), 'line_end' => $node->getEndLine(), 'start_file_pos' => $node->getStartFilePos(), 'end_file_pos' => $node->getEndFilePos()];
             }
         }
@@ -141,29 +152,68 @@ final class FunctionNameLocator
     }
 
     /**
-     * Where PHP gets the name of this function as a text: `function_exists('total')`, `array_map('total', ...)`.
+     * Where the name of this function is a whole text that can become a call: `array_map('total', ...)`, `$by = 'total'`. A key,
+     * a comparison, a part of a longer text and what a function of PHP takes for anything else cannot.
      *
      * @return list<int> the lines
      */
     public function namedInTexts(string $path, string $fqn): array
     {
-        $lines = [];
+        $texts = $noCall = [];
         foreach ($this->nodes($path) as $node) {
-            if (!$node instanceof FuncCall || !$node->name instanceof Name || !function_exists($node->name->getLast())) {
-                continue;
+            if ($node instanceof String_ && strcasecmp(ltrim($node->value, '\\'), $fqn) === 0) {
+                $texts[spl_object_id($node)] = $node->getStartLine();
             }
-            $function = new ReflectionFunction($node->name->getLast());
-            $parameters = $function->isInternal() ? $function->getParameters() : [];
-            foreach ($node->args as $position => $argument) {
-                if ($argument instanceof Arg && $argument->value instanceof String_ && strcasecmp(ltrim($argument->value->value, '\\'), $fqn) === 0
-                    && (in_array($function->getName(), ['function_exists', 'is_callable'], true)
-                        || str_contains((string) ($parameters[$position] ?? null)?->getType(), 'callable'))) {
-                    $lines[] = $argument->getStartLine();
+            $others = match (true) {
+                $node instanceof ArrayItem => [$node->key],
+                $node instanceof ArrayDimFetch => [$node->dim],
+                $node instanceof BinaryOp && !$node instanceof Coalesce => [$node->left, $node->right],
+                $node instanceof MatchArm => $node->conds ?? [],
+                $node instanceof Case_ => [$node->cond],
+                $node instanceof Echo_ => $node->exprs,
+                $node instanceof FuncCall => $this->noFunctionIn($node),
+                default => [],
+            };
+            foreach ($others as $other) {
+                if ($other !== null) {
+                    $noCall[spl_object_id($other)] = true;
                 }
             }
         }
 
-        return $lines;
+        return array_values(array_diff_key($texts, $noCall));
+    }
+
+    /** @return list<Node> what stands in this call for something else than a function */
+    private function noFunctionIn(FuncCall $call): array
+    {
+        $name = $call->name instanceof Name ? $call->name->getLast() : '';
+        if (!function_exists($name) || !($function = new ReflectionFunction($name))->isInternal()) {
+            return [];
+        }
+        $parameters = $function->getParameters();
+        $nodes = [];
+        foreach ($call->args as $position => $argument) {
+            if (!$argument instanceof Arg) {
+                continue;
+            }
+            $parameter = $parameters[$position] ?? ($function->isVariadic() ? $parameters[count($parameters) - 1] : null);
+            foreach ($parameters as $named) {
+                $parameter = $named->getName() === $argument->name?->toString() ? $named : $parameter;
+            }
+            // `array_udiff()` and `ob_start()` have no type for it.
+            $isFunction = str_contains((string) $parameter?->getType(), 'callable')
+                || in_array($function->getName(), ['function_exists', 'is_callable', 'preg_replace_callback_array', 'filter_var'], true)
+                || ($parameter?->hasType() === false && in_array($parameter->getName(), ['callback', 'rest', 'handler'], true));
+            if (!$isFunction) {
+                $nodes[] = $argument->value;
+                foreach ($argument->value instanceof Array_ ? $argument->value->items : [] as $item) {
+                    $nodes[] = $item->value;
+                }
+            }
+        }
+
+        return $nodes;
     }
 
     /** Whether a function is imported under this name in one of the namespaces around these places. */
