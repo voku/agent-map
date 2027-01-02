@@ -15,6 +15,7 @@ use voku\AgentMap\Plan\PlanStaleEvidence;
 use voku\AgentMap\Reference\NonPhpReferenceScanner;
 use voku\AgentMap\Reference\ReferenceTarget;
 use voku\AgentMap\Rename\MagicMethod;
+use voku\AgentMap\Rename\MemberNameTextFinder;
 
 /** Builds a fail-closed exact deletion plan, inspired by Rector's Removing rules. */
 final readonly class MethodRemovalPlanner
@@ -117,6 +118,7 @@ final readonly class MethodRemovalPlanner
                 }
 
                 if ($blockers === []) {
+                    $blindSpots = [...$blindSpots, ...(new MemberNameTextFinder($map))->lookups('method', $method->method->name, $method->owner->id(), isRemoved: true)];
                     $range = $nodeRemover->locate(
                         $method->file->path,
                         $method->method->lineStart,

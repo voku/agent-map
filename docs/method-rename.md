@@ -61,7 +61,7 @@ All deterministic edits are available, but the map contains a concrete dynamic-d
 
 With a method name that only the running program knows, as in `$item->$name()`, a parent, a child or an interface of the family counts as well, because the object can be one of the family. `self::save()` in a closure is shown as `unresolved_receiver` if the class around it has no `save`, because the closure can be bound to another class.
 
-The same goes for a mock or a reflection call that names the method as a text (`method_name_text`): `$mock->method('save')`, `onlyMethods(['save'])`, `createPartialMock(Service::class, ['save'])`, `shouldReceive('save')`, `new ReflectionMethod($service, 'save')`, `getMethod('save')`, `method_exists($service, 'save')`. The plan does not rewrite the text, so change it together with the edits. If the call or its receiver type says that it is about a class that shares no object with the family, it is not listed. If the class is not known, it is.
+The same goes for a mock or a reflection call that names the method as a text (`method_name_text`): `$mock->method('save')`, `onlyMethods(['save'])`, `createPartialMock(Service::class, ['save'])`, `shouldReceive('save')`, `new ReflectionMethod($service, 'save')`, `getMethod('save')`, `method_exists($service, 'save')`. The plan does not rewrite the text, so change it together with the edits. If the call, its receiver type or the one `new Invoice()` that the function puts into the variable says that it is about a class that shares no object with the family, it is not listed. If the class is not known, it is.
 
 A question for the new name is shown under the same kind: as long as the method is called `save`, `method_exists($service, 'store')` is false, and after the rename it is true.
 

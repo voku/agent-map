@@ -253,7 +253,7 @@ final readonly class MethodRenamePlanner
                 lineEnd: $call['line'],
             );
         }
-        $texts = new MethodNameTextFinder($map);
+        $texts = new MemberNameTextFinder($map);
         $blindSpots = [...$blindSpots, ...$texts->find($originalName, $related), ...$texts->questionsAfter($replacementName, $related)];
 
         $edits = $this->uniqueSortedEdits($edits);

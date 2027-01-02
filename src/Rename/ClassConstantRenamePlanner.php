@@ -108,6 +108,8 @@ final readonly class ClassConstantRenamePlanner
         $edits = array_values($unique);
         usort($edits, static fn (PlanEdit $a, PlanEdit $b): int => $a->path <=> $b->path ?: $a->startFilePos <=> $b->startFilePos);
 
+        $blindSpots = [...$blindSpots, ...(new MemberNameTextFinder($map))->lookups('class_constant', $original, $symbol->id(), isRemoved: false)];
+
         return $this->result($map, $symbol, $original, $replacement, $edits, $blindSpots, $stale, $blockers);
     }
 

@@ -46,7 +46,7 @@ That restriction is intentional. A later contract may support write-only elimina
 
 The plan does not claim to observe or rewrite:
 
-- reflection and string-based property lookup;
+- property names that are put together while the program runs (one that stands in the call, as in `property_exists($order, 'total')` or `new ReflectionProperty(Order::class, 'total')`, requires review);
 - serialization metadata and framework/non-PHP configuration;
 - PHPDoc/arbitrary strings as semantic property usage;
 - PHP outside the indexed map scope;
