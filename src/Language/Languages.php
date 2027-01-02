@@ -27,15 +27,50 @@ final readonly class Languages
             new PhpLanguage(),
             new TypeScriptLanguage(),
             new BloodLanguage(),
-            new ServerLanguage(new CtagsLanguage('go', ['.go']), ['gopls'], findsRelatedMethods: true, called: '~\A(?:main|init|(?:Test|Benchmark|Fuzz|Example)(?![a-z]).*)\z~'),
-            new ServerLanguage(new CtagsLanguage('python', ['.py', '.pyi'], generated: '~(?:^|/)(?:\.?venv|site-packages|__pycache__|\.tox)/~'), ['pyright-langserver', '--stdio'], called: '~\A(?:__\w+__|test_\w+)\z~'),
-            new ServerLanguage(new CtagsLanguage('rust', ['.rs'], generated: '~(?:^|/)target/~'), ['rust-analyzer'], [
-                // It would run code of the project, and leave a `target` directory in it.
-                'checkOnSave' => false,
-                'cargo' => ['buildScripts' => ['enable' => false]],
-                'procMacro' => ['enable' => false],
-                'cachePriming' => ['enable' => false],
-            ], true, '~\Amain\z~'),
+            new ServerLanguage(
+                new CtagsLanguage('go', ['.go']),
+                ['gopls'],
+                findsRelatedMethods: true,
+                // Methods for which the server names no interface: `error` has none in a file, and `errors` looks for the others.
+                called: '~\A(?:main|init|(?:Test|Benchmark|Fuzz|Example)(?![a-z]).*|\.(?:Error|Is|As|Unwrap))\z~',
+                reserved: '~\A(?:_|break|case|chan|const|continue|default|defer|else|fallthrough|for|func|go|goto|if|import|interface|map|package|range|return|select|struct|switch|type|var)\z~',
+                text: '~//[^\n]*|/\*.*?\*/|"(?:[^"\\\\\n]|\\\\.)*+"|`[^`]*+`|\'(?:[^\'\\\\\n]|\\\\.)*+\'~s',
+                // For C, or for another package that takes it without an import.
+                named: '~^//(?:export|go:linkname) [^\n]*\n(?://[^\n]*\n)*func \z~m',
+                // `go vet` and `go test` refuse an example whose function is gone.
+                follows: '~\AExample(?:%1$s|%2$s_%1$s)(?:_[a-z]\w*)?\z~',
+                quoted: '~\bMethodByName\("\z~',
+            ),
+            new ServerLanguage(
+                new CtagsLanguage('python', ['.py', '.pyi'], generated: '~(?:^|/)(?:\.?venv|site-packages|__pycache__|\.tox)/~'),
+                ['pyright-langserver', '--stdio'],
+                // Those of the language, pytest and unittest.
+                called: '~\A\.?(?:__\w+__|test\w*|(?:setUp|tearDown)(?:Class|Module)?|(?:setup|teardown)_(?:module|class|method|function)|pytest_\w+)\z~',
+                // Python gives `__total` another name in every class.
+                reserved: '~\A(?:__\w*(?<!__)|False|None|True|and|as|assert|async|await|break|class|continue|def|del|elif|else|except|finally|for|from|global|if|import|in|is|lambda|nonlocal|not|or|pass|raise|return|try|while|with|yield)\z~',
+                // There is code in an f-string.
+                text: '~#[^\n]*|(?<!\w)(?:[fFtT][rR]?|[rR][fFtT])("""|\'\'\'|["\'])(?:\\\\.|(?!\1).)*+\1(*SKIP)(*FAIL)|("""|\'\'\'|["\'])(?:\\\\.|(?!\2).)*+\2~s',
+                // pytest gives a fixture to every parameter of its name.
+                named: '~@[\w.]*\bfixture\b[^:]*\bdef\s+\z~',
+                quoted: '~(?:\b\w*attr|\bpatch\.object)\([^()]*,\s*["\']\z~',
+            ),
+            new ServerLanguage(
+                new CtagsLanguage('rust', ['.rs'], generated: '~(?:^|/)target/~'),
+                ['rust-analyzer'],
+                [
+                    // It would run code of the project, and leave a `target` directory in it.
+                    'checkOnSave' => false,
+                    'cargo' => ['buildScripts' => ['enable' => false]],
+                    'procMacro' => ['enable' => false],
+                    'cachePriming' => ['enable' => false],
+                ],
+                true,
+                '~\Amain\z~',
+                '~\A(?:_|as|async|await|break|const|continue|crate|dyn|else|enum|extern|false|fn|for|gen|if|impl|in|let|loop|match|mod|move|mut|pub|ref|return|self|Self|static|struct|super|trait|true|try|type|unsafe|use|where|while|abstract|become|box|do|final|macro|override|priv|typeof|unsized|virtual|yield)\z~',
+                '~//[^\n]*|/\*.*?\*/|r(#*)".*?"\1|"(?:[^"\\\\]|\\\\.)*+"|\'(?:[\x20-\x7E]|[\x80-\xFF]{2,4}|\\\\[^\n]{1,9}?)\'~s',
+                // For the linker.
+                '~(?:\b(?:no_mangle|export_name)\b[^;{}]*|\bextern\s*(?:"[^"]*")?\s*\{[^}]*)\z~',
+            ),
             new CtagsLanguage('java', ['.java'], generated: self::BUILD_OF_THE_JVM),
             new CtagsLanguage('kotlin', ['.kt', '.kts'], generated: self::BUILD_OF_THE_JVM),
         ]);

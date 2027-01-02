@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
-- `callers` and `function-rename-plan` work for Go, Python and Rust with the language server of the language: `gopls`, `pyright-langserver` or `rust-analyzer`. It finds the places, and agent-map asks it again with the new name, because not every server notices a name that is taken. Any other language gets the same when a program declares it as `new ServerLanguage($language, ['its-server'])`.
+- `callers` and `function-rename-plan` work for Go, Python and Rust with the language server of the language: `gopls`, `pyright-langserver` or `rust-analyzer`. It finds the places. agent-map asks it about every other place with the old name, because a server says nothing of code that it does not understand, and once more with the new name in place. Any other language gets the same when a program declares it as `new ServerLanguage($language, ['its-server'])`.
 
 ### Fixed
 

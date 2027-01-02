@@ -22,7 +22,7 @@ use voku\AgentMap\IO\FilesystemPath;
 final readonly class CtagsSymbolExtractor implements SymbolExtractor, ProjectRootAware
 {
     /** `--options=NONE` has to be first: no file of the project or the user changes what is read. */
-    public const array COMMAND = ['ctags', '--options=NONE', '--output-format=json', '--fields=+neKSit', '--extras=+p', '--sort=no', '-f', '-', '-L', '-'];
+    public const array COMMAND = ['ctags', '--options=NONE', '--output-format=json', '--fields=+neKSit', '--extras=+p', '--sort=no', '--map-python=+.pyi', '-f', '-', '-L', '-'];
 
     public const string NEEDED = 'Universal Ctags on PATH as `ctags`';
 

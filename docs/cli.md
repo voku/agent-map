@@ -31,7 +31,7 @@ For TypeScript and JavaScript, `callers` asks the compiler of the project, versi
 
 For Blood, `callers` asks the compiler (`blood show --callers`) about the files as they are now: functions, types and constants, each with every function, type and test that uses it (`"kind": "uses"`, with the place of the declaration that uses it, not of the use).
 
-For Go, Python, Rust and every language with [a language server](building-a-map.md#language-servers), `callers` asks that server, in the same form as for TypeScript.
+For Go, Python, Rust and every language with [a language server](building-a-map.md#language-servers), `callers` asks that server, in the same form as for TypeScript. What the server does not understand is not listed, such as a call on a value without a type.
 
 All of them run when you ask, not with the build, and need seconds in a project of some hundred files. Without the compiler or server, for Blood code that does not compile and for a `tsconfig.json` that cannot be read, the callers are unknown (`"call_edges_unknown_reason": "tool_failed"`, the reason in `call_edges_message`), never none.
 

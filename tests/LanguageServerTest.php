@@ -116,17 +116,15 @@ final class LanguageServerTest extends TestCase
     /** A program breaks when only one of two methods gets the new name and one type stands for the other. */
     public function testAnOverriddenMethodNeedsAReview(): void
     {
-        if (ToolProcess::find('pyright-langserver') === null || ToolProcess::find('ctags') === null) {
-            self::markTestSkipped('pyright or ctags is not installed.');
-        }
+        $this->needs('pyright-langserver');
         $this->put('cart.py', "class Cart:\n    def total(self) -> int:\n        return 1\n\n\nclass Big(Cart, shop.Base[int]):\n    def total(self) -> int:\n        return 2\n");
         $index = AgentMapBuilder::forLanguages(Languages::known()->only(['python']), new StructuralOnlySemanticAnalyzer())->build($this->root, ['.'], []);
         $notes = static fn (string $target): array => array_map(static fn (object $spot): string => $spot->message, (new FunctionRenamePlanner())->plan($index, $target, 'amount')->blindSpots);
 
         self::assertSame(['Big.total keeps its name. When one of the two types stands for the other, its name has to change too.'], $notes('cart.py#Cart.total'));
         self::assertSame([
+            'The map has no type shop.Base[int], from which Big inherits. When it has a total or amount too, this is another method than it seems.',
             'Cart.total keeps its name. When one of the two types stands for the other, its name has to change too.',
-            'The map has no type shop.Base[int], from which Big inherits. When it has a total too, this one has to keep its name.',
         ], $notes('cart.py#Big.total'));
     }
 
@@ -149,6 +147,7 @@ final class LanguageServerTest extends TestCase
     {
         yield 'not installed' => [['no-such-server'], '`no-such-server` is missing'];
         yield 'ends at once' => [[PHP_BINARY, '-r', 'fwrite(STDERR, "no licence\n");'], '` has ended: no licence'];
+        yield 'another program' => [[PHP_BINARY, '-r', 'echo "Usage: server [options]\n"; sleep(60);'], '` writes something else than messages, such as `Usage: server [options]`'];
     }
 
     public function testTheCommandKnowsTheLanguagesOfTheProject(): void
@@ -169,18 +168,13 @@ final class LanguageServerTest extends TestCase
     #[DataProvider('real')]
     public function testARealServer(string $name, string $program, string $target, array $files, int $uses): void
     {
-        if (ToolProcess::find($program) === null || ToolProcess::run([$program, '--version'], '', 20)->exitCode !== 0 && $program !== 'pyright-langserver' && $program !== 'gopls') {
-            self::markTestSkipped($program . ' is not installed.');
-        }
+        $this->needs($program);
         foreach ($files as $file => $text) {
             $this->put($file, $text);
         }
         $known = Languages::known();
         $language = $known->only([$name])->all()[0];
         self::assertInstanceOf(ServerLanguage::class, $language);
-        if ($language->missing($this->root) !== null) {
-            self::markTestSkipped('ctags is not installed.');
-        }
         $index = AgentMapBuilder::forLanguages($known->only([$name]), new StructuralOnlySemanticAnalyzer())->build($this->root, ['.'], []);
         $before = scandir($this->root);
 
@@ -197,6 +191,89 @@ final class LanguageServerTest extends TestCase
         yield 'gopls' => ['go', 'gopls', 'Total', ['go.mod' => "module example.com/shop\n\ngo 1.21\n", 'shop/cart.go' => "package shop\n\nfunc Total() int { return 1 }\n", 'main.go' => "package main\n\nimport \"example.com/shop/shop\"\n\nfunc main() { println(\"🩸\", shop.Total()) }\n"], 2];
         yield 'pyright' => ['python', 'pyright-langserver', 'total', ['cart.py' => "def total():\n    return 1\n", 'page.py' => "from cart import total\n\nprint('🩸', total())\n"], 3];
         yield 'rust-analyzer' => ['rust', 'rust-analyzer', 'total', ['Cargo.toml' => "[package]\nname = \"shop\"\nversion = \"0.1.0\"\nedition = \"2021\"\n", 'Cargo.lock' => "version = 3\n\n[[package]]\nname = \"shop\"\nversion = \"0.1.0\"\n", 'src/main.rs' => "mod cart;\n\nfn main() {\n    println!(\"🩸 {}\", cart::total());\n}\n", 'src/cart.rs' => "pub fn total() -> u32 {\n    1\n}\n"], 2];
+    }
+
+    /**
+     * Programs in which a server finds less than there is. Each broke after a plan that was called safe.
+     *
+     * @param array<string, string> $files
+     */
+    #[DataProvider('incomplete')]
+    public function testAPlanIsNotSafeWhenTheServerMissesSomething(string $name, string $target, string $newName, array $files, string $status, string $message): void
+    {
+        $this->needs(['go' => 'gopls', 'python' => 'pyright-langserver', 'rust' => 'rust-analyzer'][$name]);
+        foreach ($files + ($name === 'rust' ? ['Cargo.toml' => "[package]\nname = \"shop\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[features]\njson = []\n"] : ['go.mod' => "module example.com/shop\n\ngo 1.21\n"]) as $file => $text) {
+            $this->put($file, $text);
+        }
+        $languages = Languages::known()->only([$name]);
+        $plan = (new FunctionRenamePlanner())->plan(AgentMapBuilder::forLanguages($languages, new StructuralOnlySemanticAnalyzer())->build($this->root, ['.'], []), $target, $newName);
+        $messages = implode("\n", [...$plan->blockers, ...array_map(static fn (object $spot): string => $spot->path . ':' . $spot->lineStart . ' ' . $spot->message, $plan->blindSpots)]);
+
+        self::assertSame($status, $plan->status, $messages);
+        self::assertStringContainsString($message, $messages);
+    }
+
+    /** @return iterable<string, array{string, string, string, array<string, string>, string, string}> */
+    public static function incomplete(): iterable
+    {
+        $review = 'review_required';
+        $unknown = 'The language server does not know what this total is, so it can be this function.';
+        $go = ['main.go' => "package main\n\nfunc total() int { return 1 }\n\nfunc main() { println(total()) }\n"];
+        yield 'Go: a file for another system' => ['go', 'main.go#total', 'sum', $go + ['show_plan9.go' => "package main\n\nfunc show() { println(total()) }\n"], $review, 'show_plan9.go:3 ' . $unknown];
+        yield 'Go: an interface that is only asked for at run time' => ['go', 'main.go#totals.Total', 'Sum', ['main.go' => "package main\n\ntype totals interface{ Total() int }\n\ntype Box struct{}\n\nfunc (Box) Total() int { return 1 }\n\nfunc main() {\n\tvar one any = Box{}\n\tif shop, ok := one.(totals); ok {\n\t\tprintln(shop.Total())\n\t}\n}\n"], $review, 'It can stand for the Total in main.go:7'];
+        yield 'Go: the new name is in such a file' => ['go', 'main.go#total', 'sum', $go + ['sum_plan9.go' => "package main\n\nfunc sum() int { return 2 }\n"], $review, 'sum_plan9.go:3 There is already a sum here'];
+        yield 'Go: an example' => ['go', 'shop/cart.go#Total', 'Sum', ['shop/cart.go' => "package shop\n\nfunc Total() int { return 1 }\n", 'shop/cart_test.go' => "package shop\n\nfunc ExampleTotal() {}\n"], $review, 'shop/cart_test.go:3 ExampleTotal is named after this function.'];
+        $color = ['main.go' => "package main\n\nimport \"fmt\"\n\ntype Color int\n\nfunc (c Color) String() string { return \"red\" }\n\nfunc (c Color) Name() string { return \"{{.Hex}}\" }\n\nfunc (c Color) Hex() string { return \"f00\" }\n\nfunc main() { fmt.Println(Color(1)) }\n"];
+        yield 'Go: the library calls it' => ['go', 'main.go#Color.String', 'Text', $color, $review, 'main.go:7 It can stand for the String in fmt/print.go:'];
+        yield 'Go: the library would call it' => ['go', 'main.go#Color.Name', 'String', ['main.go' => str_replace('String()', 'Text()', $color['main.go'])], $review, 'main.go:9 With the new name it can stand for the String in fmt/print.go:'];
+        yield 'Go: a template calls it' => ['go', 'main.go#Color.Hex', 'Code', $color, $review, 'main.go:9 This text looks like it names Hex'];
+        yield 'Go: for C' => ['go', 'main.go#total', 'sum', ['main.go' => "package main\n\nimport \"C\"\n\n//export total\nfunc total() int { return 1 }\n\nfunc main() { total() }\n"], 'blocked', ''];
+
+        $python = ['cart.py' => "def total():\n    return 1\n"];
+        yield 'Python: one of two imports' => ['python', 'cart.py#total', 'amount', $python + ['fast.py' => $python['cart.py'], 'page.py' => "try:\n    from fast import total\nexcept ImportError:\n    from cart import total\n\nprint(total())\n"], $review, 'page.py:6 This total can also be the one in fast.py:1, which keeps its name.'];
+        yield 'Python: everything of a module' => ['python', 'cart.py#total', 'amount', $python + ['page.py' => "from shop import *\n\nprint(total())\n"], $review, 'page.py:3 ' . $unknown];
+        yield 'Python: a file that the map does not have' => ['python', 'shop/cart.py#Cart.total', 'amount', ['shop/cart.py' => "class Cart:\n    def total(self):\n        return 1\n", 'page.py' => "def page(cart):\n    return cart.total()\n"], $review, 'page.py:2 ' . $unknown];
+        yield 'Python: a field' => ['python', 'cart.py#Priced.total', 'amount', ['cart.py' => "from typing import Protocol\n\n\nclass Priced(Protocol):\n    def total(self) -> int: ...\n\n\nclass Cart:\n    def __init__(self):\n        self.total = lambda: 1\n"], $review, 'cart.py:10 Cart.total keeps its name.'];
+        yield 'Python: an override that calls the one above' => ['python', 'cart.py#Cart.total', 'amount', ['cart.py' => "class Cart:\n    def total(self):\n        return 1\n\n\nclass Big(Cart):\n    def total(self):\n        return super().total() + 1\n"], $review, 'cart.py:7 Big.total keeps its name.'];
+        yield 'Python: a type that inherits has the new name' => ['python', 'cart.py#Cart.total', 'amount', ['cart.py' => "class Cart:\n    def total(self):\n        return 1\n\n\nclass Big(Cart):\n    def amount(self):\n        return 2\n"], 'blocked', 'Big.amount has the new name already'];
+        yield 'Python: a parent with the same name in a library' => ['python', 'cart.py#JSONEncoder.default', 'other', ['cart.py' => "import json\n\n\nclass JSONEncoder(json.JSONEncoder):\n    def default(self, o):\n        return 1\n"], $review, 'The map has no type json.JSONEncoder'];
+        yield 'Python: a fixture' => ['python', 'conftest.py#total', 'amount', ['conftest.py' => "import pytest\n\n\n@pytest.fixture\ndef total():\n    return 1\n"], $review, 'lets something else find the function by its name.'];
+        yield 'Python: the path in a string' => ['python', 'cart.py#total', 'amount', $python + ['test_page.py' => "from unittest import mock\n\n\n@mock.patch('cart.total')\ndef test_page(one):\n    pass\n"], $review, 'test_page.py:4 This text looks like it names total'];
+        yield 'Python: a test of unittest' => ['python', 'cart.py#Cart.setUp', 'prepare', ['cart.py' => "class Cart:\n    def setUp(self):\n        pass\n"], 'blocked', 'makes python or its tools call this function'];
+        yield 'Python: all of it is known' => ['python', 'cart.py#total', 'amount', ['cart.py' => "# total\ndef total():\n    \"\"\"The total.\"\"\"\n    return 1\n\n\ndef page(cart, total=2):\n    return page(cart, total=f'{total}')\n"], 'safe', ''];
+
+        $rust = static fn (string $main): array => ['src/main.rs' => $main];
+        yield 'Rust: a macro in code for a feature' => ['rust', 'src/main.rs#total', 'sum', $rust("fn total() -> u32 {\n    1\n}\n\n#[cfg(feature = \"json\")]\nfn json() {\n    println!(\"{}\", total());\n}\n\nfn main() {\n    println!(\"{}\", total());\n}\n"), $review, 'src/main.rs:7 ' . $unknown];
+        yield 'Rust: a field with the function as its value' => ['rust', 'src/main.rs#total', 'sum', $rust("struct Shop {\n    total: fn() -> u32,\n}\n\nfn total() -> u32 {\n    1\n}\n\nfn main() {\n    let shop = Shop { total };\n    println!(\"{}\", (shop.total)());\n}\n"), $review, 'src/main.rs:10 This total names a field and its value'];
+        yield 'Rust: a file of two programs' => ['rust', 'src/util.rs#total', 'sum', ['src/util.rs' => "pub fn total() -> u32 {\n    1\n}\n", 'src/lib.rs' => "mod util;\n\npub fn page() -> u32 {\n    util::total()\n}\n"] + $rust("mod util;\n\nfn main() {\n    println!(\"{}\", util::total());\n}\n"), $review, 'This total is the function, but the language server does not rename it here.'];
+        yield 'Rust: the body of a macro' => ['rust', 'src/main.rs#total', 'sum', $rust("fn total() -> u32 {\n    1\n}\n\nmacro_rules! show {\n    () => {\n        println!(\"{}\", total())\n    };\n}\n\nfn main() {\n    show!();\n}\n"), $review, 'src/main.rs:7 '];
+        yield 'Rust: a module of the same file has the new name' => ['rust', 'src/main.rs#total', 'sum', $rust("fn total() -> u32 {\n    1\n}\n\nfn main() {\n    println!(\"{}\", total());\n}\n\n#[cfg(test)]\nmod tests {\n    use super::total;\n\n    #[test]\n    fn sum() {\n        assert_eq!(total(), 1);\n    }\n}\n"), $review, 'src/main.rs:14 There is already a tests.sum here'];
+        yield 'Rust: two imports of everything bring the new name' => ['rust', 'src/b.rs#total', 'sum', ['src/a.rs' => "pub fn sum() -> u32 {\n    1\n}\n", 'src/b.rs' => "pub fn total() -> u32 {\n    2\n}\n\npub fn show() {}\n"] + $rust("mod a;\nmod b;\n\nuse a::*;\nuse b::*;\n\nfn main() {\n    show();\n    println!(\"{}\", sum());\n}\n"), $review, 'src/a.rs:1 There is already a sum here'];
+        yield 'Rust: for the linker' => ['rust', 'src/main.rs#total', 'sum', $rust("#[no_mangle]\npub extern \"C\" fn total() -> u32 {\n    1\n}\n\nfn main() {\n    total();\n}\n"), $review, 'lets something else find the function by its name.'];
+    }
+
+    public function testAReservedNameIsNoFunctionName(): void
+    {
+        foreach (['go' => 'func', 'python' => '__total', 'rust' => 'match'] as $name => $reserved) {
+            $language = Languages::known()->only([$name])->all()[0];
+            self::assertInstanceOf(ServerLanguage::class, $language);
+            self::assertFalse($language->isFunctionName($reserved), $name);
+            self::assertTrue($language->isFunctionName('total'), $name);
+        }
+    }
+
+    private function needs(string $program): void
+    {
+        $missing = ToolProcess::find('ctags') === null ? 'ctags' : (ToolProcess::find($program) === null
+            // rustup puts a program of this name there that only says that it is not installed.
+            || ($program === 'rust-analyzer' && ToolProcess::run([$program, '--version'], '', 20)->exitCode !== 0) ? $program : null);
+        if ($missing === null) {
+            return;
+        }
+        if (getenv('AGENT_MAP_REQUIRE_LANGUAGE_SERVERS') === '1') {
+            self::fail($missing . ' is not installed.');
+        }
+        self::markTestSkipped($missing . ' is not installed.');
     }
 
     private function plan(string $newName): FunctionRenamePlan

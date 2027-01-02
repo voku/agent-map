@@ -19,13 +19,21 @@ final class LanguageServer
 {
     private const int SECONDS = 300;
 
+    private const int SECONDS_TO_END = 3;
+
     private const float SETTLED_SECONDS = 0.3;
+
+    /** One character of UTF-8. A byte that belongs to none is taken for one by itself. */
+    private const string CHARACTER = '[\x00-\x7F]|[\xC2-\xDF][\x80-\xBF]|[\xE0-\xEF][\x80-\xBF]{2}|[\xF0-\xF4][\x80-\xBF]{3}|[\x80-\xFF]';
 
     private const int MOST_TRIES = 20;
 
     private const int CONTENT_MODIFIED = -32801;
 
     private const int SERVER_CANCELLED = -32802;
+
+    /** Class, enum, interface and struct, as the protocol numbers them. */
+    private const array TYPES = [5, 10, 11, 23];
 
     /** @var resource */
     private $process;
@@ -55,13 +63,19 @@ final class LanguageServer
     /** @var array<string, string> the texts that the server was given, by path */
     private array $texts = [];
 
-    private readonly float $deadline;
+    /** @var array<string, string> the other texts, as they are on the disk */
+    private array $read = [];
 
-    /**
-     * @param non-empty-list<string> $command
-     * @param array<string, mixed> $options what this server wants to know at its start
-     */
-    private function __construct(private readonly array $command, private readonly string $root, private readonly string $language, array $options)
+    /** @var array<string, list<int>> where the lines of a text start, by path */
+    private array $lines = [];
+
+    /** @var array<string, true> where else the last question for the uses found some */
+    private array $outside = [];
+
+    private float $deadline;
+
+    /** @param non-empty-list<string> $command */
+    private function __construct(private readonly array $command, private readonly string $root, private readonly string $language)
     {
         $this->deadline = microtime(true) + self::SECONDS;
         if (ToolProcess::find($command[0], $root) === null) {
@@ -76,12 +90,17 @@ final class LanguageServer
         foreach ($pipes as $pipe) {
             stream_set_blocking($pipe, false);
         }
+    }
+
+    /** @param array<string, mixed> $options what this server wants to know at its start */
+    private function start(array $options): void
+    {
         $uri = $this->uri('');
         $started = $this->ask('initialize', [
             'processId' => getmypid(),
             'rootUri' => $uri,
-            'rootPath' => $root,
-            'workspaceFolders' => [['uri' => $uri, 'name' => basename($root)]],
+            'rootPath' => $this->root,
+            'workspaceFolders' => [['uri' => $uri, 'name' => basename($this->root)]],
             'initializationOptions' => $options === [] ? null : $options,
             'capabilities' => [
                 'general' => ['positionEncodings' => ['utf-8', 'utf-16']],
@@ -107,8 +126,10 @@ final class LanguageServer
      */
     public static function with(array $command, string $root, string $language, array $options, Closure $questions): mixed
     {
-        $server = new self($command, rtrim($root, '/'), $language, $options);
+        $server = new self($command, rtrim($root, '/'), $language);
         try {
+            $server->start($options);
+
             return $questions($server);
         } finally {
             $server->end();
@@ -123,6 +144,7 @@ final class LanguageServer
             ? ['method' => 'textDocument/didChange', 'params' => ['textDocument' => $document, 'contentChanges' => [['text' => $text]]]]
             : ['method' => 'textDocument/didOpen', 'params' => ['textDocument' => [...$document, 'languageId' => $this->language, 'text' => $text]]]);
         $this->texts[$path] = $text;
+        unset($this->lines[$path]);
     }
 
     /**
@@ -153,6 +175,11 @@ final class LanguageServer
                 }
                 array_push($open, ...array_values((array) ($symbol['children'] ?? [])));
             }
+            // Of several declarations with one name, such as overloads, a server can list only the last.
+            $written = $try === 0 ? null : $this->byteOf($path, $firstLine, $name);
+            if ($written !== null && $this->line($path, $written) === $firstLine) {
+                return $written;
+            }
         }
 
         throw new RuntimeException('`' . $this->command[0] . '` finds no ' . $name . ' in ' . $path . '.');
@@ -169,16 +196,19 @@ final class LanguageServer
         $without = 0;
         do {
             $this->settle();
-            $found = [];
+            $found = $this->outside = [];
             $answer = $this->ask('textDocument/references', [
                 'textDocument' => ['uri' => $this->uri($path)],
                 'position' => $this->position($path, $byte),
                 'context' => ['includeDeclaration' => true],
             ]);
             foreach ($answer as $one) {
-                $file = is_array($one) ? $this->path((string) ($one['uri'] ?? '')) : null;
-                if ($file !== null) {
-                    $found[$file][] = $this->byte($file, $one['range']['start']);
+                $uri = is_array($one) ? (string) ($one['uri'] ?? '') : '';
+                $file = $this->path($uri);
+                if ($file === null) {
+                    $this->outside[$uri] = true;
+                } else {
+                    $found[$file][] = $this->byte($file, $one['range']['start'] ?? null);
                 }
             }
             ksort($found);
@@ -194,6 +224,12 @@ final class LanguageServer
         } while (++$without < self::MOST_TRIES);
 
         throw new RuntimeException('`' . $this->command[0] . '` does not find the declaration in ' . $path . ' again, so its answer is not whole. It may not know which project the file belongs to.');
+    }
+
+    /** @return list<string> files outside of the project in which `references()` found uses */
+    public function outside(): array
+    {
+        return array_keys($this->outside);
     }
 
     /**
@@ -223,22 +259,86 @@ final class LanguageServer
                 throw new RuntimeException('The name is also used in ' . $uri . ', which is not in this project.');
             }
             foreach ((array) $edits as $edit) {
-                $found[$file][] = [$this->byte($file, $edit['range']['start']), $this->byte($file, $edit['range']['end']), (string) $edit['newText']];
+                $found[$file][] = [$this->byte($file, $edit['range']['start'] ?? null), $this->byte($file, $edit['range']['end'] ?? null), (string) ($edit['newText'] ?? '')];
             }
         }
 
         return $found;
     }
 
-    /** Whether the server knows what the name at this byte is. */
-    public function knows(string $path, int $byte): bool
+    /**
+     * Every declaration that the name at this byte can mean: none when the server does not know it, or not this file.
+     *
+     * @return list<array{?string, int}> the path, which is null outside of the project, and the byte
+     */
+    public function definitions(string $path, int $byte): array
     {
-        return $this->ask('textDocument/definition', ['textDocument' => ['uri' => $this->uri($path)], 'position' => $this->position($path, $byte)]) !== [];
+        $answer = $this->ask('textDocument/definition', ['textDocument' => ['uri' => $this->uri($path)], 'position' => $this->position($path, $byte)], []);
+        $found = [];
+        foreach (array_is_list($answer) ? $answer : [$answer] as $one) {
+            $file = is_array($one) ? $this->path((string) ($one['uri'] ?? '')) : null;
+            $found[] = [$file, $file === null ? 0 : $this->byte($file, $one['range']['start'] ?? null)];
+        }
+
+        return $found;
+    }
+
+    /**
+     * The methods for which the one at this byte can stand, or which can stand for it, such as the one of an interface. None when
+     * the server cannot say it.
+     *
+     * @return list<array{string, ?string, int}> where it is in words, the path, which is null in a library, and the byte
+     */
+    public function counterparts(string $path, int $byte, string $name): array
+    {
+        $found = [];
+        foreach ($this->ask('textDocument/implementation', ['textDocument' => ['uri' => $this->uri($path)], 'position' => $this->position($path, $byte)], []) as $one) {
+            $uri = is_array($one) ? (string) ($one['uri'] ?? '') : '';
+            $line = $one['range']['start']['line'] ?? null;
+            $file = $this->path($uri);
+            if (!str_starts_with($uri, 'file://') || !is_int($line)) {
+                continue;
+            }
+            $absolute = rawurldecode(substr($uri, strlen('file://')));
+            $lines = explode("\n", $file === null ? (string) @file_get_contents($absolute) : $this->text($file), $line + 2);
+            // For a method without one, a server can name the whole type.
+            if (preg_match('~(?<!\w)' . preg_quote($name, '~') . '(?!\w)~', $lines[$line] ?? '') === 1) {
+                $found[] = [($file ?? basename(dirname($absolute)) . '/' . basename($absolute)) . ':' . ($line + 1), $file, $file === null ? 0 : $this->byte($file, $one['range']['start'])];
+            }
+        }
+
+        return $found;
+    }
+
+    /**
+     * The fields and methods of this name in the types of a file.
+     *
+     * @return list<array{string, int}> the type, and the byte of the name
+     */
+    public function members(string $path, string $name): array
+    {
+        $found = [];
+        $open = array_map(static fn (mixed $one): array => ['', $one], $this->ask('textDocument/documentSymbol', ['textDocument' => ['uri' => $this->uri($path)]], []));
+        while ($open !== []) {
+            [$type, $symbol] = array_shift($open);
+            if (!is_array($symbol)) {
+                continue;
+            }
+            $itself = (string) ($symbol['name'] ?? '');
+            if ($type !== '' && $itself === $name) {
+                $found[] = [$type, $this->byte($path, $symbol['selectionRange']['start'] ?? null)];
+            }
+            foreach ((array) ($symbol['children'] ?? []) as $child) {
+                $open[] = [in_array($symbol['kind'] ?? null, self::TYPES, true) ? $itself : '', $child];
+            }
+        }
+
+        return $found;
     }
 
     public function text(string $path): string
     {
-        return $this->texts[$path] ?? (string) @file_get_contents($this->root . '/' . $path);
+        return $this->texts[$path] ?? $this->read[$path] ??= (string) @file_get_contents($this->root . '/' . $path);
     }
 
     /** Waits until the server is not busy, and has been so for a moment. */
@@ -255,10 +355,11 @@ final class LanguageServer
 
     /**
      * @param array<string, mixed> $params
+     * @param ?array<array-key, mixed> $otherwise the answer when the server has an error for it
      *
      * @return array<array-key, mixed>
      */
-    private function ask(string $method, array $params): array
+    private function ask(string $method, array $params, ?array $otherwise = null): array
     {
         while (true) {
             $id = ++$this->lastId;
@@ -272,7 +373,7 @@ final class LanguageServer
                 return is_array($answer['result'] ?? null) ? $answer['result'] : [];
             }
             if (!in_array($answer['error']['code'] ?? null, [self::CONTENT_MODIFIED, self::SERVER_CANCELLED], true)) {
-                throw new RuntimeException('`' . $this->command[0] . '`: ' . trim((string) preg_replace('~\s+~', ' ', (string) ($answer['error']['message'] ?? 'an error without a text'))));
+                return $otherwise ?? throw new RuntimeException('`' . $this->command[0] . '`: ' . trim((string) preg_replace('~\s+~', ' ', (string) ($answer['error']['message'] ?? 'an error without a text'))));
             }
             $this->settle();
         }
@@ -309,6 +410,9 @@ final class LanguageServer
             if (feof($this->pipes[1])) {
                 $this->fail('has ended');
             }
+        }
+        if (preg_match('~\A(?!Content-)[^\n]+\n~i', $this->input, $line) === 1) {
+            $this->fail('writes something else than messages, such as `' . substr(trim($line[0]), 0, 200) . '`');
         }
         while (preg_match('~\A(?:[^\r\n]+\r\n)*?Content-Length: (\d+)\r\n(?:[^\r\n]+\r\n)*\r\n~i', $this->input, $head) === 1 && strlen($this->input) >= strlen($head[0]) + (int) $head[1]) {
             $message = json_decode(substr($this->input, strlen($head[0]), (int) $head[1]), true);
@@ -353,6 +457,7 @@ final class LanguageServer
 
     private function end(): void
     {
+        $this->deadline = microtime(true) + self::SECONDS_TO_END;
         try {
             $this->ask('shutdown', []);
             $this->send(['method' => 'exit']);
@@ -382,49 +487,76 @@ final class LanguageServer
         return str_starts_with($path, $this->root . '/') ? substr($path, strlen($this->root) + 1) : null;
     }
 
+    /** @return list<int> */
+    private function lines(string $path): array
+    {
+        if (!isset($this->lines[$path])) {
+            preg_match_all('~\n~', $this->text($path), $found, PREG_OFFSET_CAPTURE);
+            $this->lines[$path] = [0, ...array_map(static fn (array $one): int => $one[1] + 1, $found[0])];
+        }
+
+        return $this->lines[$path];
+    }
+
+    /** Where a name stands first after the start of a line, or null. With `$after` it has to come after this text. */
+    public function byteOf(string $path, int $line, string $name, string $after = ''): ?int
+    {
+        $start = $this->lines($path)[$line - 1] ?? null;
+
+        return $start !== null && preg_match('~' . preg_quote($after, '~') . '.*?(?<!\w)\K' . preg_quote($name, '~') . '(?!\w)~s', $this->text($path), $match, PREG_OFFSET_CAPTURE, $start) === 1 ? $match[0][1] : null;
+    }
+
+    /** The number of the line that has this byte, from 1. */
+    public function line(string $path, int $byte): int
+    {
+        $lines = $this->lines($path);
+        for ($low = 0, $high = count($lines) - 1; $low < $high;) {
+            $middle = intdiv($low + $high + 1, 2);
+            $lines[$middle] <= $byte ? $low = $middle : $high = $middle - 1;
+        }
+
+        return $low + 1;
+    }
+
     /** @return array{line: int, character: int} */
     private function position(string $path, int $byte): array
     {
-        $before = substr($this->text($path), 0, $byte);
-        $start = strrpos("\n" . $before, "\n");
-        $line = substr($before, (int) $start);
+        $line = $this->line($path, $byte) - 1;
+        $start = $this->lines($path)[$line];
 
-        return ['line' => substr_count($before, "\n"), 'character' => $this->countsBytes ? strlen($line) : $this->units($line)];
+        return ['line' => $line, 'character' => $this->countsBytes ? $byte - $start : self::units(substr($this->text($path), $start, $byte - $start))];
     }
 
-    /** @param array<array-key, mixed> $position */
-    private function byte(string $path, array $position): int
+    private function byte(string $path, mixed $position): int
     {
-        $text = $this->text($path);
-        $start = 0;
-        for ($line = (int) ($position['line'] ?? 0); $line > 0; --$line) {
-            $end = strpos($text, "\n", $start);
-            if ($end === false) {
-                return strlen($text);
-            }
-            $start = $end + 1;
+        if (!is_array($position) || !is_int($position['line'] ?? null)) {
+            $this->fail('gave an answer without a place in ' . $path);
         }
+        $text = $this->text($path);
+        $start = $this->lines($path)[$position['line']] ?? strlen($text);
         $character = (int) ($position['character'] ?? 0);
-        if ($this->countsBytes) {
+        if ($this->countsBytes || $character === 0) {
             return min($start + $character, strlen($text));
         }
-        for ($byte = $start; $character > 0 && $byte < strlen($text) && $text[$byte] !== "\n"; ) {
-            $first = ord($text[$byte]);
-            $byte += match (true) {
-                $first < 0x80 => 1,
-                $first < 0xE0 => 2,
-                $first < 0xF0 => 3,
-                default => 4,
-            };
-            $character -= $first < 0xF0 ? 1 : 2;
+        $line = substr($text, $start, strcspn($text, "\n", $start));
+        preg_match_all('~' . self::CHARACTER . '~', $line, $characters);
+        $byte = $start;
+        foreach ($characters[0] as $one) {
+            if ($character <= 0) {
+                break;
+            }
+            $byte += strlen($one);
+            $character -= strlen($one) === 4 ? 2 : 1;
         }
 
         return $byte;
     }
 
     /** The units of UTF-16 in a text: one for each character, and two for one that has four bytes in UTF-8. */
-    private function units(string $text): int
+    private static function units(string $text): int
     {
-        return (int) preg_match_all('~[\x00-\x7F\xC0-\xFF]~', $text) + (int) preg_match_all('~[\xF0-\xFF]~', $text);
+        preg_match_all('~' . self::CHARACTER . '~', $text, $characters);
+
+        return array_sum(array_map(static fn (string $one): int => strlen($one) === 4 ? 2 : 1, $characters[0]));
     }
 }
