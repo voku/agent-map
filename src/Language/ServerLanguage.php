@@ -27,7 +27,8 @@ final readonly class ServerLanguage implements Language, FindsCallers, RenamesFu
      * @param ?string $called   regular expression for the names that the language or its tools call by themselves, a method
      *                          with a dot before it
      * @param ?string $reserved regular expression for the names that no function can have, or that do not mean the same everywhere
-     * @param string $text      regular expression for comments and strings, in which a name is no code
+     * @param string $text      regular expression for comments and strings, in which a name is no code. What its group
+     *                          `holds_code` matches has code in `{}`
      * @param ?string $named    regular expression for what stands before the name of a function that something else finds by it
      * @param ?string $follows  regular expression for functions whose name has to follow that of another: `%1$s` is its name,
      *                          and `%2$s` the type of a method
@@ -149,6 +150,11 @@ final readonly class ServerLanguage implements Language, FindsCallers, RenamesFu
                 ++$next;
             }
             $places[$at] = isset($texts[0][$next]) && $texts[0][$next][1] <= $at;
+            $begin = $texts['holds_code'][$next][1] ?? -1;
+            if ($begin >= 0 && $begin <= $at) {
+                $before = str_replace(['{{', '}}'], '', substr($source, $begin, $at - $begin));
+                $places[$at] = substr_count($before, '{') <= substr_count($before, '}');
+            }
         }
 
         return $places;

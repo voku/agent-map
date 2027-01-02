@@ -178,6 +178,13 @@ final class ServerRename
         $isFree = $this->owner === '' || $isOfAModule($this->file, $this->function->name());
         // Two such imports can bring the same name, which is an error only where it is used.
         $importsAll = array_filter($this->files(), fn (FileEntry $file): bool => preg_match('~(?<!super)::\*|\bimport\s*\*~', $this->server->text($file->path)) === 1) !== [];
+        foreach ($isFree ? array_keys($this->places) : [] as $path) {
+            $text = $this->server->text($path);
+            $at = $path === $this->file->path || $this->importsInto($path, $text) ? $this->importOfTheNewName($text) : null;
+            if ($at !== null) {
+                $this->doubt($path, $at, 'There is already an import of ' . $this->newName . ' here, which the new name can meet.');
+            }
+        }
         foreach ($this->files() as $file) {
             $text = $this->server->text($file->path);
             if (!str_contains($text, $this->newName)) {
@@ -196,10 +203,24 @@ final class ServerRename
                         && $this->language->findsRelatedMethods && $file->namespace === $this->file->namespace;
                 }
                 if ($canMeet) {
-                    $this->unclear[] = ['path' => $file->path, 'line' => $symbol->lineStart, 'why' => 'There is already a ' . $symbol->name . ' here, which the new name can meet.'];
+                    $this->unclear[] = ['path' => $file->path, 'line' => $symbol->lineStart, 'why' => 'There is already the function ' . $symbol->name . ' here, which the new name can meet.'];
                 }
             }
         }
+    }
+
+    private function importOfTheNewName(string $text): ?int
+    {
+        preg_match_all(self::IMPORT, $text, $imports, PREG_OFFSET_CAPTURE);
+        foreach ($imports[0] as [$import, $start]) {
+            foreach ($this->language->places($import, $this->newName) as $at => $isText) {
+                if (!$isText) {
+                    return $start + $at;
+                }
+            }
+        }
+
+        return null;
     }
 
     /** Whether the function gets its new name in an import of this file. */
@@ -228,13 +249,11 @@ final class ServerRename
         if ($this->owner === '' || $this->language->findsRelatedMethods) {
             return [];
         }
-        $types = $methods = [];
+        $types = [];
         foreach ($this->files() as $file) {
             foreach ($file->symbols as $symbol) {
                 if ($symbol->kind !== 'function') {
                     $types[] = [$file, $symbol];
-                } elseif (ServerLanguage::shortName($symbol->name) === $this->newName) {
-                    $methods[$file->path . '#' . substr($symbol->name, 0, -strlen($this->newName) - 1)] = $symbol;
                 }
             }
         }
@@ -272,17 +291,29 @@ final class ServerRename
             }
         }
         // And below it, by the name alone: too many cost a look, too few a program.
+        $renamed = [];
+        foreach ($open as $child => [$file, $type]) {
+            foreach (array_keys($parents[$child]) as $name) {
+                if (preg_match('~\bas\s+' . preg_quote((string) $name, '~') . '\b~', $this->server->text($file->path)) === 1) {
+                    $renamed[$child] = [...$renamed[$child] ?? [], ...$this->parent($file, $type, (string) $name, $types)];
+                }
+            }
+        }
         for ($next = [$own]; ($fqn = array_shift($next)) !== null;) {
             $name = ServerLanguage::shortName($fqn);
             foreach ($parents as $child => $names) {
-                if (isset($names[$name]) && !isset($family[$child])) {
+                if ((isset($names[$name]) || in_array($fqn, $renamed[$child] ?? [], true)) && !isset($family[$child])) {
                     $family[$child] = true;
                     $next[] = $child;
                 }
             }
         }
-        foreach (array_intersect_key($methods, $family) as $method) {
-            $problems[] = $method->name . ' has the new name already, and one of the two types inherits from the other.';
+        foreach (array_unique(array_map(static fn (string $fqn): string => $open[$fqn][0]->path, array_keys(array_intersect_key($open, $family)))) as $path) {
+            foreach (str_contains($this->server->text($path), $this->newName) ? $this->server->members($path, $this->newName) : [] as [$type]) {
+                if (isset($family[$path . '#' . $type]) || array_filter(array_keys($family), static fn (string $fqn): bool => str_starts_with($fqn, $path . '#') && ServerLanguage::shortName($fqn) === $type) !== []) {
+                    $problems[] = $type . '.' . $this->newName . ' has the new name already, and the types belong together.';
+                }
+            }
         }
 
         return $problems;
@@ -301,7 +332,7 @@ final class ServerRename
         $known = [];
         foreach ($at === null ? [] : $this->server->definitions($file->path, $at) as [$path, $byte]) {
             foreach ($path === null ? [] : $types as [$in, $one]) {
-                if ($in->path === $path && ServerLanguage::shortName($one->name) === $name && $this->server->line($path, $byte) === $one->lineStart) {
+                if ($in->path === $path && $this->server->line($path, $byte) === $one->lineStart) {
                     $known[] = $one->fqn;
                 }
             }
@@ -350,7 +381,7 @@ final class ServerRename
         }
         foreach ($now as $path => $bytes) {
             foreach ($bytes as $byte) {
-                $problems[] = 'There is already a ' . $this->newName . ' in ' . $this->at($path, $byte) . ', which would then mean this function.';
+                $problems[] = 'The name ' . $this->newName . ' is already in ' . $this->at($path, $byte) . ', and would then mean this function.';
             }
         }
 
@@ -378,29 +409,53 @@ final class ServerRename
         $before = substr($text, max(0, $at - 200), min(200, $at));
 
         return preg_match('~\{\{[^{}]*\.\z~', $before) === 1
-            || (preg_match('~["\'](?:\w+\.)+\z~', $before) === 1 && preg_match('~\G["\']~', $text, offset: $at + strlen($this->oldName)) === 1)
-            || ($this->language->quoted !== null && preg_match($this->language->quoted, $before) === 1);
+            || (preg_match('~["\'][\w.= -]*\w[.:]\z~', $before) === 1 && preg_match('~\G["\']~', $text, offset: $at + strlen($this->oldName)) === 1)
+            || ($this->language->quoted !== null && preg_match($this->language->quoted, $before) === 1)
+            || self::isInADocumentedExample($text, $at);
+    }
+
+    /** In `/// ``` `, which Rust runs as a test. */
+    private static function isInADocumentedExample(string $text, int $at): bool
+    {
+        $fences = 0;
+        $isOne = false;
+        for ($end = $at; $end > 0; $end = $start - 1) {
+            $start = (int) strrpos("\n" . substr($text, 0, $end), "\n");
+            if (preg_match('~\G[ \t]*//[/!][ \t]*(```)?~', $text, $line, 0, $start) !== 1) {
+                break;
+            }
+            $isOne = true;
+            $fences += isset($line[1]) ? 1 : 0;
+        }
+
+        return $isOne && $fences % 2 === 1;
     }
 
     /**
-     * In `Shop { total, page }` the name stands for the field and for what it gets, and a server tells only the field.
+     * In `Shop { total, page }` the name stands for the field and for what it gets. For a local value a server tells both, for a
+     * function only the field.
      *
      * @param array<array-key, array{?string, int}> $definitions
      */
     private function isFieldAndValue(string $text, int $at, array $definitions): bool
     {
-        $inBraces = '~\{(?:[^(){}]|\([^()]*\))*\z~';
-        if (preg_match('~[{,]\s*\z~', substr($text, max(0, $at - 200), min(200, $at))) !== 1
-            || preg_match('~\G\s*[,}]~', $text, offset: $at + strlen($this->oldName)) !== 1
-            || preg_match($inBraces, substr($text, 0, $at)) !== 1) {
+        if (count($definitions) !== 1 || preg_match('~[{,]\s*\z~', substr($text, max(0, $at - 200), min(200, $at))) !== 1
+            || preg_match('~\G\s*[,}]~', $text, offset: $at + strlen($this->oldName)) !== 1) {
             return false;
         }
-        foreach ($definitions as [$path, $byte]) {
-            $source = $path === null ? '' : $this->server->text($path);
-            $before = substr($source, 0, $byte);
-            if ($path !== null && preg_match('~\G\s*:(?!:)~', $source, offset: $byte + strlen($this->oldName)) === 1
-                && preg_match($inBraces, $before) === 1 && preg_match('~\b(?:let|mut|ref)\s+\z~', $before) !== 1) {
-                return true;
+        [$path, $byte] = reset($definitions);
+        $source = $path === null ? '' : $this->server->text($path);
+        if (preg_match('~\G\s*:(?!:)~', $source, offset: min(strlen($source), $byte + strlen($this->oldName))) !== 1
+            || preg_match('~\b(?:let|mut|ref)\s+\z~', substr($source, max(0, $byte - 20), min(20, $byte))) === 1) {
+            return false;
+        }
+        // A field stands in braces, a parameter in parentheses.
+        $open = 0;
+        preg_match_all('~[(){}]~', substr($source, 0, $byte), $brackets);
+        foreach (array_reverse($brackets[0]) as $bracket) {
+            $open += in_array($bracket, ['(', '{'], true) ? 1 : -1;
+            if ($open > 0) {
+                return $bracket === '{';
             }
         }
 
