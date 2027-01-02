@@ -262,7 +262,7 @@ final readonly class MemberNameTextFinder
                 return null;
             }
             $written = match (true) {
-                $node instanceof Expr\Assign, $node instanceof Node\Param, $node instanceof Node\ClosureUse,
+                $node instanceof Expr\Assign, $node instanceof Expr\AssignOp, $node instanceof Node\Param, $node instanceof Node\ClosureUse,
                 $node instanceof Node\StaticVar, $node instanceof Node\Stmt\Catch_ => [$node->var],
                 $node instanceof Expr\AssignRef => [$node->var, $node->expr],
                 $node instanceof Node\ArrayItem && $node->byRef => [$node->value],

@@ -162,6 +162,7 @@ PHP;
             'a static variable' => "function f21(): void { static \$it = new Order(); {$ask} \$it = new Invoice(); }",
             'a global variable' => "function f22(): void { global \$it; {$ask} \$it = new Invoice(); }",
             'an exception' => "function f23(): void { \$it = new Invoice(); try { f22(); } catch (\\Exception \$it) { {$ask} } }",
+            'another object where it has none yet' => "function f31(bool \$is): void { if (\$is) { \$it = new Invoice(); } \$it ??= new Order(); {$ask} }",
             'this, in a closure that can get another' => "class Ask { public function f(): \\Closure { return function (): bool { return property_exists(\$this, 'total'); }; } }",
         ];
         $quiet = [
