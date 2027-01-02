@@ -65,18 +65,24 @@ function unclearIn(program, source) {
     /** What the value has by this name. */
     const member = (value) => checker.getPropertyOfType(checker.getApparentType(typeOf(value)), request.name);
     const AS_TEXT = 'This is the name of the function as a text, and the compiler does not rename it here.';
+    const typesOf = (value) => {
+        const type = typeOf(value);
+
+        return type.isUnion() ? type.types : [type];
+    };
     /** `total.name`, also of a variable that holds the function. */
     const ownName = (name, value) => {
-        if (name !== undefined && (ts.isIdentifier(name) || ts.isStringLiteralLike(name)) && name.text === 'name' && isFunction(typeOf(value).symbol)) {
+        if (name !== undefined && (ts.isIdentifier(name) || ts.isStringLiteralLike(name)) && name.text === 'name' && typesOf(value).some((one) => isFunction(one.symbol))) {
             add(name, 'This is the name of the function at runtime, and it changes with the rename.');
         }
     };
     /** `'total' in cart` */
     const askedIn = (key, value) => {
-        const type = typeOf(value);
-        if ((type.flags & ts.TypeFlags.Any) !== 0) {
+        // `export { total } from './cart'` becomes `export { sum as total }`, so the module keeps the name.
+        const changes = (symbol) => symbol !== undefined && (symbol.flags & ts.SymbolFlags.Alias) === 0 && isFunction(symbol);
+        if ((typeOf(value).flags & ts.TypeFlags.Any) !== 0) {
             add(key, 'The compiler does not know this ' + request.name + ', so it can be this function.');
-        } else if ((type.isUnion() ? type.types : [type]).some((one) => isFunction(checker.getPropertyOfType(one, request.name)))) {
+        } else if (typesOf(value).some((one) => changes(checker.getPropertyOfType(one, request.name)))) {
             add(key, AS_TEXT);
         }
     };
@@ -122,6 +128,8 @@ function unclearIn(program, source) {
             ownName(node.argumentExpression, node.expression);
         } else if (ts.isBindingElement(node) && ts.isObjectBindingPattern(node.parent)) {
             ownName(node.propertyName ?? node.name, node.parent);
+        } else if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken && ts.isObjectLiteralExpression(node.left)) {
+            node.left.properties.forEach((one) => ownName(one.name, node.right));
         } else if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.InKeyword && (isWanted(node.left) ? ts.isStringLiteralLike(node.left) : isKey(node.left))) {
             askedIn(node.left, node.right);
         } else if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === 'hasOwnProperty' && node.arguments.length === 1 && ts.isStringLiteralLike(node.arguments[0]) && isWanted(node.arguments[0])) {

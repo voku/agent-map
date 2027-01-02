@@ -203,6 +203,10 @@ final readonly class MemberNameTextFinder
             $class = $call->getArgs()[0]->value ?? null;
             $class = $class instanceof Expr\BinaryOp\Concat ? $class->left : $class;
             if ($class instanceof Expr\Variable && $class->name === 'this') {
+                // `Closure::bind()` can give a function without a name another `$this`.
+                if (!$this->around($call, Node\FunctionLike::class, $tree) instanceof Node\Stmt\ClassMethod) {
+                    return [];
+                }
                 $around = $this->around($call, Node\Stmt\ClassLike::class, $tree)?->namespacedName;
                 $symbol = $around === null ? null : $this->map->symbolById('type:' . $around->toString());
 
@@ -239,7 +243,7 @@ final readonly class MemberNameTextFinder
     }
 
     /**
-     * The new object in the variable, if the function around the call puts nothing else into it: `$order = new Order();`.
+     * The new object in the variable, if nothing else can get into it in the function around the call: `$order = new Order();`.
      *
      * @param array<Node> $tree
      */
@@ -248,9 +252,19 @@ final readonly class MemberNameTextFinder
         $function = $this->around($call, Node\FunctionLike::class, $tree);
         $values = [];
         foreach ($function === null ? [] : (new NodeFinder())->find($function, static fn (): bool => true) as $node) {
+            // `$$name = ...`, `extract($all)` and the code of another file can write to any variable.
+            if (($node instanceof Expr\Variable && !is_string($node->name)) || $node instanceof Expr\Include_ || $node instanceof Expr\Eval_
+                || ($node instanceof Expr\FuncCall && in_array(strtolower($this->calledName($node)), ['extract', 'parse_str'], true))) {
+                return null;
+            }
             $written = match (true) {
-                $node instanceof Expr\Assign, $node instanceof Node\Param, $node instanceof Node\ClosureUse => [$node->var],
+                $node instanceof Expr\Assign, $node instanceof Node\Param, $node instanceof Node\ClosureUse,
+                $node instanceof Node\StaticVar, $node instanceof Node\Stmt\Catch_ => [$node->var],
                 $node instanceof Expr\AssignRef => [$node->var, $node->expr],
+                $node instanceof Node\ArrayItem && $node->byRef => [$node->value],
+                $node instanceof Node\Stmt\Global_ => $node->vars,
+                $node instanceof Expr\CallLike && !$node->isFirstClassCallable() && $this->canReplace($node)
+                    => array_map(static fn (Node\Arg $argument): Expr => $argument->value, $node->getArgs()),
                 $node instanceof Node\Stmt\Foreach_ => [$node->keyVar, $node->valueVar],
                 $node instanceof Expr\List_ => array_map(static fn (?Node\ArrayItem $item): ?Expr => $item?->value, $node->items),
                 default => [],
@@ -263,6 +277,38 @@ final readonly class MemberNameTextFinder
         }
 
         return count($values) === 1 && $values[0] instanceof Expr\New_ ? $values[0] : null;
+    }
+
+    /** Whether the call can put something else into a variable that it gets: it has a parameter by reference, or the map does not know it. */
+    private function canReplace(Expr\CallLike $call): bool
+    {
+        $called = strtolower($this->calledName($call));
+        if (in_array($called, array_merge(...array_values(self::LOOKUPS)), true)) {
+            return false;
+        }
+        if ($call instanceof Expr\New_) {
+            if (!$call->class instanceof Node\Name || $this->map->symbolById('type:' . $call->class->toString()) === null) {
+                return true;
+            }
+            $called = '__construct';
+        }
+        $isKnown = false;
+        foreach ($this->map->files as $file) {
+            foreach ($file->symbols as $symbol) {
+                foreach ($symbol->kind === 'function' ? [$symbol] : $symbol->methods as $function) {
+                    if (strtolower($function->name) === $called) {
+                        $isKnown = true;
+                        foreach ($function->parameters as $parameter) {
+                            if ($parameter->byReference) {
+                                return true;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        return !$isKnown;
     }
 
     /**

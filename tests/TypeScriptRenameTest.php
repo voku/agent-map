@@ -141,6 +141,8 @@ final class TypeScriptRenameTest extends TestCase
         yield 'its own name, through another variable' => ['web/any.ts', $import . "const all = cart.total;\nexport const more = all?.name;\n", 3, $name];
         yield 'its own name, taken out' => ['web/any.ts', $import . "export const { name: more } = cart.total;\n", 2, $name];
         yield 'its own name, in a list' => ['web/any.ts', $import . "export const more = [cart.total].map((each) => each.name);\n", 2, $name];
+        yield 'its own name, of one of several' => ['web/any.ts', $import . "export const more = (Math.random() > 1 ? cart.total : (): string => '').name;\n", 2, $name];
+        yield 'its own name, put into a variable' => ['web/any.ts', $import . "export let name: string;\n({ name } = cart.total);\n", 3, $name];
         yield 'a mock' => ['web/cart.test.ts', "declare const vi: { mock(path: string, factory: () => unknown): void };\nvi.mock('./cart', () => ({ total: () => 1 }));\n", 2, 'A mock of a module has a total, which can stand for this function.'];
         yield 'a component' => ['web/Cart.vue', "<script setup>\nimport { keep, total } from './cart'\n</script>\n", 2, 'It uses a total, and the compiler does not read this file.'];
         yield 'a call in a component' => ['web/Cart.vue', "<script setup>\nimport * as cart from './cart'\ncart.total(1)\n</script>\n", 3, 'It uses a total, and the compiler does not read this file.'];
@@ -167,6 +169,9 @@ final class TypeScriptRenameTest extends TestCase
         $this->put('web/more.ts', "import * as cart from './cart';\nexport const more = [cart['total'](1), cart.total('1'), cart.missing];\n");
         $this->put('web/Cart.vue', "<style scoped>\n.total { color: red }\n</style>\n<p>The total</p>\n");
         $this->put('web/same.ts', "const total = { name: 'total' };\nfunction other(): void {}\ndeclare const order: { total: number } | { sum: number };\nexport const same = [total.name, other.name, 'total' in order, 'total' in { total }, { total }.hasOwnProperty('total')];\n");
+        // The file gives the function on as `total` after the rename too.
+        $this->put('web/index.ts', "export { total } from './cart';\n");
+        $this->put('web/asked.ts', "import * as all from './index';\nexport const more = ['total' in all, all.hasOwnProperty('total')];\n");
         $plan = $this->plan('$größe');
 
         self::assertSame([], $plan->blockers);
