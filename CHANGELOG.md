@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.26.39 - 2027-01-02
+
+### Fixed
+
+- Maps, `callers` and `function-rename-plan` work for TypeScript and JavaScript too when agent-map runs from inside an archive, such as the standalone distribution of agent-loop. Before, the build of such a map failed there with `TypeScript extraction helper is missing from the agent-map package`.
+
 ## 0.26.38 - 2027-01-01
 
 ### Added
