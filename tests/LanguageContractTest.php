@@ -21,6 +21,7 @@ use voku\AgentMap\Language\Language;
 use voku\AgentMap\Language\Languages;
 use voku\AgentMap\Language\RenamesFunctions;
 use voku\AgentMap\Language\ServerLanguage;
+use voku\AgentMap\Language\ToolLanguage;
 
 /**
  * The same small shop in every language, and the same questions through the same commands: whoever uses agent-map must not
@@ -95,6 +96,16 @@ final class LanguageContractTest extends TestCase
                 'page.zz' => "fn page() { total(1); total(2) }\n",
             ],
             'total' => 'cart.zz#total', 'page' => 'page.zz#page', 'names' => ['total', 'sum', 'keep'],
+        ],
+        // A language that a project adds, with a program of its own.
+        'yy' => [
+            'program' => null,
+            'files' => [
+                'tags.php' => '<?php foreach (glob("*.yy") as $file) { foreach (file($file) as $i => $line) { if (preg_match("~^fn (\w+)~", $line, $m)) { echo json_encode(["_type" => "tag", "name" => $m[1], "path" => $file, "line" => $i + 1, "end" => $i + 1, "kind" => "function"]), "\n"; } } }',
+                'cart.yy' => "fn total(n) { 1 }\nfn keep() { 1 }\n",
+                'page.yy' => "fn page() { total(1); total(2) }\n",
+            ],
+            'total' => 'cart.yy#total', 'page' => 'page.yy#page', 'names' => ['total', 'sum', 'keep'],
         ],
     ];
 
@@ -189,8 +200,8 @@ final class LanguageContractTest extends TestCase
         $this->shop($name, $name === 'php' ? ['--backend=structural'] : []);
         ['total' => $total, 'names' => [, $new]] = self::SHOPS[$name];
         putenv('PATH=' . $this->root . '/nowhere');
-        if ($name === 'zz') {
-            rename($this->root . '/server.php', $this->root . '/gone.php');
+        foreach (['server.php', 'tool.php'] as $program) {
+            rename($this->root . '/' . $program, $this->root . '/gone.' . $program);
         }
 
         [$exit, $callers] = $this->ask('callers', $total);
@@ -215,6 +226,28 @@ final class LanguageContractTest extends TestCase
         self::assertSame([$changed], array_column($plan['stale_evidence'], 'path'));
     }
 
+    #[DataProvider('answers')]
+    public function testAProgramWithoutAWholeAnswer(string $program, string $reason): void
+    {
+        $this->shop('yy');
+        file_put_contents($this->root . '/tool.php', '<?php ' . $program);
+
+        [$exit, $callers] = $this->ask('callers', 'cart.yy#total');
+        self::assertSame([1, false, []], [$exit, $callers['call_edges'], $callers['relations']]);
+        self::assertSame('`' . PHP_BINARY . '` ' . $reason, $callers['call_edges_message']);
+        [, $plan] = $this->ask('function-rename-plan', 'cart.yy#total', 'sum');
+        self::assertSame('blocked', $plan['status']);
+    }
+
+    /** @return iterable<string, array{string, string}> */
+    public static function answers(): iterable
+    {
+        yield 'it says why not' => ['fwrite(STDERR, "The index is too old."); exit(1);', 'did not answer: The index is too old.'];
+        yield 'it says nothing' => ['', 'did not answer: exit code 0.'];
+        yield 'something else' => ['echo "[]";', 'answered without "uses".'];
+        yield 'a use without a line' => ['echo "{\"uses\": [{\"file\": \"page.yy\"}], \"places\": []}";', 'has a use without a place.'];
+    }
+
     /** @param list<string> $options */
     private function shop(string $name, array $options = []): void
     {
@@ -230,6 +263,7 @@ final class LanguageContractTest extends TestCase
             $name === 'typescript' && getenv('AGENT_MAP_REQUIRE_TYPESCRIPT') === '1' ? self::fail('TypeScript is missing.') : self::markTestSkipped($missing . ' is missing.');
         }
         copy(__DIR__ . '/fixtures/language-server.php', $this->root . '/server.php');
+        copy(__DIR__ . '/fixtures/language-tool.php', $this->root . '/tool.php');
         foreach ($files as $file => $text) {
             if (!is_dir(dirname($this->root . '/' . $file))) {
                 mkdir(dirname($this->root . '/' . $file), 0o775, true);
@@ -256,6 +290,9 @@ final class LanguageContractTest extends TestCase
 
     private function known(): Languages
     {
-        return Languages::known()->with(new ServerLanguage(new CtagsLanguage('zz', ['.zz'], [PHP_BINARY, 'tags.php']), [PHP_BINARY, $this->root . '/server.php']));
+        return Languages::known()->with(
+            new ServerLanguage(new CtagsLanguage('zz', ['.zz'], [PHP_BINARY, 'tags.php']), [PHP_BINARY, $this->root . '/server.php']),
+            new ToolLanguage(new CtagsLanguage('yy', ['.yy'], [PHP_BINARY, 'tags.php']), [PHP_BINARY, 'tool.php']),
+        );
     }
 }

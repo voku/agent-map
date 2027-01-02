@@ -5,9 +5,9 @@ declare(strict_types=1);
 namespace voku\AgentMap\Language;
 
 use RuntimeException;
+use voku\AgentMap\Extract\LanguageTool;
 use voku\AgentMap\Extract\SymbolExtractor;
 use voku\AgentMap\Extract\ToolProcess;
-use voku\AgentMap\Extract\TypeScriptService;
 use voku\AgentMap\Extract\TypeScriptSymbolExtractor;
 use voku\AgentMap\Index\AgentMapIndex;
 use voku\AgentMap\Index\Declaration;
@@ -16,6 +16,8 @@ use voku\AgentMap\Index\Declaration;
 final readonly class TypeScriptLanguage implements Language, FindsCallers, FindsDeclarations, RenamesFunctions
 {
     public const string NAME = 'typescript';
+
+    private const string SCRIPTS = __DIR__ . '/../../resources/typescript/';
 
     /** @param ?string $compiler directory of the `typescript` package, for a project that has none in its `node_modules` */
     public function __construct(private ?string $compiler = null)
@@ -76,7 +78,7 @@ final readonly class TypeScriptLanguage implements Language, FindsCallers, Finds
 
     public function callersOf(AgentMapIndex $index, Declaration $declaration): CallEdges
     {
-        $uses = $this->service($index)->callers($declaration->file->path, $declaration->name());
+        $uses = $this->tool($index)->callers(['node', self::SCRIPTS . 'find-callers.mjs'], $declaration->file->path, $declaration->name());
 
         return CallEdges::usedAt($index, $declaration, $this->name(), $uses);
     }
@@ -90,7 +92,7 @@ final readonly class TypeScriptLanguage implements Language, FindsCallers, Finds
     {
         $by = 'typescript_language_service';
         try {
-            $answer = $this->service($index)->rename($function->file->path, $function->symbol->name, $newName);
+            $answer = $this->tool($index)->rename(['node', self::SCRIPTS . 'rename-function.mjs'], $function->file->path, $function->symbol->name, $newName);
         } catch (RuntimeException $exception) {
             return FunctionRename::refused($by, [$exception->getMessage()]);
         }
@@ -108,12 +110,12 @@ final readonly class TypeScriptLanguage implements Language, FindsCallers, Finds
         return ScriptDeclarations::mentions($source, $name);
     }
 
-    private function service(AgentMapIndex $index): TypeScriptService
+    private function tool(AgentMapIndex $index): LanguageTool
     {
         $mine = Languages::from([$this]);
         $files = array_values(array_filter(array_column($index->files, 'path'), static fn (string $path): bool => $mine->ofPath($path) !== null));
 
-        return new TypeScriptService($index->root, $files, $this->compilerOf($index->root));
+        return new LanguageTool('TypeScript', $index->root, ['files' => $files, 'compiler' => $this->compilerOf($index->root)]);
     }
 
     /** A compiler that somebody chose is the only one that is asked. */

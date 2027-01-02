@@ -221,6 +221,33 @@ Such a command runs in the project root with every build, without a shell. It re
 
 Without `end`, a declaration reaches as far as the lines that are indented more. Any other exit code than 0, or a line that is not JSON, fails the build and is shown. Another command makes another backend (`ctags:mine@3f2a91c0`), so a map is never repaired by a different reader.
 
+### A program for callers and renames
+
+A project can have a program that knows more about its language than a language server, or a language without one. agent-map asks it for `callers` and `function-rename-plan`:
+
+```php
+Languages::known()->with(new ToolLanguage(new CtagsLanguage('mine', ['.my']), ['tools/my-uses']));
+```
+
+It runs in the project root, without a shell, once for every question. It gets one JSON object on its standard input and writes one to its standard output. agent-map asks its own scripts for TypeScript in the same way, so `resources/typescript/find-callers.mjs` and `rename-function.mjs` are examples.
+
+```json
+{"do": "callers", "root": "/home/me/shop", "file": "cart.my", "name": "total", "files": ["cart.my", "page.my"]}
+{"uses": [{"file": "page.my", "line": 7}]}
+```
+
+```json
+{"do": "rename", "root": "/home/me/shop", "file": "cart.my", "name": "total", "newName": "sum", "files": ["cart.my", "page.my"]}
+{"places": [{"file": "cart.my", "at": 3, "text": "sum"}, {"file": "page.my", "at": 120, "text": "sum"}], "unclear": [], "problems": []}
+```
+
+- `uses` are all uses, without the declaration itself.
+- `places` are all places that change, the declaration too: `at` is the byte where the old name starts, `text` is what takes its place.
+- `unclear` are places that can mean the function and keep the old name: `{"file": "page.my", "line": 9, "why": "..."}`. They make the plan `review_required`.
+- `problems` are sentences that say why the function cannot get this name. They make the plan `blocked`.
+
+The program changes no file. When it has no whole answer, it ends with another exit code than 0 and says why on stderr: a use that it does not know about must not be left out without a word. agent-map checks that the old name stands at every place, and nothing else of the answer.
+
 ### Language servers
 
 Editors ask a language server who uses a declaration and what a new name changes. So do `callers` and `function-rename-plan`. The build of the map does not need it.
