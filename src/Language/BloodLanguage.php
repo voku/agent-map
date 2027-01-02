@@ -10,8 +10,6 @@ use voku\AgentMap\Extract\SymbolExtractor;
 use voku\AgentMap\Extract\ToolProcess;
 use voku\AgentMap\Index\AgentMapIndex;
 use voku\AgentMap\Index\Declaration;
-use voku\AgentMap\Index\FileEntry;
-use voku\AgentMap\Index\SymbolEntry;
 
 final readonly class BloodLanguage implements Language, FindsCallers, FindsDeclarations, RenamesFunctions
 {
@@ -100,9 +98,14 @@ final readonly class BloodLanguage implements Language, FindsCallers, FindsDecla
         return preg_match('/\A[A-Za-z_][A-Za-z0-9_]*\z/', $name) === 1;
     }
 
-    public function renameFunction(AgentMapIndex $index, FileEntry $file, SymbolEntry $function, string $newName): FunctionRename
+    public function renameFunction(AgentMapIndex $index, Declaration $function, string $newName): FunctionRename
     {
-        return (new BloodRewrite())->rename($index->root, $file, $function, $newName);
+        return (new BloodRewrite())->rename($index->root, $function->file, $function->symbol, $newName);
+    }
+
+    public function isSameName(string $one, string $other): bool
+    {
+        return $one === $other;
     }
 
     public function mentions(string $source, string $name): array

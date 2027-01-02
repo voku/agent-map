@@ -13,6 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- `function-rename-plan` plans a function of PHP through the same interface as one of every other language (`RenamesFunctions`), so a plan reads the same everywhere. For PHP this changes: `role` is `reference` for a use and no longer `call`, `resolution` is `phpstan`, the lines of an edit are those of the name, and `kind` of a blind spot is `unresolved_use`. `non_php_references` lists the comments, strings and Markdown documents with the old name now, such as `array_map('old_name', ...)`. When a file changed since the build, only that is said. A program with its own `RenamesFunctions` gets the function as one `Declaration` and says with `isSameName()` which names mean the same.
 - PHP answers `callers` through the same interface as every other language. `FindsCallers::callersOf()` takes a `Declaration` and returns `CallEdges`. `CallSites` and `ConstructorSites` are in `voku\AgentMap\Language` now. The JSON of `callers` and `callees` always has `call_edges_message`.
 
 ### Fixed

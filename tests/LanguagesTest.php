@@ -79,22 +79,48 @@ final class LanguagesTest extends TestCase
         Languages::known()->only(['php', 'cobol']);
     }
 
-    /** What is special about a language stands in its own class. PHP has more: PHPStan, and the refactorings. `Evidence` is the experiment with SCIP. */
+    /** What is special about a language stands in its own class. `Evidence` is the experiment with SCIP. */
     public function testNothingElseAsksWhichLanguageItIs(): void
     {
-        $source = dirname(__DIR__) . '/src';
         $own = ['Extract/BloodSymbolExtractor.php', 'Extract/TypeScriptSymbolExtractor.php', 'IO/SourceLanguage.php'];
         $names = implode('|', array_diff(Languages::known()->names(), ['php']));
+        self::assertSame([], array_values(array_diff(self::sourcesWith('~[\'"](?:' . $names . ')[\'"]|(?:' . $names . ')(?:Language|SymbolExtractor)\b~i'), $own)));
+    }
+
+    /** PHP has more than the other languages: PHPStan, and its refactorings. A new place that asks for it needs a reason. */
+    public function testWherePhpIsStillSomethingElse(): void
+    {
+        self::assertSame([
+            // Whether PHPStan is asked.
+            'Cli/AgentMapApplication.php',
+            'Cli/CliOptions.php',
+            'Index/AgentMapBuilder.php',
+            'Index/AgentMapIndex.php',
+            // A map that names no language is one of PHP.
+            'Index/FileEntry.php',
+            'Navigate/SymbolFinder.php',
+            'Prepare/MapPreparationService.php',
+            // PHPStan's answers belong to the PHP files only.
+            'Reconcile/MapReconciler.php',
+            'Rename/MethodRenameRelatives.php',
+        ], self::sourcesWith('~PhpLanguage::|new PhpLanguage|language [!=]== \'php\'~'));
+    }
+
+    /** @return list<string> the files outside of `src/Language` in which the pattern is found */
+    private static function sourcesWith(string $pattern): array
+    {
+        $source = dirname(__DIR__) . '/src';
         $found = [];
         /** @var SplFileInfo $file */
         foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($source, FilesystemIterator::SKIP_DOTS)) as $file) {
             $path = substr($file->getPathname(), strlen($source) + 1);
-            if (preg_match('~\A(?:Language|Evidence)/~', $path) !== 1 && !in_array($path, $own, true)
-                && preg_match('~[\'"](?:' . $names . ')[\'"]|(?:' . $names . ')(?:Language|SymbolExtractor)\b~i', (string) file_get_contents($file->getPathname())) === 1) {
+            if (preg_match('~\A(?:Language|Evidence)/~', $path) !== 1 && preg_match($pattern, (string) file_get_contents($file->getPathname())) === 1) {
                 $found[] = $path;
             }
         }
-        self::assertSame([], $found);
+        sort($found);
+
+        return $found;
     }
 
     private function build(): AgentMapIndex

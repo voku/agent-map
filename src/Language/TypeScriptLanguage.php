@@ -11,8 +11,6 @@ use voku\AgentMap\Extract\TypeScriptService;
 use voku\AgentMap\Extract\TypeScriptSymbolExtractor;
 use voku\AgentMap\Index\AgentMapIndex;
 use voku\AgentMap\Index\Declaration;
-use voku\AgentMap\Index\FileEntry;
-use voku\AgentMap\Index\SymbolEntry;
 
 /** TypeScript and JavaScript: the compiler reads both. */
 final readonly class TypeScriptLanguage implements Language, FindsCallers, FindsDeclarations, RenamesFunctions
@@ -88,16 +86,21 @@ final readonly class TypeScriptLanguage implements Language, FindsCallers, Finds
         return preg_match('/\A[\p{L}\p{Nl}_$][\p{L}\p{Nl}\p{Mn}\p{Mc}\p{Nd}\p{Pc}$]*\z/u', $name) === 1;
     }
 
-    public function renameFunction(AgentMapIndex $index, FileEntry $file, SymbolEntry $function, string $newName): FunctionRename
+    public function renameFunction(AgentMapIndex $index, Declaration $function, string $newName): FunctionRename
     {
         $by = 'typescript_language_service';
         try {
-            $answer = $this->service($index)->rename($file->path, $function->name, $newName);
+            $answer = $this->service($index)->rename($function->file->path, $function->symbol->name, $newName);
         } catch (RuntimeException $exception) {
             return FunctionRename::refused($by, [$exception->getMessage()]);
         }
 
         return $answer['problems'] === [] ? FunctionRename::of($by, $answer['places'], $answer['unclear']) : FunctionRename::refused($by, $answer['problems']);
+    }
+
+    public function isSameName(string $one, string $other): bool
+    {
+        return $one === $other;
     }
 
     public function mentions(string $source, string $name): array

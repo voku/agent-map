@@ -114,7 +114,7 @@ final class FunctionRenameRunsTest extends TestCase
                 (new FunctionRenamePlanner())->plan(self::$map, 'program_old', $word);
                 self::fail($word);
             } catch (InvalidArgumentException $exception) {
-                self::assertSame('PHP does not allow a function of this name: ' . $word, $exception->getMessage());
+                self::assertSame('Invalid function name: ' . $word, $exception->getMessage());
             }
         }
     }

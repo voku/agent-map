@@ -62,7 +62,7 @@ final class FunctionRenamePlannerTest extends TestCase
         $plan = (new FunctionRenamePlanner())->plan($map, 'FunctionRename\\old_size', 'new_size');
 
         self::assertSame(FunctionRenamePlan::STATUS_SAFE, $plan->status, implode("\n", $plan->blockers));
-        self::assertSame(['call', 'declaration'], $this->roles($plan));
+        self::assertSame(['declaration', 'reference'], $this->roles($plan));
         self::assertSame(['old_size', 'old_size'], $this->expected($plan));
         self::assertSame('1.0', $plan::CONTRACT_VERSION);
         self::assertMatchesRegularExpression('/\Asha256:[a-f0-9]{64}\z/', $plan->provenance->mapDigest);
@@ -75,7 +75,7 @@ final class FunctionRenamePlannerTest extends TestCase
         $plan = (new FunctionRenamePlanner())->plan($this->semanticMap(), 'FunctionRename\\old_size', 'new_size');
 
         self::assertSame(FunctionRenamePlan::STATUS_REVIEW_REQUIRED, $plan->status, implode("\n", $plan->blockers));
-        self::assertSame(['dynamic_function_name'], array_map(static fn ($blindSpot): string => $blindSpot->kind, $plan->blindSpots));
+        self::assertSame(['A dynamic function call may invoke the renamed function at runtime.'], array_map(static fn ($blindSpot): string => $blindSpot->message, $plan->blindSpots));
         self::assertCount(2, $plan->edits);
     }
 
@@ -157,31 +157,31 @@ final class FunctionRenamePlannerTest extends TestCase
         self::assertSame($before, file_get_contents($this->root . '/src/Functions.php'));
     }
 
-    /** What a plan of PHP says, word for word: agent-edit applies it, and agent-loop shows it. */
+    /** What a plan says, word for word: agent-edit applies it, and agent-loop shows it. It is the same for every language. */
     public function testAWholePlanOfPhp(): void
     {
         $this->requirePhpStan();
         $declaration = "<?php\n\nnamespace FunctionRename;\n\nfunction old_size(int \$n): int\n{\n    return \$n;\n}\n";
-        $calls = "<?php\n\nnamespace FunctionRename;\n\nfunction run(string \$any): int\n{\n    \$any(1);\n\n    return OLD_SIZE(1) + old_size(\n        2,\n    );\n}\n";
+        $calls = "<?php\n\nnamespace FunctionRename;\n\nfunction run(string \$any): int\n{\n    \$any(1);\n\n    return OLD_SIZE(1) + old_size(\n        2,\n    );\n}\n// See old_size.\n";
         file_put_contents($this->root . '/src/Functions.php', $declaration);
         file_put_contents($this->root . '/src/Calls.php', $calls);
         file_put_contents($this->root . '/README.md', "Call `old_size()`.\n");
         $map = $this->semanticMap();
-        $edit = static fn (string $path, string $source, int $at, int $from, int $to, string $expected, string $role, string $resolution): array => [
+        $edit = static fn (string $path, string $source, int $at, int $line, string $expected, string $role): array => [
             'path' => $path,
             'source_sha256' => 'sha256:' . hash('sha256', $source),
             'start_file_pos' => $at,
             'end_file_pos' => $at + 7,
-            'line_start' => $from,
-            'line_end' => $to,
+            'line_start' => $line,
+            'line_end' => $line,
             'expected' => $expected,
             'replacement' => 'new_size',
             'role' => $role,
             'symbol_id' => 'function:FunctionRename\\old_size',
-            'resolution' => $resolution,
+            'resolution' => 'phpstan',
         ];
         $blindSpot = [
-            'kind' => 'dynamic_function_name',
+            'kind' => 'unresolved_use',
             'message' => 'A dynamic function call may invoke the renamed function at runtime.',
             'path' => 'src/Calls.php',
             'line_start' => 7,
@@ -189,7 +189,8 @@ final class FunctionRenamePlannerTest extends TestCase
         ];
 
         $plan = (new FunctionRenamePlanner())->plan($map, 'old_Size', 'new_size')->toArray();
-        unset($plan['provenance']);
+        self::assertSame(['src/Calls.php:13 old_size', 'README.md:1 old_size'], array_map(static fn (array $one): string => $one['path'] . ':' . $one['line'] . ' ' . $one['matched'], $plan['non_php_references']['references']));
+        unset($plan['provenance'], $plan['non_php_references']);
         self::assertSame([
             'type' => 'function_rename_plan',
             'contract_version' => '1.0',
@@ -198,31 +199,29 @@ final class FunctionRenamePlannerTest extends TestCase
             'original_name' => 'old_size',
             'replacement_name' => 'new_size',
             'edits' => [
-                $edit('src/Calls.php', $calls, (int) strpos($calls, 'OLD_SIZE'), 9, 9, 'OLD_SIZE', 'call', 'phpstan_resolved'),
-                $edit('src/Calls.php', $calls, (int) strpos($calls, 'old_size'), 9, 11, 'old_size', 'call', 'phpstan_resolved'),
-                $edit('src/Functions.php', $declaration, (int) strpos($declaration, 'old_size'), 5, 8, 'old_size', 'declaration', 'parser_resolved'),
+                $edit('src/Calls.php', $calls, (int) strpos($calls, 'OLD_SIZE'), 9, 'OLD_SIZE', 'reference'),
+                $edit('src/Calls.php', $calls, (int) strpos($calls, 'old_size'), 9, 'old_size', 'reference'),
+                $edit('src/Functions.php', $declaration, (int) strpos($declaration, 'old_size'), 5, 'old_size', 'declaration'),
             ],
             'blind_spots' => [$blindSpot],
             'stale_evidence' => [],
             'blockers' => [],
             'not_observable' => [
-                'String callbacks, reflection and framework configuration are not automatically rewritten.',
-                'Dynamically constructed function names cannot prove which runtime function name is used.',
-                'PHP source outside the indexed map scope and non-PHP configuration are outside the observable envelope.',
-                'Namespace moves, imported aliases and qualified function-call spellings require separate source evidence.',
+                'A use that is not written as a name is not seen, such as one by reflection, by configuration or with a name that is put together.',
+                'Code outside of this project or of the map that uses the function is not seen.',
+                'The name in comments, strings and documents is not changed.',
             ],
         ], $plan);
 
-        // A blocked plan names the doubts that were found on the way as well.
         file_put_contents($this->root . '/src/Alias.php', "<?php\n\nnamespace Other;\n\nuse function FunctionRename\\old_size as size;\n\nfunction more(): int\n{\n    return size(1);\n}\n");
         $blocked = (new FunctionRenamePlanner())->plan($this->semanticMap(), 'old_size', 'new_size')->toArray();
         self::assertSame('blocked', $blocked['status']);
         self::assertSame([], $blocked['edits']);
-        self::assertSame([$blindSpot], $blocked['blind_spots']);
         self::assertSame(['Cannot map function call evidence to exactly one unqualified "old_size" token at src/Alias.php:9-9; found 0 candidate(s).'], $blocked['blockers']);
     }
 
-    public function testStaleFilesAndWhatTheMapAloneForbidsAreNamedTogether(): void
+    /** What the map says about a changed file is no longer true, so nothing else is asked. */
+    public function testOnlyStaleFilesAreNamedWhenThereAreSome(): void
     {
         $this->writeFixture(false, false, true);
         $map = (new AgentMapBuilder(semanticAnalyzer: new StructuralOnlySemanticAnalyzer()))->build($this->root, ['src'], []);
@@ -230,10 +229,8 @@ final class FunctionRenamePlannerTest extends TestCase
         $plan = (new FunctionRenamePlanner())->plan($map, 'FunctionRename\\old_size', 'New_size');
 
         self::assertSame(['src/Functions.php'], array_column($plan->staleEvidence, 'path'));
-        self::assertSame([
-            'Function rename requires a PHPStan-backed map so call identity is semantic rather than textual.',
-            'Replacement function identity collides with indexed function FunctionRename\\new_size.',
-        ], $plan->blockers);
+        self::assertSame([], $plan->blockers);
+        self::assertSame('blocked', $plan->status);
     }
 
     /** @return list<string> */

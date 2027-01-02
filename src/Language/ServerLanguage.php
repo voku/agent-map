@@ -99,13 +99,18 @@ final readonly class ServerLanguage implements Language, FindsCallers, RenamesFu
         return preg_match('/\A[A-Za-z_][A-Za-z0-9_]*\z/', $name) === 1;
     }
 
-    public function renameFunction(AgentMapIndex $index, FileEntry $file, SymbolEntry $function, string $newName): FunctionRename
+    public function renameFunction(AgentMapIndex $index, Declaration $function, string $newName): FunctionRename
     {
         try {
-            return $this->ask($index->root, fn (LanguageServer $server): FunctionRename => $this->rename($server, $index, $file, $function, $newName));
+            return $this->ask($index->root, fn (LanguageServer $server): FunctionRename => $this->rename($server, $index, $function->file, $function->symbol, $newName));
         } catch (RuntimeException $exception) {
             return FunctionRename::refused('language_server', [$exception->getMessage()]);
         }
+    }
+
+    public function isSameName(string $one, string $other): bool
+    {
+        return $one === $other;
     }
 
     /** What is a comment or a string is not known here. */

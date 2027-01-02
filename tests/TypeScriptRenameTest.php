@@ -194,7 +194,7 @@ final class TypeScriptRenameTest extends TestCase
         $index = AgentMapBuilder::forLanguages($known->only(['words']), new StructuralOnlySemanticAnalyzer())->build($this->root, ['web'], []);
 
         $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage('Function rename supports PHP, and languages with a tool that does it: web/list.words#first is a words declaration (web/list.words). No rename plan is published for it.');
+        $this->expectExceptionMessage('No function of words can be renamed: web/list.words#first (web/list.words). It needs a tool that knows every use.');
         (new FunctionRenamePlanner($known))->plan($index, 'first', 'second');
     }
 
