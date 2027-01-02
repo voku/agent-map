@@ -222,6 +222,7 @@ final readonly class PropertyRenamePlanner
         foreach ($this->overlapBlockers($edits) as $blocker) {
             $blockers[] = $blocker;
         }
+        $blindSpots = [...$blindSpots, ...(new MemberNameTextFinder($map))->lookups('property', $originalName, $owner->id(), isRemoved: false)];
 
         return $this->result($map, $targetId, $ownerFqn, $originalName, $replacementName, $edits, $blindSpots, $staleEvidence, $blockers);
     }

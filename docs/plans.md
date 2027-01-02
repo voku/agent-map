@@ -81,9 +81,11 @@ The same read-only contract now covers unused private properties and class const
 plans adapt Rector's `RemoveUnusedPrivateClassConstantRector`: only a single private declaration can
 be deleted, every indexed PHP file is AST-scanned for static fetches, and the plan includes the whole
 declaration (PHPDoc and attributes included) rather than asking an agent to splice lines with `sed`.
-Stale files and observed fetches fail closed. Attributes and PHPDoc require review. Reflection,
-`constant()`, dynamic constant names, inherited or late-static lookup, and source outside the indexed
-map are not observable; the plan lists them as explicit boundaries instead of proving them absent.
+Stale files and observed fetches fail closed. Attributes and PHPDoc require review. So does a call in
+the indexed source that names the member as a text, for a rename as for a removal: `constant('Order::OPEN')`,
+`property_exists($order, 'total')`, `new ReflectionMethod(Order::class, 'close')`. Names that are put together
+while the program runs, inherited or late-static lookup, and source outside the indexed map are not observable;
+the plan lists them as explicit boundaries instead of proving them absent.
 
 ## Plan status semantics
 

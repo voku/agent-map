@@ -45,7 +45,8 @@ function isAssigned(literal) {
 
 /**
  * Where the name can be this function without the compiler knowing: a property of a value that has no type or takes any name,
- * an import that it cannot follow, and what a test puts in place of a module. Places that are renamed are in it too.
+ * an import that it cannot follow, and what a test puts in place of a module. And where the program asks for the name itself,
+ * which the rename changes: `total.name` and `'total' in cart`. Places that are renamed are in it too.
  */
 function unclearIn(program, source) {
     const checker = program.getTypeChecker();
@@ -60,8 +61,31 @@ function unclearIn(program, source) {
 
         return declared !== null && one?.declarations?.some((each) => each.getSourceFile() === declaring && ts.getNameOfDeclaration(each) === declared) === true;
     };
+    const typeOf = (value) => checker.getNonNullableType(checker.getTypeAtLocation(value));
     /** What the value has by this name. */
-    const member = (value) => checker.getPropertyOfType(checker.getApparentType(checker.getNonNullableType(checker.getTypeAtLocation(value))), request.name);
+    const member = (value) => checker.getPropertyOfType(checker.getApparentType(typeOf(value)), request.name);
+    const AS_TEXT = 'This is the name of the function as a text, and the compiler does not rename it here.';
+    const typesOf = (value) => {
+        const type = typeOf(value);
+
+        return type.isUnion() ? type.types : [type];
+    };
+    /** `total.name`, also of a variable that holds the function. */
+    const ownName = (name, value) => {
+        if (name !== undefined && (ts.isIdentifier(name) || ts.isStringLiteralLike(name)) && name.text === 'name' && typesOf(value).some((one) => isFunction(one.symbol))) {
+            add(name, 'This is the name of the function at runtime, and it changes with the rename.');
+        }
+    };
+    /** `'total' in cart` */
+    const askedIn = (key, value) => {
+        // `export { total } from './cart'` becomes `export { sum as total }`, so the module keeps the name.
+        const changes = (symbol) => symbol !== undefined && (symbol.flags & ts.SymbolFlags.Alias) === 0 && isFunction(symbol);
+        if ((typeOf(value).flags & ts.TypeFlags.Any) !== 0) {
+            add(key, 'The compiler does not know this ' + request.name + ', so it can be this function.');
+        } else if (typesOf(value).some((one) => changes(checker.getPropertyOfType(one, request.name)))) {
+            add(key, AS_TEXT);
+        }
+    };
     /** `const key = 'total'; cart[key]` */
     const isKey = (key) => {
         const type = key === undefined || ts.isStringLiteralLike(key) ? undefined : checker.getTypeAtLocation(key);
@@ -98,11 +122,24 @@ function unclearIn(program, source) {
                 add(node.propertyName ?? node.name, 'The compiler does not find the module, so ' + request.name + ' can be this function.');
             }
         }
+        if (ts.isPropertyAccessExpression(node)) {
+            ownName(node.name, node.expression);
+        } else if (ts.isElementAccessExpression(node)) {
+            ownName(node.argumentExpression, node.expression);
+        } else if (ts.isBindingElement(node) && ts.isObjectBindingPattern(node.parent)) {
+            ownName(node.propertyName ?? node.name, node.parent);
+        } else if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken && ts.isObjectLiteralExpression(node.left)) {
+            node.left.properties.forEach((one) => ownName(one.name, node.right));
+        } else if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.InKeyword && (isWanted(node.left) ? ts.isStringLiteralLike(node.left) : isKey(node.left))) {
+            askedIn(node.left, node.right);
+        } else if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === 'hasOwnProperty' && node.arguments.length === 1 && ts.isStringLiteralLike(node.arguments[0]) && isWanted(node.arguments[0])) {
+            askedIn(node.arguments[0], node.expression.expression);
+        }
         if (ts.isCallExpression(node) || ts.isNewExpression(node)) {
             // `spyOn(cart, 'total')`: only TypeScript that asks for a key of the value finds an error there.
             for (const text of (node.arguments ?? []).filter((one) => ts.isStringLiteralLike(one) && isWanted(one))) {
                 if (node.arguments.some((one) => one !== text && isFunction(member(one)))) {
-                    add(text, 'This is the name of the function as a text, and the compiler does not rename it here.');
+                    add(text, AS_TEXT);
                 }
             }
         }

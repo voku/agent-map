@@ -10,6 +10,7 @@ use voku\AgentMap\Index\AgentMapIndex;
 use voku\AgentMap\Index\FileEntry;
 use voku\AgentMap\Index\SymbolEntry;
 use voku\AgentMap\Rename\ClassConstantNameLocator;
+use voku\AgentMap\Rename\MemberNameTextFinder;
 use voku\AgentMap\Plan\PlanBlindSpot;
 use voku\AgentMap\Plan\PlanEdit;
 use voku\AgentMap\Plan\PlanProvenance;
@@ -93,6 +94,7 @@ final readonly class ClassConstantRemovalPlanner
                     $blindSpots[] = new PlanBlindSpot('class_constant_phpdoc', 'Class-constant PHPDoc may contain metadata or tooling contracts.', $file->path, $range['line_start'], $range['line_end']);
                 }
                 if ($blockers === []) {
+                    $blindSpots = [...$blindSpots, ...(new MemberNameTextFinder($map))->lookups('class_constant', $constantName, $owner->id(), isRemoved: true)];
                     $edits[] = new PlanEdit($file->path, $file->sha256, $range['start'], $range['end'], $range['line_start'], $range['line_end'], $range['expected'], '', 'class_constant_declaration_removal', $targetId, 'parser_resolved');
                 }
             } catch (RuntimeException $exception) {

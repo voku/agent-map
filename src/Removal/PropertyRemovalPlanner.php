@@ -15,6 +15,7 @@ use voku\AgentMap\Plan\PlanBlindSpot;
 use voku\AgentMap\Plan\PlanEdit;
 use voku\AgentMap\Plan\PlanProvenance;
 use voku\AgentMap\Plan\PlanStaleEvidence;
+use voku\AgentMap\Rename\MemberNameTextFinder;
 
 /**
  * Builds an exact, fail-closed unused-private-property deletion plan.
@@ -173,6 +174,7 @@ final readonly class PropertyRemovalPlanner
                 }
 
                 if ($blockers === []) {
+                    $blindSpots = [...$blindSpots, ...(new MemberNameTextFinder($map))->lookups('property', $propertyName, $owner->id(), isRemoved: true)];
                     $edits[] = new PlanEdit(
                         $file->path,
                         $file->sha256,
