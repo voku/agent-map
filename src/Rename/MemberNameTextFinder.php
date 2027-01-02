@@ -8,9 +8,13 @@ use PhpParser\Node;
 use PhpParser\Node\Expr;
 use PhpParser\Node\Expr\MethodCall;
 use PhpParser\NodeFinder;
+use ReflectionFunction;
+use ReflectionMethod;
+use ReflectionParameter;
 use RuntimeException;
 use voku\AgentMap\IO\FilesystemPath;
 use voku\AgentMap\Index\AgentMapIndex;
+use voku\AgentMap\Index\ParameterEntry;
 use voku\AgentMap\Plan\PlanBlindSpot;
 use voku\SimplePhpParser\Parsers\PhpCodeParser;
 
@@ -215,7 +219,7 @@ final readonly class MemberNameTextFinder
                     $this->withHeirs($symbol['symbol']->id()),
                 );
             }
-            $class = $class instanceof Expr\Variable && is_string($class->name) ? $this->onlyValue($class->name, $call, $tree) : $class;
+            $class = $class instanceof Expr\Variable && is_string($class->name) ? $this->onlyValue($class->name, $call, $path, $tree) : $class;
             $name = match (true) {
                 $class instanceof Node\Scalar\String_ => ltrim(explode('::', $class->value)[0], '\\'),
                 $class instanceof Expr\ClassConstFetch && $class->class instanceof Node\Name && !$class->class->isSpecialClassName()
@@ -247,7 +251,7 @@ final readonly class MemberNameTextFinder
      *
      * @param array<Node> $tree
      */
-    private function onlyValue(string $name, Expr\CallLike $call, array $tree): ?Expr\New_
+    private function onlyValue(string $name, Expr\CallLike $call, string $path, array $tree): ?Expr\New_
     {
         $function = $this->around($call, Node\FunctionLike::class, $tree);
         $values = [];
@@ -263,7 +267,7 @@ final readonly class MemberNameTextFinder
                 $node instanceof Expr\AssignRef => [$node->var, $node->expr],
                 $node instanceof Node\ArrayItem && $node->byRef => [$node->value],
                 $node instanceof Node\Stmt\Global_ => $node->vars,
-                $node instanceof Expr\CallLike && !$node->isFirstClassCallable() && $this->canReplace($node)
+                $node instanceof Expr\CallLike && !$node->isFirstClassCallable() && $this->canReplace($node, $path)
                     => array_map(static fn (Node\Arg $argument): Expr => $argument->value, $node->getArgs()),
                 $node instanceof Node\Stmt\Foreach_ => [$node->keyVar, $node->valueVar],
                 $node instanceof Expr\List_ => array_map(static fn (?Node\ArrayItem $item): ?Expr => $item?->value, $node->items),
@@ -279,36 +283,47 @@ final readonly class MemberNameTextFinder
         return count($values) === 1 && $values[0] instanceof Expr\New_ ? $values[0] : null;
     }
 
-    /** Whether the call can put something else into a variable that it gets: it has a parameter by reference, or the map does not know it. */
-    private function canReplace(Expr\CallLike $call): bool
+    /** Whether the call can put something else into a variable that it gets: it has a parameter by reference, or it is not known what it calls. */
+    private function canReplace(Expr\CallLike $call, string $path): bool
     {
-        $called = strtolower($this->calledName($call));
-        if (in_array($called, array_merge(...array_values(self::LOOKUPS)), true)) {
-            return false;
-        }
-        if ($call instanceof Expr\New_) {
-            if (!$call->class instanceof Node\Name || $this->map->symbolById('type:' . $call->class->toString()) === null) {
+        // `new static($order)` can be the constructor of an heir, which can have other parameters.
+        $targets = $call instanceof Expr\New_ && $call->class instanceof Node\Name && $call->class->toLowerString() === 'static'
+            ? [] : $this->targets($call, $path);
+        foreach ($targets as $id) {
+            [$kind, $name] = explode(':', $id, 2);
+            [$class, $method] = $kind === 'method' ? explode('::', $name, 2) : [$name, '__construct'];
+            $called = $kind === 'function' ? ($this->map->symbolById($id)['symbol'] ?? null) : $this->map->resolvedMethodById('method:' . $class . '::' . $method)?->method;
+            // What PHP itself brings is not in the map. Nothing is loaded for the question: it is there, or it is not part of PHP.
+            $native = match (true) {
+                $called !== null => null,
+                $kind === 'function' => function_exists($name) ? new ReflectionFunction($name) : null,
+                default => class_exists($class, false) && method_exists($class, $method) ? new ReflectionMethod($class, $method) : null,
+            };
+            $isByReference = match (true) {
+                $called !== null => array_map(static fn (ParameterEntry $parameter): bool => $parameter->byReference, $called->parameters),
+                $native?->isInternal() === true => array_map(static fn (ReflectionParameter $parameter): bool => $parameter->isPassedByReference(), $native->getParameters()),
+                default => [true],
+            };
+            if (in_array(true, $isByReference, true)) {
                 return true;
-            }
-            $called = '__construct';
-        }
-        $isKnown = false;
-        foreach ($this->map->files as $file) {
-            foreach ($file->symbols as $symbol) {
-                foreach ($symbol->kind === 'function' ? [$symbol] : $symbol->methods as $function) {
-                    if (strtolower($function->name) === $called) {
-                        $isKnown = true;
-                        foreach ($function->parameters as $parameter) {
-                            if ($parameter->byReference) {
-                                return true;
-                            }
-                        }
-                    }
-                }
             }
         }
 
-        return !$isKnown;
+        return $targets === [];
+    }
+
+    /** @return list<string> ids of all that the call can reach; code of a trait has them from each class that uses it */
+    private function targets(Expr\CallLike $call, string $path): array
+    {
+        $targets = [];
+        foreach ($this->map->relations as $relation) {
+            if (in_array($relation->kind, ['calls', 'instantiates'], true) && $relation->file === $path
+                && $relation->startFilePos === $call->getStartFilePos() && $relation->endFilePos === $call->getEndFilePos()) {
+                $targets = [...$targets, ...$relation->targetIds];
+            }
+        }
+
+        return $targets;
     }
 
     /**

@@ -149,6 +149,11 @@ PHP;
             'a method that can replace it' => "class Swap { public function it(object &\$o): void { \$o = new Order(); } } function f13(Swap \$swap): void { \$it = new Invoice(); \$swap->it(\$it); {$ask} }",
             'a constructor that can replace it' => "class Put { public function __construct(object &\$o) { \$o = new Order(); } } function f14(): void { \$it = new Invoice(); new Put(\$it); {$ask} }",
             'a call of code outside the map' => "function f15(): void { \$it = new Invoice(); \\Library\\load(\$it); {$ask} }",
+            'a call outside the map of a name that is in it too' => "function load(object \$o): void {} function f25(): void { \$it = new Invoice(); \\Library\\load(\$it); {$ask} }",
+            'a method outside the map of a name that is in it too' => "class Loader { public function load(object \$o): void {} } function f26(\\Library\\Loader \$loader): void { \$it = new Invoice(); \$loader->load(\$it); {$ask} }",
+            'a constructor outside the map' => "class Keep extends \\Library\\Keep {} function f27(): void { \$it = new Invoice(); new Keep(\$it); {$ask} }",
+            'a constructor of an heir' => "class Any { public function __construct(object \$o) {} public static function f(): void { \$it = new Invoice(); new static(\$it); {$ask} } }",
+            'a function of PHP that can replace it' => "function f29(): void { \$it = new Invoice(); \\settype(\$it, 'array'); {$ask} }",
             'a call of anything' => "function f16(callable \$call): void { \$it = new Invoice(); \$call(\$it); {$ask} }",
             'a list that holds a reference' => "function f17(): void { \$it = new Invoice(); \$all = [&\$it]; \$all[0] = new Order(); {$ask} }",
             'a variable by its name' => "function f18(string \$name): void { \$it = new Invoice(); \$\$name = new Order(); {$ask} }",
@@ -162,6 +167,8 @@ PHP;
         $quiet = [
             'a new object of another class' => "function f11(): void { \$it = new Invoice(); {$ask} }",
             'this, in another class' => "class Foo { public function f(): bool { return property_exists(\$this, 'total'); } }",
+            'after calls of PHP that only read it' => "function f30(): void { \$it = new Invoice(); \\var_dump(\$it); (new \\ReflectionProperty(\$it, 'open'))->setValue(\$it, 1); {$ask} }",
+            'after a call of a name that another function has too' => "class Reader { public function __construct(object \$o) {} public function it(object \$o): void {} } function f28(Reader \$reader): void { \$it = new Invoice(); \$reader->it(\$it); new Reader(\$it); {$ask} }",
             'after a call that only reads it' => "function read(object \$o): void {} function f24(): void { \$it = new Invoice(); read(\$it); echo \$it::class, method_exists(\$it, 'f'); {$ask} }",
         ];
         file_put_contents($this->root . '/src/Test.php', "<?php\nnamespace Shop;\n" . implode("\n", [...$shown, ...$quiet]) . "\n");
