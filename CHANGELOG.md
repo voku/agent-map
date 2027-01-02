@@ -4,6 +4,16 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added
+
+- `callers` and `function-rename-plan` work for Go, Python and Rust with the language server of the language: `gopls`, `pyright-langserver` or `rust-analyzer`. It finds the places. agent-map asks it about every other place with the old name, because a server says nothing of code that it does not understand, and once more with the new name in place. Any other language gets the same when a program declares it as `new ServerLanguage($language, ['its-server'])`.
+
+### Fixed
+
+- `function-rename-plan` refused a Go function `genMan` as ambiguous when there is a `GenMan` too. Only PHP takes both for one function.
+
 ## 0.26.39 - 2027-01-02
 
 ### Fixed
