@@ -8,7 +8,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
-- `callers` and `function-rename-plan` work for Go, Python and Rust with the language server of the language: `gopls`, `pyright-langserver` or `rust-analyzer`. It finds the places. agent-map asks it about every other place with the old name, because a server says nothing of code that it does not understand, and once more with the new name in place. Any other language gets the same when a program declares it as `new ServerLanguage($language, ['its-server'])`.
 - `callers` and `callees` work for a PHP function, as they do for a function of every other language. Before, they only took `Class::method`.
 
 ### Changed
@@ -17,8 +16,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
-- `function-rename-plan` refused a Go function `genMan` as ambiguous when there is a `GenMan` too. Only PHP takes both for one function.
 - `function-rename-plan` of a PHP function said `safe` for plans that break the program. A call in other letter case (`TOTAL()`) and a closure of the function (`total(...)`) were missing; the map has them now. The plan is `blocked` when the new name already means something else: a file that changes imports a function of this name, a calling namespace has one, PHP itself has one, or calls of a global function would reach the renamed one. Words of PHP such as `print` are refused as names.
+
+## 0.26.40 - 2027-01-02
+
+### Added
+
+- `callers` and `function-rename-plan` work for Go, Python and Rust with the language server of the language: `gopls`, `pyright-langserver` or `rust-analyzer`. It finds the places. agent-map asks it about every other place with the old name, because a server says nothing of code that it does not understand, and once more with the new name in place. Any other language gets the same when a program declares it as `new ServerLanguage($language, ['its-server'])`.
+
+### Fixed
+
+- `function-rename-plan` refused a Go function `genMan` as ambiguous when there is a `GenMan` too. Only PHP takes both for one function.
 
 ## 0.26.39 - 2027-01-02
 
