@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- `callers` and `callees` work for a PHP function, as they do for a function of every other language. Before, they only took `Class::method`.
+
+### Changed
+
+- PHP answers `callers` through the same interface as every other language. `FindsCallers::callersOf()` takes a `Declaration` and returns `CallEdges`. `CallSites` and `ConstructorSites` are in `voku\AgentMap\Language` now. The JSON of `callers` and `callees` always has `call_edges_message`.
+
 ### Fixed
 
 - `function-rename-plan` of a PHP function said `safe` for plans that break the program. A call in other letter case (`TOTAL()`) and a closure of the function (`total(...)`) were missing; the map has them now. The plan is `blocked` when the new name already means something else: a file that changes imports a function of this name, a calling namespace has one, PHP itself has one, or calls of a global function would reach the renamed one. Words of PHP such as `print` are refused as names.

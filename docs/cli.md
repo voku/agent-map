@@ -23,7 +23,10 @@ vendor/bin/agent-map related UserService
 ```bash
 vendor/bin/agent-map callers 'App\Service\UserService::save'
 vendor/bin/agent-map callees 'App\Service\UserService::save'
+vendor/bin/agent-map callers 'App\total'
 ```
+
+The target is a function, a member as `Type::member`, or a declaration of another language as the map names it. `callers` of a PHP function does not know a call through a string, such as `array_map('total', $all)`, and of a PHP type the callers are unknown: name a member, for example the constructor.
 
 Both need a PHPStan-backed map, and PHPStan records call edges for PHP only. On a structural-only map they print "No call edges: this map was built structural-only", and for a TypeScript/JavaScript target "No call edges: the map records call edges for PHP code only", instead of `No matches` (JSON: `"call_edges": false` with `"call_edges_unknown_reason"` `structural_only` or `non_php_target`); see [scoped silence](when-to-use.md#when-not-to-use-it).
 

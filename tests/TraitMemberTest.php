@@ -7,7 +7,7 @@ namespace voku\AgentMap\Tests;
 use PHPUnit\Framework\TestCase;
 use voku\AgentMap\Build\PhpStanSemanticAnalyzer;
 use voku\AgentMap\Cli\AgentMapApplication;
-use voku\AgentMap\Discovery\ConstructorSites;
+use voku\AgentMap\Language\ConstructorSites;
 use voku\AgentMap\Discovery\ImpactAnalyzer;
 use voku\AgentMap\Discovery\TestDiscovery;
 use voku\AgentMap\Index\AgentMapBuilder;

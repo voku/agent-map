@@ -189,6 +189,11 @@ final readonly class Languages
         return isset($this->languages[$name]);
     }
 
+    public function named(string $name): ?Language
+    {
+        return $this->languages[$name] ?? null;
+    }
+
     public function isPhpOnly(): bool
     {
         return $this->names() === [PhpLanguage::NAME];

@@ -8,6 +8,7 @@ use RuntimeException;
 use voku\AgentMap\Extract\LanguageServer;
 use voku\AgentMap\Extract\SymbolExtractor;
 use voku\AgentMap\Index\AgentMapIndex;
+use voku\AgentMap\Index\Declaration;
 use voku\AgentMap\Index\FileEntry;
 use voku\AgentMap\Index\SymbolEntry;
 
@@ -88,12 +89,11 @@ final readonly class ServerLanguage implements Language, FindsCallers, RenamesFu
         return $this->language->missing($root);
     }
 
-    public function callersOf(AgentMapIndex $index, FileEntry $file, string $name): array
+    public function callersOf(AgentMapIndex $index, Declaration $declaration): CallEdges
     {
-        [$first, $last] = self::linesOf($file, $name);
-
-        return $this->ask($index->root, static function (LanguageServer $server) use ($file, $name, $first, $last): array {
-            $declared = self::declared($server, $file, $name, $first, $last);
+        $uses = $this->ask($index->root, static function (LanguageServer $server) use ($declaration): array {
+            $file = $declaration->file;
+            $declared = self::declared($server, $file, $declaration->name(), $declaration->lineStart(), $declaration->lineEnd());
             $uses = [];
             foreach ($server->references($file->path, $declared) as $path => $bytes) {
                 foreach ($bytes as $byte) {
@@ -105,6 +105,8 @@ final readonly class ServerLanguage implements Language, FindsCallers, RenamesFu
 
             return $uses;
         });
+
+        return CallEdges::usedAt($index, $declaration, $this->name(), $uses);
     }
 
     public function isFunctionName(string $name): bool
@@ -159,24 +161,6 @@ final readonly class ServerLanguage implements Language, FindsCallers, RenamesFu
         $server->open($file->path, $server->text($file->path));
 
         return $server->declaration($file->path, self::shortName($name), $first, max($first, $last));
-    }
-
-    /** @return array{int, int} */
-    private static function linesOf(FileEntry $file, string $name): array
-    {
-        [$owner, $member] = [...explode('::', $name, 2), null];
-        foreach ($file->symbols as $symbol) {
-            if ($symbol->name === $name) {
-                return [$symbol->lineStart, $symbol->lineEnd];
-            }
-            foreach ($symbol->name === $owner ? $symbol->methods : [] as $method) {
-                if ($method->name === $member) {
-                    return [$method->lineStart, $method->lineEnd];
-                }
-            }
-        }
-
-        throw new RuntimeException($file->path . ' does not declare ' . $name . ' in the map.');
     }
 
     /** Without the types and the file before it. */

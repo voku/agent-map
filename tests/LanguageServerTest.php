@@ -15,7 +15,9 @@ use voku\AgentMap\Cli\CliApplication;
 use voku\AgentMap\Extract\ToolProcess;
 use voku\AgentMap\Index\AgentMapBuilder;
 use voku\AgentMap\Index\AgentMapIndex;
+use voku\AgentMap\Index\Declaration;
 use voku\AgentMap\Index\IndexWriter;
+use voku\AgentMap\Index\RelationEntry;
 use voku\AgentMap\Language\CtagsLanguage;
 use voku\AgentMap\Language\Languages;
 use voku\AgentMap\Language\ServerLanguage;
@@ -52,12 +54,10 @@ final class LanguageServerTest extends TestCase
     {
         $language = $this->language();
         $index = $this->index($language);
-        $file = $index->file('cart.zz');
-        self::assertNotNull($file);
 
         self::assertSame(
             [['cart.zz', 1], ['page.zz', 1], ['page.zz', 1]],
-            array_map(static fn (array $use): array => [$use['file'], $use['line']], $language->callersOf($index, $file, 'total')),
+            array_map(static fn (RelationEntry $use): array => [$use->file, $use->lineStart], $language->callersOf($index, self::total($index))->relations),
         );
     }
 
@@ -135,12 +135,10 @@ final class LanguageServerTest extends TestCase
     {
         $language = $this->language($server);
         $index = $this->index($language);
-        $file = $index->file('cart.zz');
-        self::assertNotNull($file);
 
         $this->expectException(RuntimeException::class);
         $this->expectExceptionMessage($reason);
-        $language->callersOf($index, $file, 'total');
+        $language->callersOf($index, self::total($index));
     }
 
     /** @return iterable<string, array{non-empty-list<string>, string}> */
@@ -298,6 +296,14 @@ final class LanguageServerTest extends TestCase
         $language = $this->language();
 
         return (new FunctionRenamePlanner(Languages::known()->with($language)))->plan($this->index($language), 'cart.zz#total', $newName);
+    }
+
+    private static function total(AgentMapIndex $index): Declaration
+    {
+        $found = $index->symbolById('function:cart.zz#total');
+        self::assertNotNull($found);
+
+        return new Declaration($found['file'], $found['symbol']);
     }
 
     private function index(ServerLanguage $language): AgentMapIndex
